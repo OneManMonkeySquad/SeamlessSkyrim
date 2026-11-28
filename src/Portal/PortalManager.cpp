@@ -1496,6 +1496,10 @@ namespace
 	// blocks the way in is made non-collidable while the player is in the doorway.
 	std::vector<Portal::Doors::OpenState> passage;
 	float                                 passageCheck = 0.0f;
+	// How far in front of the doorway the passage was opened from (OpenPassage), and how long the
+	// player walking in has been held back short of it.
+	float passageReach = 25.0f;
+	float heldShort = 0.0f;
 
 	// With the building's collision off, its floor (the threshold, often the porch too) is gone as
 	// well, and the player dropped up to 90 units onto the ground under the building. While the
@@ -1542,6 +1546,7 @@ namespace
 			Portal::Doors::Close(open);
 		}
 		passage.clear();
+		passageReach = 25.0f;
 	}
 
 	RE::TESObjectREFR* Blocker(RE::bhkWorld* a_world, const RE::NiPoint3& a_from, const RE::NiPoint3& a_to, float& a_fraction)
@@ -1558,7 +1563,8 @@ namespace
 		return RE::TESHavokUtilities::FindCollidableRef(*pick.rayOutput.rootCollidable);
 	}
 
-	void OpenPassage(RE::PlayerCharacter* a_player, const Portal::Doors::Mapping& a_mapping, float a_halfHeight)
+	// a_front: how far in front of the doorway's centre the search starts.
+	void OpenPassage(RE::PlayerCharacter* a_player, const Portal::Doors::Mapping& a_mapping, float a_halfHeight, float a_front = 20.0f)
 	{
 		auto* cell = a_player->GetParentCell();
 		auto* world = cell ? cell->GetbhkWorld() : nullptr;
@@ -1568,17 +1574,18 @@ namespace
 		// Waist and knee height across the doorway, from just in front of it to a room's depth.
 		const float floor = a_mapping.sourceCenter.z - a_halfHeight;
 		for (const float height : { 70.0f, 30.0f }) {
-			auto from = a_mapping.sourceCenter - a_mapping.inward * 20.0f;
+			auto from = a_mapping.sourceCenter - a_mapping.inward * a_front;
 			auto to = a_mapping.sourceCenter + a_mapping.inward * 250.0f;
 			from.z = to.z = floor + height;
 			for (int attempt = 0; attempt < 8; ++attempt) {
 				float fraction = 1.0f;
 				auto* blocker = Blocker(world, from, to, fraction);
-				if (!blocker || blocker == a_player) {
+				if (!blocker) {
 					break;
 				}
 				const bool ofRoom = std::ranges::find(remote.Cells(), blocker->GetParentCell()) != remote.Cells().end();
-				if (Portal::Doors::IsOpen(blocker->GetFormID()) || ofRoom) {
+				// (The player too, from a search started where they stand, held back short of the door.)
+				if (Portal::Doors::IsOpen(blocker->GetFormID()) || ofRoom || blocker == a_player) {
 					// (Also the merged room's own collision copied into the world, MergeCollision: it
 					// is meant to be there.)
 					// A door held open can still stop the ray (Whiterun's doors have a body the layer
@@ -1877,10 +1884,11 @@ namespace
 		// the ground floor (its upper floors, the roof's beams) are bodies the passage through it
 		// (OpenPassage) doesn't reach. Upstairs the player is in the room itself.
 		const bool upstairs = a_player->GetPositionZ() > mapping.sourceCenter.z - mapping.halfHeight + kUpstairsHeight;
+		bool       nearer = false;
 		{
 			static RE::FormID lastDoor = 0;
 			static float      lastDepth = 0.0f;
-			const bool        nearer = lastDoor == a_portal.sourceDoor && depth > lastDepth + 0.05f;
+			nearer = lastDoor == a_portal.sourceDoor && depth > lastDepth + 0.05f;
 			lastDoor = a_portal.sourceDoor;
 			lastDepth = depth;
 			approachingFor = nearer ? approachingFor + a_delta : 0.0f;
@@ -1956,14 +1964,27 @@ namespace
 		// no nearer.
 		const float yaw = a_player->GetAngleZ();
 		const bool  walkingIn = a_player->IsMoving() && std::sin(yaw) * mapping.inward.x + std::cos(yaw) * mapping.inward.y > 0.5f;
-		if (depth > -25.0f && side <= mapping.halfWidth + 20.0f && (walkingIn || !passage.empty())) {
+		// Held back further out, walking in and getting no nearer: the room's own wall can close the
+		// doorway well in front of the door (Whiterun Stables: 26 units in front of its centre, the
+		// player stopped 53 units out). The passage is then looked for from where the player stands.
+		constexpr float kHeldReach = 90.0f;
+		constexpr float kHeldSeconds = 0.15f;
+		const bool      inLine = side <= mapping.halfWidth + 20.0f;
+		heldShort = walkingIn && !nearer && inLine && depth > -kHeldReach ? heldShort + a_delta : 0.0f;
+		if (heldShort >= kHeldSeconds && passage.empty()) {
+			passageReach = std::max(25.0f, 5.0f - depth);
+		}
+		if (depth > -passageReach && inLine && (walkingIn || !passage.empty())) {
 			// Seconds, not frames: counted per frame it looked again twice as often at 120 fps.
 			if (passage.empty() || (passageCheck -= a_delta) <= 0.0f) {
 				passageCheck = 1.0f / 6.0f;  // what the per-frame count came to at 60 fps
-				OpenPassage(a_player, mapping, mapping.halfHeight);
+				OpenPassage(a_player, mapping, mapping.halfHeight, std::max(20.0f, passageReach - 5.0f));
 			}
-		} else if (!passage.empty() && depth < -45.0f) {
-			ClosePassage();
+		} else if (depth < -(passageReach + 20.0f)) {
+			if (!passage.empty()) {
+				ClosePassage();
+			}
+			passageReach = 25.0f;
 		}
 		// With the room's collision copied in, its floor carries the player through the doorway.
 		if (!passage.empty() && !remote.CollisionMerged()) {

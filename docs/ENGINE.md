@@ -338,7 +338,8 @@ the end. These were expensive to find. Add new ones in the same change that need
 - **`bhkWorld::PickObject`** with a char-controller filter still hits bodies on the non-collidable
   layer (15): a door made walkable stops the ray, not the player. A ray started on a surface
   misses it. A house's own collision can close its doorway 2 units behind the door's back face
-  (Sadri's Used Wares, Windhelm).
+  (Sadri's Used Wares, Windhelm), a room's wall well in front of the door (Whiterun Stables: 26
+  units in front of the door's centre, the player held 53 units out).
 - **Line of sight:** ID 37761 (observer, target, mode), called by detection and combat (IDs 39639,
   39640, 41246, among twelve callers). ID 53829 (`HasLineOfSight`) only dispatches to it.
 - **Conditions:** `GetInWorldspace` is ID 21475 and compares exactly. Conditions run through the

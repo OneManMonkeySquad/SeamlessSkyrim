@@ -296,6 +296,17 @@
       -3497.621826171875
     ]
   },
+  "whiterun-stables-door-se": {
+    "cell": "WhiterunStables",
+    "headingDeg": 180.064208984375,
+    "interior": true,
+    "note": "SE 1.5.97: inside Whiterun Stables, held back 53 units short of the street door by the room's wall (000627B9) closing the doorway",
+    "pos": [
+      -192.0637969970703,
+      -319.7746887207031,
+      59.93640899658203
+    ]
+  },
   "windhelm-palace-upstairs-door": {
     "cell": "WindhelmPalaceoftheKings",
     "headingDeg": 270.0,
