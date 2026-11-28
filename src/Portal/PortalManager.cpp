@@ -5108,8 +5108,10 @@ namespace Portal::Manager
 				 static REL::Relocation<RE::bhkWorld**> current{ REL::RelocationID(514280, 400440) };
 				 auto*      here = RE::PlayerCharacter::GetSingleton()->GetParentCell();
 				 const auto ptr = [](const void* a_p) { return std::format("{:X}", reinterpret_cast<std::uintptr_t>(a_p)); };
-				 return json{ { "stepped", ptr(*current) }, { "playerCell", ptr(here ? here->GetbhkWorld() : nullptr) },
-					 { "remote", ptr(remote.Cell() ? remote.Cell()->GetbhkWorld() : nullptr) } };
+				 auto* remoteWorld = remote.Cell() ? remote.Cell()->GetbhkWorld() : nullptr;
+				 return json{ { "stepped", ptr(*current) }, { "playerCell", ptr(here ? here->GetbhkWorld() : nullptr) }, { "remote", ptr(remoteWorld) },
+					 // The flag the step reads (ENGINE.md, Havok): cleared, a world stepped does nothing.
+					 { "remoteActive", remoteWorld ? *(reinterpret_cast<const std::uint8_t*>(remoteWorld) + 0xC701) : -1 } };
 			 }() },
 		};
 	}

@@ -307,7 +307,11 @@ namespace
 
 	// Diagnostics: each part of the stutter can be put back to compare (travel_options).
 	bool skipLoadWait = true;
-	bool keepStreet = true;  // see RemoteCell::keepGridOnEntry
+	// Off: with the grid kept attached on walking in, the street's people seen through the doorway
+	// moved in a jump every few seconds (Whiterun's market from the Bannered Mare, 2026-11-28), on
+	// the high process, in its lists and with the street stepped; attached again they walk. Cause
+	// not found. See RemoteCell::keepGridOnEntry.
+	bool keepStreet = false;
 	bool moveLights = true;  // see RemoteCell::TakeStreetLights
 	bool skipLoadScreenClose = true;
 

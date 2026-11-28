@@ -76,7 +76,9 @@ directional ambient at ID 390984. For the length of the engine's call these are 
 - Portal pass: the nearest lights of the portal light scene that reach the shape (up to 7,
   shadow-casting ones dimmed by `LightOcclusion`), as the fork's strict-light path does. The
   engine had paired almost none with the portal's shapes.
-- Merged room: the room's lights (they stay in the portal light scene), and the sun colour and
+- Merged room or street: its own lights (they stay in the portal light scene; left with the
+  engine's pairing, the street was lit by the interior's lamps by the door and by none of its
+  own), and the sun colour and
   direction and ambient from `SetMergedLighting`, scaled by `RoomLightScale` (the room's
   brightness against the view's, measured; 1 within a few steps of the doorway).
 - Street merged into an interior: the street's fog. Fog is uploaded with the technique (ID 107320

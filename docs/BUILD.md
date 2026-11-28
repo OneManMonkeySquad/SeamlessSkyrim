@@ -294,9 +294,9 @@ Diagnostics:
 - `scene_shapes`: the shapes hanging in the world's scene per cell, with each cell's state and
   chain of parents, and how many aren't hidden. Compared between two ways of getting to the same
   place it shows a cell drawn that shouldn't be, or one that lost its things.
-- `travel_options {keepStreet: false}`: walking in, the street's cells are detached and attached
-  again as before, for timing both ways in one session (two launches differ by more than the
-  change does). `{moveLights: false}`: lights are made anew at each crossing. `{keepInterior: false}`: the
+- `travel_options {keepStreet: true}`: walking in, the street's cells stay attached (off by
+  default, KNOWN-ISSUES.md); for timing both ways in one session (two launches differ by more than
+  the change does). `{moveLights: false}`: lights are made anew at each crossing. `{keepInterior: false}`: the
   interior is detached and attached again at each crossing. `{moveBodies: true}`: the move of a
   street or room updates its people's bone bodies as before. `{skipAttached: false}`: on the first
   walk out after a load the grid attaches the street's cells a second time, as before.

@@ -215,8 +215,9 @@ the end. These were expensive to find. Add new ones in the same change that need
     again, the sky cell too unless it is attached (+0x480).
   - Then it waits for the task pool (+0x6CB, +0x700: ID 75708). Usually nothing is queued: a
     cell's detach cancels its loads (ID 13059). With the grid kept attached the wait was 66 ms.
-  - Skipped for a seamless walk in (`RemoteCell::keepGridOnEntry`, `GridDetachHook`): the street
-    behind the door takes the cells as they are, and hands them back attached on the way out.
+  - Can be skipped for a seamless walk in (`RemoteCell::keepGridOnEntry`, `GridDetachHook`): the
+    street behind the door takes the cells as they are, and hands them back attached on the way
+    out. Off: the street's people then move in jumps (KNOWN-ISSUES.md).
 - **Detaching or attaching a cell tells every mod's sink about each reference** (ID 19188 or
   19187 -> ID 19362, the cell attach/detach event). In the test load order DynDOLOD's sink is
   most of a cell's attach: 10 of 14 profile samples under ID 19362 on a first walk out.

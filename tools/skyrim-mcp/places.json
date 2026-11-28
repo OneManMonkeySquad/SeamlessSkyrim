@@ -21,6 +21,17 @@
       68.34
     ]
   },
+  "bannered-mare-look-out-se": {
+    "cell": "WhiterunBanneredMare",
+    "headingDeg": 179.02096557617188,
+    "interior": true,
+    "note": "SE 1.5.97: inside the Bannered Mare at the door, looking out at the market (street lights differ from outside)",
+    "pos": [
+      -123.13285064697266,
+      -1100.5484619140625,
+      68.33944702148438
+    ]
+  },
   "bannered-mare-steps": {
     "cell": "WhiterunPlainsDistrict04",
     "headingDeg": 70.70201873779297,

@@ -305,10 +305,10 @@ namespace Render::Native
 			lighting = mergedLighting;
 			fog = mergedFog;
 		}
-		// The room's lights are in the portal scene; a street merged into an interior keeps its
-		// own in the world's (RemoteCell doesn't adopt them), and is left with the engine's pairing.
-		const auto& remote = Portal::Manager::RemoteCells();
-		const bool  giveLights = portal || (!remote.empty() && remote.front()->IsInteriorCell());
+		// The merged space's lights are in the portal scene, a street's too (adopted before the
+		// merge). Left with the engine's pairing in the world scene, a street merged into an
+		// interior was lit by the interior's lights by its door (the Bannered Mare's lamp over the
+		// door lit the steps outside), and by none of its own.
 		const float scale = lighting ? (*lighting)[18] : 1.0f;
 
 		storageInUse = true;
@@ -351,7 +351,7 @@ namespace Render::Native
 		s.numShadowLights = a_pass->numShadowLights;
 		s.technique = s.shader->currentRawTechnique;
 
-		if (giveLights && portalScene) {
+		if (portalScene) {
 			s.lights[0] = a_pass->sceneLights[0];
 			const int count = PickLights(portalScene, a_pass->geometry, s.lights + 1);
 			// No shadow maps for these: a shadow-casting light would shine through walls, so it is

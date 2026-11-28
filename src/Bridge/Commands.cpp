@@ -325,6 +325,22 @@ namespace
                 { "dead", actor->IsDead() },
                 { "distance", player->GetPosition().GetDistance(actor->GetPosition()) },
                 { "high", actor->GetActorRuntimeData().currentProcess && actor->GetActorRuntimeData().currentProcess->InHighProcess() },
+                // Which of the process lists' arrays hold it: the engine updates an actor by these,
+                // whatever its process says.
+                { "lists", [&] {
+					 auto*       lists = RE::ProcessLists::GetSingleton();
+					 std::string in;
+					 const auto  look = [&](const RE::BSTArray<RE::ActorHandle>& a_handles, const char* a_name) {
+						 if (std::ranges::any_of(a_handles, [&](const RE::ActorHandle& a_handle) { return a_handle.get().get() == actor; })) {
+							 in += a_name;
+						 }
+					 };
+					 look(lists->highActorHandles, "H");
+					 look(lists->middleHighActorHandles, "M");
+					 look(lists->middleLowActorHandles, "m");
+					 look(lists->lowActorHandles, "L");
+					 return in;
+				 }() },
                 { "has3D", object != nullptr },
                 { "room", [&] {
 					 auto* room = actor->extraList.GetByType<RE::ExtraRoom>();

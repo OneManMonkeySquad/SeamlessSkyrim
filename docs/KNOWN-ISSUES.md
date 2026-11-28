@@ -22,6 +22,11 @@ Open bugs and things not tried. A fixed one comes out.
   `move_to` the longhouse's outer door, 0% CPU. And the same day `coc HonningbrewMeadery01`
   (`place_go honningbrew-door-rain-se`) seconds after walking out of the meadery: the game was
   gone, no crash log; the plugin log ends with the release and the `coc`.
+- SE 1.5.97, 2026-11-28: loading a save (`load_game`) from inside the Bannered Mare right after
+  saving there, the street kept attached from walking in (`keepStreet`, since off): a crash at a
+  null call (trainwreck: SkyrimSE.exe+026CCD4 `test byte ptr [rdi+40h],1`, from +01D50B4,
+  +0153184, the main loop) after the street's release and "36 detached exterior cell(s)
+  unloaded before loading a save". Once; not looked into.
 - A hang right after walking out of Arcadia's (2026-11-16, agent game, once in ~17 exits): the main thread waiting for the frame's jobs (ID 35409), one job thread (an audio job, ID 39080 -> 91863) spinning in EngineFixes' `ScrapHeap::Allocate` replacement (ID 68173 -> 68144). Not reproduced; not known whether SeamlessSkyrim plays a part.
 - Pointers overwritten with floats (2026-11-27, AE 1.7.104): three crashes read a pointer that
   holds two floats (0x3F039F20'3F36DF34 and the like). Loading a save right after
@@ -202,6 +207,12 @@ Open bugs and things not tried. A fixed one comes out.
 
 ## People, quests and loose things
 
+- With the street's cells kept attached on walking in (`travel_options {keepStreet: true}`, off
+  by default), its people seen through the doorway move in a jump every few seconds (Whiterun's
+  market from the Bannered Mare, SE 1.5.97): on the high process, in its lists, the street's world
+  stepped; reloading one's 3D, `resetai`, a low and high process again or the cell's attach
+  finished again (ID 19063) didn't help. After a load indoors, or with the cells detached and
+  attached again, they walk. Cause not found; walking in costs ~18 ms more with it off.
 - Markarth: the market attack at the start of The Forsworn Conspiracy played again, not every
   time (user). Not reproduced: no save from before the quest. Possibly the same lost-item bug fixed with
   `belethors-dropped-item-out-and-in`, or the purge of the city's cells after a gate trip
