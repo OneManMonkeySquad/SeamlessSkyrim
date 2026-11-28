@@ -181,6 +181,88 @@ namespace Portal::MergedCull
 			static inline REL::Relocation<decltype(Thunk)> func;
 		};
 
+		// A candle's flame is no shape of its cell: every candle loaded feeds one particle system of
+		// the game's (BSMasterParticleSystem, mpscandleflame01.nif), which lists the candles' add-on
+		// nodes as its emitters (emitterObjs) and is drawn with the player's space. Hiding the cell
+		// and the doorway mask don't reach it: the Arcanaeum's candles burned in the air of the Hall
+		// of the Elements it is merged into. A candle not seen through the doorway is taken off the
+		// list (as the engine takes a hidden one off, ID 76896) and put back when it is.
+		struct Flame
+		{
+			RE::NiPointer<RE::BSValueNode>            node;
+			RE::NiPointer<RE::BSMasterParticleSystem> system;
+			bool                                      off = false;
+		};
+		struct CellFlames
+		{
+			RE::TESObjectCELL* cell;
+			std::vector<Flame> flames;
+			int                age = 0;      // views since the cell's 3D was searched
+			bool               seen = false;  // culled in this view
+		};
+		std::vector<CellFlames> cellFlames;
+		// A cell's references load over seconds after its attach.
+		constexpr int   kFlameSearchViews = 60;
+		constexpr float kFlameRadius = 40.0f;
+
+		void Burn(Flame& a_flame, bool a_on)
+		{
+			if (a_flame.off != a_on) {
+				return;
+			}
+			auto& emitters = a_flame.system->GetMasterParticleSystemRuntimeData().emitterObjs;
+			if (a_on) {
+				emitters.push_back(RE::NiPointer<RE::NiAVObject>(a_flame.node.get()));
+			} else {
+				const auto at = std::ranges::find(emitters, a_flame.node.get(), [](const RE::NiPointer<RE::NiAVObject>& a_emitter) { return a_emitter.get(); });
+				if (at == emitters.end()) {
+					return;  // the engine has let it go
+				}
+				emitters.erase(at);
+			}
+			a_flame.off = !a_on;
+		}
+
+		// a_planes: the space seen through the doorway. a_none: nothing is seen; a_all: everything is
+		// (the camera stands in the room).
+		void CullFlames(RE::TESObjectCELL* a_cell, RE::NiAVObject* a_root, std::span<const Plane> a_planes, bool a_none, bool a_all)
+		{
+			auto found = std::ranges::find(cellFlames, a_cell, &CellFlames::cell);
+			if (found == cellFlames.end()) {
+				found = cellFlames.insert(cellFlames.end(), CellFlames{ a_cell });
+				found->age = kFlameSearchViews;
+			}
+			found->seen = true;
+			if (++found->age > kFlameSearchViews) {
+				found->age = 0;
+				RE::BSVisit::TraverseScenegraphObjects(a_root, [&](RE::NiAVObject* a_object) {
+					auto* node = netimmerse_cast<RE::BSValueNode*>(a_object);
+					auto* system = node ? node->associatedObject.get() : nullptr;
+					if (system && std::ranges::find(found->flames, node, [](const Flame& a_flame) { return a_flame.node.get(); }) == found->flames.end()) {
+						found->flames.push_back({ RE::NiPointer(node), RE::NiPointer(system) });
+					}
+					return RE::BSVisit::BSVisitControl::kContinue;
+				});
+			}
+			for (auto& flame : found->flames) {
+				Burn(flame, a_all || !a_none && std::ranges::none_of(a_planes, [&](const Plane& a_plane) { return SideOf(a_plane, flame.node->world.translate, kFlameRadius) == Side::kOutside; }));
+			}
+		}
+
+		// The cells not culled in this view (let go, walked into, the cull off) have their flames back.
+		void ForgetFlames()
+		{
+			std::erase_if(cellFlames, [](CellFlames& a_cell) {
+				if (std::exchange(a_cell.seen, false)) {
+					return false;
+				}
+				for (auto& flame : a_cell.flames) {
+					Burn(flame, true);
+				}
+				return true;
+			});
+		}
+
 		void Hide(RE::NiAVObject* a_object)
 		{
 			if (!a_object->GetAppCulled()) {
@@ -581,6 +663,9 @@ namespace Portal::MergedCull
 				}
 				auto* loaded = cell->GetRuntimeData().loadedData;
 				if (auto* root = loaded ? loaded->cell3D.get() : nullptr) {
+					if (!room->street) {
+						CullFlames(cell, root, planes, none != nullptr, inside);
+					}
 					if (none) {
 						HideAll(root);
 					} else {
@@ -614,6 +699,7 @@ namespace Portal::MergedCull
 			lastRoomsWhy = roomCull ? "no room graph" : "off";
 			if (rooms.empty() || mode == Mode::kOff) {
 				stats.lastWhy = rooms.empty() ? "nothing merged" : "off";
+				ForgetFlames();
 				return;
 			}
 			++stats.views;
@@ -623,6 +709,7 @@ namespace Portal::MergedCull
 				CullRoom(room, cameraInRoom && !Render::Doorway::Door::From(room.door).cameraMerged);
 				why += (why.empty() ? "" : "; ") + stats.lastWhy;
 			}
+			ForgetFlames();
 			stats.lastWhy = std::move(why);
 		}
 	}

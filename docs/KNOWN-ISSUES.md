@@ -83,6 +83,10 @@ Open bugs and things not tried. A fixed one comes out.
 
 ## Looks wrong
 
+- Candle flames of a merged room are shown or not by whether the candle's place is seen through
+  the doorway (`MergedCull`, `CullFlames`), not cut at the doorway's edge, and a flame lives out
+  its half second after its candle is taken off. Seen through a doorway not checked (no candle
+  in view at the doors tried); other add-on particle systems go the same way, untested.
 - The picture of the portal pass (a doorway not merged: a city gate, an interior seen without
   merging) is put into the doorway after the whole world: mist, glow and other blended shapes in
   front of it are covered, all but the rain (`DrawMainPrecipitation`). The other doors' doorway
