@@ -19,7 +19,9 @@ Open bugs and things not tried. A fixed one comes out.
   Again 2026-11-27 (Open Shaders fork, AE): the frame thread waits for the frame's jobs (ID 35409
   under `EndOfFrameHook`), one job thread waits in ID 39068 (on ID 69516, event 0xD).
   Again 2026-11-28 on SE 1.5.97: `coc WinterholdJarlsLonghouse` (`place_go`) seconds after
-  `move_to` the longhouse's outer door, 0% CPU.
+  `move_to` the longhouse's outer door, 0% CPU. And the same day `coc HonningbrewMeadery01`
+  (`place_go honningbrew-door-rain-se`) seconds after walking out of the meadery: the game was
+  gone, no crash log; the plugin log ends with the release and the `coc`.
 - A hang right after walking out of Arcadia's (2026-11-16, agent game, once in ~17 exits): the main thread waiting for the frame's jobs (ID 35409), one job thread (an audio job, ID 39080 -> 91863) spinning in EngineFixes' `ScrapHeap::Allocate` replacement (ID 68173 -> 68144). Not reproduced; not known whether SeamlessSkyrim plays a part.
 - Pointers overwritten with floats (2026-11-27, AE 1.7.104): three crashes read a pointer that
   holds two floats (0x3F039F20'3F36DF34 and the like). Loading a save right after

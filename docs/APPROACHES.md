@@ -264,7 +264,8 @@ The game's own renderer draws the view out at full quality.
   round measure differently, and the light would step at the crossing. Fork only.
 - **Rain and snow:** the engine's precipitation update runs as outdoors while the street is
   merged (`PrecipitationUpdateHook`); the fork's particle shader keeps the rain to the street's
-  side of the doorway and lights it with the street's light. Community Shaders fork only.
+  side of the doorway and lights it with the street's light. Without Community Shaders the native
+  mask cuts it at the doorway.
 - **Doors:** both door panels are hidden. What closes the doorway behind the door (Belethor's
   backing panel) is left to the mask (ENGINE.md, Doors).
 - **Culling:** the street hangs in the interior's statics branch, or in the door's room for an

@@ -245,11 +245,15 @@ namespace
 			planes[count++] = Render::Doorway::Through(d->center + d->normal * passage, d->normal * -1.0f);
 		}
 		const auto& bound = a_pass->geometry->worldBound;
-		Side sides[kPlanesPerPiece];
-		bool clear = false;  // wholly outside X
-		bool within = true;  // wholly inside X
+		// The weather's rain and snow are placed by their vertex shader in a cube around the camera:
+		// their bound, at the camera in the room, said the street's rain lay wholly outside the doorway.
+		const auto* precip = RE::Sky::GetSingleton()->precip;
+		const bool  unbounded = a_pass->geometry == precip->currentPrecip.get() || a_pass->geometry == precip->lastPrecip.get();
+		Side        sides[kPlanesPerPiece];
+		bool        clear = false;  // wholly outside X
+		bool        within = true;  // wholly inside X
 		for (int i = 0; i < count; ++i) {
-			sides[i] = SideOf(planes[i], bound);
+			sides[i] = unbounded ? Side::kCrosses : SideOf(planes[i], bound);
 			clear |= sides[i] == Side::kOutside;
 			within &= sides[i] == Side::kInside;
 		}
@@ -984,6 +988,8 @@ namespace Render::Native
 		HookShader<0>(RE::VTABLE_BSLightingShader[0]);
 		HookShader<1>(RE::VTABLE_BSUtilityShader[0]);
 		HookShader<2>(RE::VTABLE_BSEffectShader[0]);
+		// The weather's rain and snow, let into an interior while the street is merged in.
+		HookShader<3>(RE::VTABLE_BSParticleShader[0]);
 		Render::Native::InstallLightingHooks();
 		ready = true;
 		logger::info("native backend: shader setup and draw hooks installed (context {:X})", reinterpret_cast<std::uintptr_t>(context));

@@ -65,6 +65,17 @@
       4064.342529296875
     ]
   },
+  "honningbrew-door-rain-se": {
+    "cell": "HonningbrewMeadery01",
+    "headingDeg": 176.5614013671875,
+    "interior": true,
+    "note": "SE 1.5.97: inside Honningbrew Meadery at the front door, looking out; rain: console `fw 10a241`",
+    "pos": [
+      -1307.247314453125,
+      -1254.3143310546875,
+      0.3499559164047241
+    ]
+  },
   "jorrvaskr-front-door": {
     "cell": "WhiterunWindDistrict03",
     "headingDeg": 90.0,

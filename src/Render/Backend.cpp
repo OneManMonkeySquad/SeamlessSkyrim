@@ -507,7 +507,7 @@ namespace Render::Backend
 
 	bool MasksPrecipitation()
 	{
-		return kind == Kind::kCommunityShaders;
+		return kind == Kind::kCommunityShaders || kind == Kind::kNative;
 	}
 
 	json Describe()

@@ -462,6 +462,9 @@ the end. These were expensive to find. Add new ones in the same change that need
     frame indoors too, from the main view's cull roots, as long as the weather has rain or snow.
     ID 26176 switches it (and clears it once).
   - Rain writes no depth: a picture put over the main view later covers the rain in front of it.
+  - The shape's world bound is a point at the camera: the vertex shader spreads the drops over the
+    cube. Drawn by `BSParticleShader` (vtable SE 305811 / AE 255421; `SetupGeometry`, slot 6, only
+    sets constants: the draw comes after it, as for the other shaders).
 - **Snow is lit again after the world draw:** `BSImagespaceShader::RenderSnowSSS` (ID 107267, SE
   100537; from `Main::RenderWorld` + 0x21D, SE 100424 + 0x1F0) relights the picture's snow pixels
   with a colour picked by the global at ID 391589 (`iSnowSSSColorMode`, 2 by default: the world
