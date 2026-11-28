@@ -49,6 +49,12 @@ namespace
 		}
 	}
 
+	void BuildLand(RE::TESObjectCELL* a_cell)
+	{
+		a_cell->GetRuntimeData().cellLand->LoadVertices(true, true);
+		ShowLand(a_cell);
+	}
+
 	// Whether the engine animates a_cell's references itself: only for the interior the player is
 	// in, or else for the grid's cells (TES, ID 13325).
 	bool AnimatedByEngine(const RE::TESObjectCELL* a_cell)
@@ -475,7 +481,11 @@ namespace Portal
 		// the engine's "no data" height of -27000 units.
 		auto* land = a_cell->IsExteriorCell() ? a_cell->GetRuntimeData().cellLand : nullptr;
 		if (land && land->data.flags.any(RE::OBJ_LAND::Flag::kVertexNormals_HeightMap, RE::OBJ_LAND::Flag::kVertexColors, RE::OBJ_LAND::Flag::kLayers, RE::OBJ_LAND::Flag::kMPCD)) {
-			land->LoadVertices(true, true);
+			if (land->loadedData) {
+				land->LoadVertices(true, true);
+			} else {
+				landPending.push_back(a_cell);
+			}
 		}
 		ShowLand(a_cell);
 		if (worldScene) {
@@ -503,6 +513,33 @@ namespace Portal
 		if (!(debugSkip & 4)) {
 			adoptedLights += LightScene::Adopt(scene.get(), Cell3D(a_cell), lateLights);
 		}
+	}
+
+	bool RemoteCell::Read(RE::TESObjectCELL* a_cell)
+	{
+		if (a_cell->IsInteriorCell()) {
+			return true;
+		}
+		// By count, not until every call is quick: a cell that can't be read would be tried forever.
+		static RE::FormID of = 0;
+		static int        next = 0;
+		if (std::exchange(of, a_cell->GetFormID()) != a_cell->GetFormID()) {
+			next = 0;
+		}
+		constexpr int side = 2 * kNeighbourRadius + 1;
+		auto*         world = a_cell->GetRuntimeData().worldSpace;
+		const auto*   coordinates = a_cell->GetCoordinates();
+		while (next < side * side) {
+			const auto started = std::chrono::steady_clock::now();
+			std::ignore = world->LoadCell(static_cast<std::int16_t>(coordinates->cellX + next % side - kNeighbourRadius), static_cast<std::int16_t>(coordinates->cellY + next / side - kNeighbourRadius));
+			++next;
+			// A cell in memory is only looked up.
+			if (std::chrono::steady_clock::now() - started > std::chrono::microseconds(500)) {
+				return false;
+			}
+		}
+		next = 0;
+		return true;
 	}
 
 	bool RemoteCell::Attach(RE::TESObjectCELL* a_cell, bool a_toMerge, bool a_show)
@@ -925,6 +962,11 @@ namespace Portal
 		}
 		// Hidden, the cell would stay so once the engine has it again (the player walking in).
 		SetParked(false);
+		// Handed over attached, the engine doesn't build a cell's land either.
+		if (a_handOver) {
+			std::ranges::for_each(landPending, BuildLand);
+		}
+		landPending.clear();
 		// Before the cells go: handed over, they are the player's own again.
 		RestorePassage();
 		UnhangAlwaysRender();
@@ -1136,6 +1178,10 @@ namespace Portal
 			scene->AddLight(lateLights.back().get());
 			lateLights.pop_back();
 		}
+		if (!landPending.empty()) {
+			BuildLand(landPending.back());
+			landPending.pop_back();
+		}
 		// Readiness. refsFullyLoaded is useless here: the engine sets it (ID 19146, which also fires
 		// TESCellFullyLoadedEvent) only from its per-frame update of *current* cells (ID 18895). The
 		// load queues alone aren't enough either: right after the attach they are still 0 because
@@ -1165,7 +1211,7 @@ namespace Portal
 		// Ready once, ready until released. References loading later (someone walking into the
 		// street) are drawn once the engine has attached their finished 3D; counting them as "not
 		// loaded" again blanked the whole doorway until the queues had been quiet for a while.
-		if (!ready && quietSeconds >= quietRequired) {
+		if (!ready && landPending.empty() && quietSeconds >= quietRequired) {
 			ready = true;
 			logger::info("portal: remote cell ready");
 		}

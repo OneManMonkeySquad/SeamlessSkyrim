@@ -72,7 +72,12 @@ the end. These were expensive to find. Add new ones in the same change that need
     MarkarthMines) became persistent references of a runtime cell `FF000A96 'Wilderness'`, whose 3D
     hangs under `TES::objRoot` outdoors. Why isn't known.
 - **Land meshes** are built only when a cell is loaded into the engine's own grid (IDs 13285 and
-  13427 call it right after 19063). A remote cell needs it called itself (`RemoteCell::AttachOne`).
+  13427 call it right after 19063). A remote cell needs it called itself (`RemoteCell::AttachOne`),
+  ~1 ms a land; it can come frames after the attach.
+- **`TESWorldSpace::LoadCell`** reads a cell that isn't in memory from the plugin files on the
+  calling thread (ID 20456 `TESFile::SeekCell`, the land's record decompressed): 3-6 ms for a
+  Tamriel cell outside Whiterun's gate; a cell in memory is only looked up. `RemoteCell::Read`
+  spreads it over the frames before an attach.
 - **A cell read from the files and never attached** (`LoadCell`, with or without ID 19111's
   temporary references) crashed the AI update (ID 36031 under 35600 -> 35567), also after
   loading a game. Attached and detached again (IDs 18976, 19063, 19130) it stays kUnattached like

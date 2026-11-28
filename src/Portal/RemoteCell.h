@@ -57,6 +57,10 @@ namespace Portal
 		// through the portal pass. a_show: its light scene is the one drawn (Show) from the start;
 		// otherwise it is kept attached out of sight until shown.
 		bool Attach(RE::TESObjectCELL* a_cell, bool a_toMerge = false, bool a_show = true);
+		// Called each frame before Attach until it returns true: reads the cells Attach will take
+		// from the plugin files, one a frame. Read in the attach itself they were most of its frame
+		// (the land outside a city gate just walked through: 24 ms of 38).
+		[[nodiscard]] static bool Read(RE::TESObjectCELL* a_cell);
 		// Main thread: this space's light scene becomes the one drawn and lit (LightScene::Show).
 		void Show();
 		[[nodiscard]] bool Shown() const { return LightScene::Shown(scene.get()); }
@@ -363,6 +367,9 @@ namespace Portal
 		RE::bhkWorld*                                  passageWorld = nullptr;
 		std::chrono::steady_clock::time_point          passageLooked{};  // ClearPassage's last look
 		int                adoptedLights = 0;
+		// Cells whose land is built in the frames after the attach, one a frame (Update): built in
+		// the attach, nine lands were ~10 ms of its frame. The space isn't ready before.
+		std::vector<RE::TESObjectCELL*> landPending;
 		float              quietSeconds = 0.0f;  // how long the load queues have stayed empty
 		int                lastQueued = 0;       // queued references last frame, all cells
 		float              stuckSeconds = 0.0f;  // how long that count hasn't moved

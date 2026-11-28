@@ -250,6 +250,11 @@ Open bugs and things not tried. A fixed one comes out.
   - the first view of the new space: 15-16 ms against 14 after;
   - walking out, `TESWaterSystem::AddLODWater` under ID 13317: ~5 ms;
   - walking out, hanging the street's persistent references back into their cells and attaching the room left (`arrival`): ~8 ms.
+- Long frames while a space behind a door is loaded, not at a crossing (2026-11-28, running from outside Whiterun's gate up the street, frames of 14-20 ms):
+  - 1.3 s after walking in through a city gate, the land outside is purged (`Travel::Update`, `PurgeBufferedCells`: ~9 ms), read from the files again (one cell a frame, 4-6 ms each) and attached (10-16 ms; was one frame of 55-65 ms with the reads and the lands in it). The cells are attached in one frame still;
+  - letting go of a street's nine cells for a nearer door detaches them in one frame (`release: detach`, 12-14 ms);
+  - a room attached out of sight for the first time in a session reads its references from the files in that frame (`attach kept`: Belethor's 15 ms once, other rooms 2-4 ms);
+  - when a room first comes into view, a few frames of 27-35 ms with the time in the player view. Not looked into.
 - A save made indoors (quicksave, autosave) lets the street and the kept rooms go, as before: the next walk out attaches the cells beyond the street's nine and loads the neighbouring rooms anew.
 - Walking out of Arcadia's Cauldron (2026-11-16 build, 8 exits): in 2, the third frame after the crossing took 360-480 ms; profiled once (229 ms), 80% of it waiting in `Present` (graphics card or frame generation), not in the game's code. Not looked at since.
 - Persistent references without 3D whose cell has no loaded data (still filed under the worldspace's persistent cell) are loaded on the main thread, not queued (`RemoteCell::PersistentIn`): 71 of them around Riften's jail, ~30 ms of a 50 ms attach.

@@ -3109,7 +3109,7 @@ namespace Portal::Manager
 		// Before the portal's own door handling: a door a stand-in held is handed over this frame.
 		UpdateStandIns(player, here, a_delta);
 		WalkIntoStandIns(player, here, a_delta);
-		if (!GetActive() && candidate && attachHoldoff <= 0.0f && !(candidate->cell->GetFormID() == failedCell && failedCooldown > 0.0f)) {
+		if (!GetActive() && candidate && attachHoldoff <= 0.0f && !(candidate->cell->GetFormID() == failedCell && failedCooldown > 0.0f) && Portal::RemoteCell::Read(candidate->cell)) {
 			const auto attachStarted = std::chrono::steady_clock::now();
 			bool       attached = false;
 			if (const auto kept = std::ranges::find(warm, candidate->cell, &Portal::RemoteCell::Cell); kept != warm.end()) {
