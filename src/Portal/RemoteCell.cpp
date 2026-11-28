@@ -1604,7 +1604,10 @@ namespace Portal
 			cell->ForEachReference([&](RE::TESObjectREFR* a_ref) {
 				auto* base = a_ref ? a_ref->GetBaseObject() : nullptr;
 				auto* actor = a_ref ? a_ref->As<RE::Actor>() : nullptr;
-				const bool falls = (actor && !actor->IsDead()) || (base && base->IsInventoryObject() && !a_ref->IsDisabled() && a_ref->Get3D());
+				// Only what has 3D: four soldiers of the civil war, disabled and without 3D, recorded
+				// where no ray found ground (Honningbrew Meadery's road), kept the street from ever being
+				// simulated: its guard, never moved by the physics, jumped a few metres every few seconds.
+				const bool falls = a_ref && a_ref->Get3D() && !a_ref->IsDisabled() && ((actor && !actor->IsDead()) || (base && base->IsInventoryObject()));
 				if (falls) {
 					++probed;
 					grounded += GroundBelow(world, a_ref->GetPosition()) ? 1 : 0;
