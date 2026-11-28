@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.8.0
+
+### Walking through doors
+
+- **Walking into a building, the street and the rooms behind its other doors stay loaded: a
+  neighbouring room is back in its doorway the moment you walk out.** The building you leave or
+  enter stays loaded as it is, and its lights no longer go out and come back.
+- **The hitch when walking through a street door is much shorter**: the street's lights and
+  people are kept as they are instead of being made anew or moved through the physics world, and
+  walking out no longer stalls for up to 180 ms at times. The first walk out after loading a game
+  is shorter too.
+- After walking in through a city gate, the land outside loads for the view back without one
+  long frame.
+- The player can walk out of a building whose own wall closes the doorway well in front of the
+  door (Whiterun Stables) instead of being stopped short of it.
+
+### Without Community Shaders
+
+- **The street seen from inside a building is textured and lit as outside**: its ground is no
+  longer black, it is lit by its own lights instead of the building's lamps by the door, snow is
+  lit by the street's sun, and rain and snow fall in the street and not in the room.
+
+### Doors
+
+- People on a street seen from inside a building walk instead of jumping a few metres every few
+  seconds, also after walking in.
+- Looking into a building through one door, the picture of its other open door no longer stands
+  in the room as a black panel (the Drunken Huntsman).
+- Mist, glow and particles in front of another door's doorway picture are drawn over it instead
+  of being covered by it.
+- Candle flames of a room behind a door no longer burn in the air of the player's space (the
+  Arcanaeum's in the Hall of the Elements).
+
+### Installer and shader patches
+
+- In Vortex the installer no longer preselects "None of these": it asks which shader mod you use.
+- The Community Shaders 1.9.1 patch locks its tables of PBR materials, which threads could
+  corrupt while a street or room loads (Community Shaders' own later fix).
+
 ## 0.7.3
 
 - **Open Shaders 2.23.1: the installer offers a patch for it, and in MO2 picks it when Open
