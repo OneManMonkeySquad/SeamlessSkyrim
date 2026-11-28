@@ -65,6 +65,17 @@
       4064.342529296875
     ]
   },
+  "drunken-huntsman-look-in-se": {
+    "cell": "WhiterunPLainsDistrict03",
+    "headingDeg": 85.86518096923828,
+    "interior": false,
+    "note": "SE 1.5.97: Whiterun street outside the Drunken Huntsman's door 0001A6F7, looking in (merged); a black doorway stands in the room by the stairs",
+    "pos": [
+      21593.255859375,
+      -6782.08251953125,
+      -3370.164794921875
+    ]
+  },
   "honningbrew-door-rain-se": {
     "cell": "HonningbrewMeadery01",
     "headingDeg": 176.5614013671875,

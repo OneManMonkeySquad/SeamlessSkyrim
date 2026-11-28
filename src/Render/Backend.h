@@ -71,6 +71,10 @@ namespace Render::Backend
 	// gate stands in the world; 0 when room 0 isn't a gate. Only when CanMaskGate().
 	[[nodiscard]] bool CanMaskGate();
 	void               SetGatePassage(float a_depth);
+	// What was last set by SetMergedDoor (false: no room in a_room) and SetGatePassage, for what is
+	// drawn outside the backend's shaders (the doorway pictures) to be masked the same way.
+	[[nodiscard]] bool  MergedDoor(int a_room, float (&a_door)[12]);
+	[[nodiscard]] float GatePassage();
 	// The street merged into an interior gets the sun's shadows.
 	void SetInteriorSun(bool a_on);
 	// The street merged into the interior: its worldspace (nullptr: none) and its placement there,

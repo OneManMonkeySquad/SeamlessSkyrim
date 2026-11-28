@@ -65,6 +65,13 @@ namespace
 		float lighting[19]{};  // as SetMergedLighting takes it
 		float daylight[3]{};
 	};
+	// Every backend's merged doorways and gate passage as set, for Render::Backend::MergedDoor.
+	struct
+	{
+		std::optional<std::array<float, 12>> doors[Render::Backend::kMaxMergedRooms];
+		float                                gatePassage = 0.0f;
+	} masked;
+
 	struct
 	{
 		Room  rooms[Render::Backend::kMaxMergedRooms];
@@ -285,6 +292,12 @@ namespace Render::Backend
 		if (a_room < 0 || a_room >= MergedRooms()) {
 			return;
 		}
+		masked.doors[a_room].reset();
+		if (a_door && CanMerge()) {
+			masked.doors[a_room].emplace();
+			std::copy_n(a_door, 12, masked.doors[a_room]->begin());
+			(*masked.doors[a_room])[11] = a_room == 0 ? a_door[11] : 0.0f;  // only room 0 can hold the camera
+		}
 		if (kind == Kind::kCommunityShaders) {
 			auto& room = state.rooms[a_room];
 			room.enabled = a_door != nullptr;
@@ -368,8 +381,23 @@ namespace Render::Backend
 		return kind == Kind::kCommunityShaders || (kind == Kind::kNative && Render::Native::Ready());
 	}
 
+	bool MergedDoor(int a_room, float (&a_door)[12])
+	{
+		const auto& door = masked.doors[a_room];
+		if (door) {
+			std::ranges::copy(*door, a_door);
+		}
+		return door.has_value();
+	}
+
+	float GatePassage()
+	{
+		return masked.gatePassage;
+	}
+
 	void SetGatePassage(float a_depth)
 	{
+		masked.gatePassage = a_depth;
 		if (kind == Kind::kCommunityShaders) {
 			state.gatePassage = a_depth;
 			SendWorld();

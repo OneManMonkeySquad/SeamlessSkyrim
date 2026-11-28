@@ -112,9 +112,25 @@ namespace Portal::Snapshot
 		float lightScale = 1.0f;  // the room's own lights, as Source::lightScale, right now
 	};
 
+	// The merged doorways the picture is masked at, as the backend masks the shapes of its space:
+	// per merged room, up to six planes (unit normal, offset; kept where dot(n, P) + offset >= 0,
+	// P relative to View::eye) bounding what is seen through that room's doorway, and whether the
+	// picture is kept only there (it stands in the space seen through it) or only outside it.
+	struct Mask
+	{
+		struct Room
+		{
+			int                                planes = 0;  // 0: no doorway to mask at
+			bool                               keepInside = false;
+			bool                               dropAll = false;  // of the space beyond, with no line of sight into it
+			std::array<std::array<float, 4>, 6> plane{};
+		};
+		std::array<Room, 4> rooms{};
+	};
+
 	// Render, as Capture: draws the door's picture (or a_plain, without one) into the doorway,
 	// with a_alpha. Through a gate (a_gate) the picture's sky is left to the player's own.
-	void Draw(const View& a_view, RE::FormID a_door, bool a_outdoors, bool a_gate, const Corners& a_corners, float a_alpha, const RE::NiColor& a_plain, const Adaptation& a_adaptation);
+	void Draw(const View& a_view, RE::FormID a_door, bool a_outdoors, bool a_gate, const Corners& a_corners, float a_alpha, const RE::NiColor& a_plain, const Adaptation& a_adaptation, const Mask& a_mask);
 
 	// Render, every frame: pictures taken a few frames ago written to disk. Left to Capture and
 	// Draw, a picture taken just before turning to third person or walking through waited for the

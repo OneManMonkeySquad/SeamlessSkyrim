@@ -450,7 +450,7 @@ namespace
 	}
 
 	constexpr std::size_t kCaptureConstants = 52;
-	constexpr std::size_t kDrawConstants = 104;
+	constexpr std::size_t kDrawConstants = 216;
 
 	bool EnsurePipeline(ID3D11Device* a_device)
 	{
@@ -573,6 +573,8 @@ namespace
 				float4             Look;              // x: Adaptation::Kind; y: daylight; z: 1 = the outdoors behind; w: the picture's light now against when taken
 				float4             Extent;            // the part of the door's plane the picture covers, as Extent
 				float4             Gate;              // x: 1 = a city gate (the same sky on both sides)
+				float4             MaskRooms[4];      // per merged room (Mask): x planes, y 1 = kept inside, z 1 = dropped
+				float4             MaskPlanes[24];    // six per room: xyz normal, w offset, camera-relative
 			};
 			static const float kFar = 30000;
 			struct Vertex { float4 position : SV_Position; float2 uv : TEXCOORD0; float3 world : TEXCOORD1; float depth : TEXCOORD2; };
@@ -646,8 +648,26 @@ namespace
 			// also how far behind the doorway a point is, as h / (h + the distance the picture was
 			// taken from), so a stored distance converts to it directly.
 			float TOf(float a_behind) { return a_behind / (a_behind - Inward.w); }
+			// As the backend masks the shapes of the picture's space at the merged doorways: a door of
+			// the street standing in the room seen through another doorway of the same building isn't
+			// drawn over that room.
+			void Masked(float3 world)
+			{
+				[unroll] for (int r = 0; r < 4; ++r) {
+					if (MaskRooms[r].z > 0.5)
+						discard;
+					bool inside = MaskRooms[r].x > 0.5;
+					[unroll] for (int i = 0; i < 6; ++i) {
+						if (i < MaskRooms[r].x && dot(MaskPlanes[r * 6 + i].xyz, world) + MaskPlanes[r * 6 + i].w < 0)
+							inside = false;
+					}
+					if (MaskRooms[r].x > 0.5 && inside != (MaskRooms[r].y > 0.5))
+						discard;
+				}
+			}
 			Pixel PS(Vertex v)
 			{
+				Masked(v.world);
 				Pixel  p;
 				float3 dir = normalize(v.world);
 				// Grazing the doorway, infinitely far is off any picture; it is cut off at the sides anyway.
@@ -1594,7 +1614,7 @@ namespace Portal::Snapshot
 		logger::info("doorway snapshot: {} taken ({}x{}, {})", key, width, height, withCamera ? "capture camera" : "the player's view");
 	}
 
-	void Draw(const View& a_view, RE::FormID a_door, bool a_outdoors, bool a_gate, const Corners& a_corners, float a_alpha, const RE::NiColor& a_plain, const Adaptation& a_adaptation)
+	void Draw(const View& a_view, RE::FormID a_door, bool a_outdoors, bool a_gate, const Corners& a_corners, float a_alpha, const RE::NiColor& a_plain, const Adaptation& a_adaptation, const Mask& a_mask)
 	{
 		auto* context = Context();
 		auto* device = Device();
@@ -1664,6 +1684,13 @@ namespace Portal::Snapshot
 			const auto& extent = picture ? picture->extent : kDoorwayOnly;
 			std::memcpy(constants + 96, extent.data(), sizeof(float) * 4);
 			constants[100] = a_gate ? 1.0f : 0.0f;
+			for (std::size_t r = 0; r < a_mask.rooms.size(); ++r) {
+				const auto& room = a_mask.rooms[r];
+				constants[104 + 4 * r] = static_cast<float>(room.planes);
+				constants[105 + 4 * r] = room.keepInside ? 1.0f : 0.0f;
+				constants[106 + 4 * r] = room.dropAll ? 1.0f : 0.0f;
+				std::memcpy(constants + 120 + 24 * r, room.plane.data(), sizeof(room.plane));
+			}
 			Upload(context, pipeline.drawConstants, constants, sizeof(constants));
 		}
 		// Opaque, it stands in for the doorway like geometry (depth and motion); fading out, it only

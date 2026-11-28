@@ -79,6 +79,9 @@ Open bugs and things not tried. A fixed one comes out.
 ## Looks wrong
 
 - The skylight (the indoor stand-in for the sun) in The Drunken Huntsman turns off when seen from outside (jarring).
+- SE 1.5.97, `iForceDoors=1`: standing under The Drunken Huntsman (on its stilts, moved there with
+  `move_to`), dark door-sized quads floated over the hills to the east, likely doorway pictures of
+  distant doors seen from behind. Not looked into.
 - Walking out of the Bannered Mare at dusk (`bannered-mare-walk-out`, 19:30): the sky and the
   distance turn bluer in the frame of the crossing (sky ~(122,93,98) to (144,124,165) in sRGB, the
   houses' blue ~44 to ~90); the street's surfaces match since the street gets IBL indoors. The tone

@@ -17,6 +17,7 @@
 #include "Portal/PortalManager.h"
 #include "Portal/RemoteCell.h"
 #include "Render/Backend.h"
+#include "Render/DoorwayPlanes.h"
 #include "Render/SceneDepth.h"
 
 #include <d3d11.h>
@@ -2487,6 +2488,45 @@ namespace
 		return out;
 	}
 
+	// A doorway picture is masked at the merged doorways as the shapes of its door's space are: a
+	// door of the street standing open into the same building (the Drunken Huntsman's second door)
+	// stood in the room seen through the first, its picture drawn over the room.
+	Portal::Snapshot::Mask PictureMask(RE::FormID a_door, const RE::NiPoint3& a_eye)
+	{
+		Portal::Snapshot::Mask mask;
+		int                    slot = -1;  // the merged room the door stands in
+		RE::BSVisit::TraverseScenegraphGeometries(RE::TESForm::LookupByID<RE::TESObjectREFR>(a_door)->Get3D(), [&](RE::BSGeometry* a_shape) {
+			slot = Portal::Manager::MergedRoomOf(a_shape);
+			return slot >= 0 ? RE::BSVisit::BSVisitControl::kStop : RE::BSVisit::BSVisitControl::kContinue;
+		});
+		for (int r = 0; r < ::Render::Backend::MergedRooms(); ++r) {
+			float raw[12];
+			if (!::Render::Backend::MergedDoor(r, raw)) {
+				continue;
+			}
+			const auto door = ::Render::Doorway::Door::From(raw);
+			const bool cameraSpace = (slot == r) == door.cameraMerged;
+			auto&      room = mask.rooms[r];
+			::Render::Doorway::Plane planes[6];
+			::Render::Doorway::Plane doorway[5];
+			if (!::Render::Doorway::Planes(door, a_eye, doorway)) {
+				room.dropAll = !cameraSpace;
+				continue;
+			}
+			std::ranges::copy(doorway, planes);
+			room.planes = 5;
+			if (const float passage = ::Render::Backend::GatePassage(); r == 0 && passage > 0.0f) {
+				planes[room.planes++] = ::Render::Doorway::Through(door.center + door.normal * passage, door.normal * -1.0f);
+			}
+			room.keepInside = !cameraSpace;
+			for (int i = 0; i < room.planes; ++i) {
+				const auto& n = planes[i].n;
+				room.plane[i] = { static_cast<float>(n[0]), static_cast<float>(n[1]), static_cast<float>(n[2]), static_cast<float>(planes[i].At(a_eye)) };
+			}
+		}
+		return mask;
+	}
+
 	// After the world (and the portal's picture) is drawn: the doorway shown open on the real space
 	// is photographed, and a door swung open before its space is there gets its picture.
 	// a_realShown: the real space is in the doorway this frame. A frame without it (the picture
@@ -2594,7 +2634,8 @@ namespace
 					adaptation.kind = Kind::kRoomFromOutdoors;
 					adaptation.lightScale = Portal::Manager::RoomLightScale(standIn.door);
 				}
-				Portal::Snapshot::Draw(view, standIn.door, standIn.outdoors, standIn.gate, corners, standIn.alpha, standIn.outdoors ? plainOutside : kPlainInside, adaptation);
+				Portal::Snapshot::Draw(view, standIn.door, standIn.outdoors, standIn.gate, corners, standIn.alpha, standIn.outdoors ? plainOutside : kPlainInside, adaptation,
+					PictureMask(standIn.door, view.eye));
 			});
 		}
 	}

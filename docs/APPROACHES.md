@@ -268,6 +268,10 @@ The game's own renderer draws the view out at full quality.
   mask cuts it at the doorway.
 - **Doors:** both door panels are hidden. What closes the doorway behind the door (Belethor's
   backing panel) is left to the mask (ENGINE.md, Doors).
+- **Doorway pictures** of other doors standing open are drawn after the world, by neither
+  backend: their pixel shader masks them at the merged doorways as the shapes of their door's
+  space (`PictureMask`). Unmasked, the Drunken Huntsman's second street door stood as a black
+  panel in the room seen through the first.
 - **Culling:** the street hangs in the interior's statics branch, or in the door's room for an
   interior built of rooms (Riften's jail).
 - **Crossing out** is the portal's, and the street is handed over to the engine attached.
