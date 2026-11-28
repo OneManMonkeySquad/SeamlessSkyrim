@@ -367,6 +367,7 @@ namespace
 		bool  skipPortalPass = false;   // no portal pass, nothing in the doorway
 		bool  skipComposite = false;    // the pass is drawn, the picture not put into the doorway
 		bool  skipMotion = false;       // the picture put in without motion vectors for the upscaler
+		bool  lateStandIns = false;     // the other doors' doorway pictures drawn after the whole world, as before
 	} lightDebug;
 
 	// The main view's camera as the renderer held it when Main::RenderWorld began, which the doorway's
@@ -383,6 +384,11 @@ namespace
 		decltype(std::declval<ShadowStateData>().cameraData)        cameraData;
 	};
 	MainView mainView;
+
+	// The player's view is being drawn with no menu over it (RenderWorldHook), and the other doors'
+	// doorway pictures are in it already (BlendedWorldHook).
+	bool worldDrawing = false;
+	bool standInsDrawn = false;
 
 	// ---- rain and snow behind a door ----------------------------------------------------------
 	// The weather's precipitation is one particle shape (Sky::precip, under the world scene's
@@ -2527,82 +2533,24 @@ namespace
 		return mask;
 	}
 
-	// After the world (and the portal's picture) is drawn: the doorway shown open on the real space
-	// is photographed, and a door swung open before its space is there gets its picture.
-	// a_realShown: the real space is in the doorway this frame. A frame without it (the picture
-	// not composited) was photographed with the void behind the door, and
-	// that picture was kept on disk and shown on every slow load of the door after.
-	void DoorwayPictures(bool a_realShown)
+	// One door at a time: a door that throws (unloaded meanwhile) leaves the others drawn.
+	void Guarded(auto&& a_draw)
 	{
-		Portal::Snapshot::Flush();
-		const auto view = SnapshotView();
-		// Before any stand-in picture is drawn into it: the eye adapts to the real view.
-		auto* scene = RE::BSGraphics::Renderer::GetSingleton()->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN].SRV;
-		Portal::Snapshot::MeasureScene(scene, view.width, view.height);
-		if (const auto doorway = Portal::Manager::MergedInteriorDoorway()) {
-			// With the camera through the doorway (walking in), the room is all round it and the
-			// player's space is what the doorway shows.
-			const auto offset = view.eye - doorway->center;
-			const bool beyond = offset.x * doorway->inward.x + offset.y * doorway->inward.y > 0.0f;
-			Portal::Snapshot::MeasureSpaces(scene, view, doorway->corners, beyond ? doorway->here : doorway->behind, beyond ? doorway->behind : doorway->here);
+		try {
+			a_draw();
+		} catch (const std::exception& e) {
+			static int reported = 0;
+			if (reported++ < 10) {
+				logger::warn("doorway snapshot: {}", e.what());
+			}
 		}
-		const auto chance = Portal::Manager::SnapshotChance();
-		const auto standIns = Portal::Manager::StandIns();
-		if (!chance && standIns.empty() && !captureDrawn) {
-			return;
-		}
+	}
+
+	// The doorway pictures of the doors standing open before their space is there.
+	void DrawStandIns(const Portal::Snapshot::View& a_view, const std::vector<Portal::Manager::DoorwayFill>& a_standIns)
+	{
 		auto*      camera = RE::Main::WorldRootCamera();
 		const auto viewer = camera ? camera->world.translate : RE::NiPoint3{};
-		// One door at a time: a door that throws (unloaded meanwhile) leaves the others drawn.
-		const auto guarded = [](auto&& a_draw) {
-			try {
-				a_draw();
-			} catch (const std::exception& e) {
-				static int reported = 0;
-				if (reported++ < 10) {
-					logger::warn("doorway snapshot: {}", e.what());
-				}
-			}
-		};
-		// First person only: in third person the player's own body stands in the doorway.
-		auto* playerCamera = RE::PlayerCamera::GetSingleton();
-		// Merged, the real space is drawn with the world, into the main scene; otherwise by the
-		// portal pass, which draws the picture with a camera of its own and needs no first person
-		// (in third person the player's body stands in the doorway of the main view only).
-		const bool merged = Portal::Manager::Merged();
-		if (captureDrawn && Portal::LightOcclusion::UnmeasuredThisFrame() > 0) {
-			// Lux's lights not yet known to stand clear of some of the room were half on there; the
-			// manager asks again, and the next capture frame measures further.
-		} else if (captureDrawn) {
-			// Whether or not the doorway is settled (a room waits to be merged for this).
-			guarded([&] {
-				// The doorway as the picture was asked for with (the snapshot chance's, below): a
-				// gate's with another shape was a picture of another size, never the one asked for,
-				// and Whiterun's gate was captured every other frame for good, every other frame
-				// showing the picture of the frame before (the view through it stuttered, and lagged
-				// a turn by a frame half the time).
-				const auto                     corners = Portal::Doors::Quad(Portal::Doors::Door(captureDrawn->door), viewer, !captureDrawn->gate, captureDrawn->gate);
-				const Portal::Snapshot::Source source{ DrawingTargets().color.SRV, DrawingTargets().depth.depthSRV, captureDrawn->nearClip, captureDrawn->farClip, true };
-				Portal::Snapshot::Capture(view, source, captureDrawn->door, captureDrawn->outdoors, captureDrawn->gate, corners);
-			});
-		} else if (chance && a_realShown && (!merged || (playerCamera && playerCamera->IsInFirstPerson()))) {
-			guarded([&] {
-				const auto               corners = Portal::Doors::Quad(Portal::Doors::Door(chance->door), viewer, !chance->gate, chance->gate);
-				Portal::Snapshot::Source source;
-				auto*                    renderer = RE::BSGraphics::Renderer::GetSingleton();
-				if (merged) {
-					source.color = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN].SRV;
-					source.depth = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].depthSRV;
-					auto* here = RE::PlayerCharacter::GetSingleton()->GetParentCell();
-					if (!chance->outdoors && here && !here->IsInteriorCell()) {
-						source.lightScale = Portal::Manager::RoomLightScale(chance->door);
-					}
-				} else {
-					source = { ShownTargets().color.SRV, ShownTargets().depth.depthSRV, portalNear, portalFar, false };
-				}
-				Portal::Snapshot::Capture(view, source, chance->door, chance->outdoors, chance->gate, corners);
-			});
-		}
 		auto        plainOutside = kPlainInside;
 		const auto  weather = WeatherLighting();
 		float       daylight;
@@ -2622,8 +2570,8 @@ namespace
 		}
 		auto*      here = RE::PlayerCharacter::GetSingleton()->GetParentCell();
 		const bool hereIndoors = here && here->IsInteriorCell();
-		for (const auto& standIn : standIns) {
-			guarded([&] {
+		for (const auto& standIn : a_standIns) {
+			Guarded([&] {
 				// Shown: an always-open door of the street merged into a room is drawn moved with it.
 				const auto corners = Portal::Doors::ShownQuad(Portal::Doors::Door(standIn.door), viewer, !standIn.gate, standIn.gate);
 				using Kind = Portal::Snapshot::Adaptation::Kind;
@@ -2634,9 +2582,96 @@ namespace
 					adaptation.kind = Kind::kRoomFromOutdoors;
 					adaptation.lightScale = Portal::Manager::RoomLightScale(standIn.door);
 				}
-				Portal::Snapshot::Draw(view, standIn.door, standIn.outdoors, standIn.gate, corners, standIn.alpha, standIn.outdoors ? plainOutside : kPlainInside, adaptation,
-					PictureMask(standIn.door, view.eye));
+				Portal::Snapshot::Draw(a_view, standIn.door, standIn.outdoors, standIn.gate, corners, standIn.alpha, standIn.outdoors ? plainOutside : kPlainInside, adaptation,
+					PictureMask(standIn.door, a_view.eye));
 			});
+		}
+	}
+
+	// Before the world's blended shapes, effects and particles (BlendedWorldHook), which are then
+	// drawn over the pictures as over any wall: drawn after the whole world, a picture covered the
+	// mist and the glow in front of its doorway (the College of Winterhold's yard at night: a hall's
+	// inner doorway stood sharp and black in the haze).
+	void StandInPictures()
+	{
+		const auto standIns = Portal::Manager::StandIns();
+		if (standIns.empty()) {
+			return;
+		}
+		const auto view = SnapshotView();
+		DrawStandIns(view, standIns);
+		standInsDrawn = true;
+	}
+
+	// After the world (and the portal's picture) is drawn: the doorway shown open on the real space
+	// is photographed, and a door swung open before its space is there gets its picture.
+	// a_realShown: the real space is in the doorway this frame. A frame without it (the picture
+	// not composited) was photographed with the void behind the door, and
+	// that picture was kept on disk and shown on every slow load of the door after.
+	void DoorwayPictures(bool a_realShown)
+	{
+		Portal::Snapshot::Flush();
+		const auto view = SnapshotView();
+		// With the stand-in pictures in it, as a merged room is: measured before them (before the
+		// blended shapes), the scene came out a third darker in mist, a step whenever a door got or
+		// lost its picture.
+		auto* scene = RE::BSGraphics::Renderer::GetSingleton()->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN].SRV;
+		Portal::Snapshot::MeasureScene(scene, view.width, view.height);
+		if (const auto doorway = Portal::Manager::MergedInteriorDoorway()) {
+			// With the camera through the doorway (walking in), the room is all round it and the
+			// player's space is what the doorway shows.
+			const auto offset = view.eye - doorway->center;
+			const bool beyond = offset.x * doorway->inward.x + offset.y * doorway->inward.y > 0.0f;
+			Portal::Snapshot::MeasureSpaces(scene, view, doorway->corners, beyond ? doorway->here : doorway->behind, beyond ? doorway->behind : doorway->here);
+		}
+		const auto chance = Portal::Manager::SnapshotChance();
+		const auto standIns = Portal::Manager::StandIns();
+		if (!chance && standIns.empty() && !captureDrawn) {
+			return;
+		}
+		auto*      camera = RE::Main::WorldRootCamera();
+		const auto viewer = camera ? camera->world.translate : RE::NiPoint3{};
+		// First person only: in third person the player's own body stands in the doorway.
+		auto* playerCamera = RE::PlayerCamera::GetSingleton();
+		// Merged, the real space is drawn with the world, into the main scene; otherwise by the
+		// portal pass, which draws the picture with a camera of its own and needs no first person
+		// (in third person the player's body stands in the doorway of the main view only).
+		const bool merged = Portal::Manager::Merged();
+		if (captureDrawn && Portal::LightOcclusion::UnmeasuredThisFrame() > 0) {
+			// Lux's lights not yet known to stand clear of some of the room were half on there; the
+			// manager asks again, and the next capture frame measures further.
+		} else if (captureDrawn) {
+			// Whether or not the doorway is settled (a room waits to be merged for this).
+			Guarded([&] {
+				// The doorway as the picture was asked for with (the snapshot chance's, below): a
+				// gate's with another shape was a picture of another size, never the one asked for,
+				// and Whiterun's gate was captured every other frame for good, every other frame
+				// showing the picture of the frame before (the view through it stuttered, and lagged
+				// a turn by a frame half the time).
+				const auto                     corners = Portal::Doors::Quad(Portal::Doors::Door(captureDrawn->door), viewer, !captureDrawn->gate, captureDrawn->gate);
+				const Portal::Snapshot::Source source{ DrawingTargets().color.SRV, DrawingTargets().depth.depthSRV, captureDrawn->nearClip, captureDrawn->farClip, true };
+				Portal::Snapshot::Capture(view, source, captureDrawn->door, captureDrawn->outdoors, captureDrawn->gate, corners);
+			});
+		} else if (chance && a_realShown && (!merged || (playerCamera && playerCamera->IsInFirstPerson()))) {
+			Guarded([&] {
+				const auto               corners = Portal::Doors::Quad(Portal::Doors::Door(chance->door), viewer, !chance->gate, chance->gate);
+				Portal::Snapshot::Source source;
+				auto*                    renderer = RE::BSGraphics::Renderer::GetSingleton();
+				if (merged) {
+					source.color = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN].SRV;
+					source.depth = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].depthSRV;
+					auto* here = RE::PlayerCharacter::GetSingleton()->GetParentCell();
+					if (!chance->outdoors && here && !here->IsInteriorCell()) {
+						source.lightScale = Portal::Manager::RoomLightScale(chance->door);
+					}
+				} else {
+					source = { ShownTargets().color.SRV, ShownTargets().depth.depthSRV, portalNear, portalFar, false };
+				}
+				Portal::Snapshot::Capture(view, source, chance->door, chance->outdoors, chance->gate, corners);
+			});
+		}
+		if (!standInsDrawn) {
+			DrawStandIns(view, standIns);
 		}
 	}
 
@@ -2802,6 +2837,20 @@ namespace
 	// Main::RenderWorld as called from Main::RenderPlayerView (ID 36559 + 0x85E). Community Shaders
 	// wraps the same call; installed after it, this wraps both, so the portal pass runs outside
 	// CS's deferred "in world" section, like it did when it was drawn at Present.
+	// Main::RenderWorld's draw of the blended shapes, effects and particles (ID 106438), after the
+	// opaque world and the ambient occlusion over it.
+	struct BlendedWorldHook
+	{
+		static void Thunk(RE::NiCamera* a_camera, RE::BSShaderAccumulator* a_accumulator, std::uint32_t a_flags)
+		{
+			if (worldDrawing && !lightDebug.lateStandIns) {
+				StandInPictures();
+			}
+			func(a_camera, a_accumulator, a_flags);
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+
 	struct RenderWorldHook
 	{
 		static void Thunk(bool a_menuOpen)
@@ -2861,7 +2910,10 @@ namespace
 			{
 				const Perf::Scope scope("world draw");
 				Perf::GpuBegin("gpu world draw");
+				standInsDrawn = false;
+				worldDrawing = !a_menuOpen;
 				func(a_menuOpen);
+				worldDrawing = false;
 				Perf::GpuEnd("gpu world draw");
 			}
 			const Perf::Scope portalScope("portal (all)");
@@ -3009,6 +3061,10 @@ namespace Portal::Render
 			RenderPlayerViewHook::func = trampoline.write_call<5>(playerView.address(), RenderPlayerViewHook::Thunk);
 		}
 		DrawPassHook::func = trampoline.write_call<5>(drawPass.address(), DrawPassHook::Thunk);
+		REL::Relocation<std::uintptr_t> blended{ REL::RelocationID(100424, 107142), REL::Relocate(0x2B4, 0x2DF) };
+		if (Hooks::CallsTo(blended.address(), REL::RelocationID(99791, 106438), "portal: the world's blended shapes")) {
+			BlendedWorldHook::func = trampoline.write_call<5>(blended.address(), BlendedWorldHook::Thunk);
+		}
 		for (const auto& [caller, offset] : { std::pair{ REL::RelocationID(98849, 105486), 0x55 }, std::pair{ REL::RelocationID(98937, 105588), 0x87 } }) {
 			REL::Relocation<std::uintptr_t> site{ caller, offset };
 			if (Hooks::CallsTo(site.address(), REL::RelocationID(98850, 105487), std::format("portal: fade node level of detail in ID {}", caller.id()))) {
@@ -3083,7 +3139,7 @@ namespace Portal::Render
 
 	DebugSwitches GetDebugSwitches()
 	{
-		return { lightDebug.skipPortalPass, lightDebug.skipComposite, lightDebug.skipMotion, !lightDebug.communityShaders };
+		return { lightDebug.skipPortalPass, lightDebug.skipComposite, lightDebug.skipMotion, !lightDebug.communityShaders, lightDebug.lateStandIns };
 	}
 
 	void SetDebugSwitches(const DebugSwitches& a_switches)
@@ -3092,6 +3148,7 @@ namespace Portal::Render
 		lightDebug.skipComposite = a_switches.skipComposite;
 		lightDebug.skipMotion = a_switches.skipMotion;
 		lightDebug.communityShaders = !a_switches.skipCommunityShaders;
+		lightDebug.lateStandIns = a_switches.lateStandIns;
 	}
 
 	void SetTintDoorway(bool a_tint)

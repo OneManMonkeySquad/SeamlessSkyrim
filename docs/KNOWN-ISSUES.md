@@ -83,6 +83,10 @@ Open bugs and things not tried. A fixed one comes out.
 
 ## Looks wrong
 
+- The picture of the portal pass (a doorway not merged: a city gate, an interior seen without
+  merging) is put into the doorway after the whole world: mist, glow and other blended shapes in
+  front of it are covered, all but the rain (`DrawMainPrecipitation`). The other doors' doorway
+  pictures no longer are (`BlendedWorldHook`, tested on AE 1.7.104 with Community Shaders only).
 - The skylight (the indoor stand-in for the sun) in The Drunken Huntsman turns off when seen from outside (jarring).
 - SE 1.5.97, `iForceDoors=1`: standing under The Drunken Huntsman (on its stilts, moved there with
   `move_to`), dark door-sized quads floated over the hills to the east, likely doorway pictures of

@@ -377,6 +377,11 @@ the end. These were expensive to find. Add new ones in the same change that need
 - **Frame:** `Main::RenderPlayerView` (ID 36559) → shadow maps → `RenderDepth` (107139) →
   `RenderShadowmasks` (107140) → `RenderWorld` (107142, executes the accumulated draw lists) →
   `RenderFirstPersonView` (107129) → `RenderWaterEffects` (36560) → post.
+- **Inside `Main::RenderWorld`:** `Renderer::StartAccumulating` (106437) draws the opaque world
+  and the sky (ID 106583; Community Shaders ends its deferred pass after the blended decals at
+  + 0x308), then ambient occlusion (107245), then `FinishAccumulatingPostResolveDepth` (106438,
+  called at + 0x2DF, SE 100424 + 0x2B4) draws the blended shapes, effects and particles. What is
+  put into the main target and depth before that call is covered by mist, glow and rain like a wall.
 - **The main view's depth prepass** (`RenderDepth`) draws most statics with the Utility shader's
   shadow map technique (vertex descriptor 0xC000, RenderShadowmap | Clamped), skinned ones with
   RenderDepth (0x2004). The technique doesn't tell a shadow map from the main view; the depth

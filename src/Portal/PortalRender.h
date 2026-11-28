@@ -47,6 +47,7 @@ namespace Portal::Render
 		bool skipComposite = false;         // the pass drawn, the picture not put into the doorway
 		bool skipMotion = false;            // no motion vectors for the doorway
 		bool skipCommunityShaders = false;  // no hand-over of lighting, clip and IBL to Community Shaders
+		bool lateStandIns = false;          // the other doors' doorway pictures drawn after the whole world, as before
 	};
 	[[nodiscard]] DebugSwitches GetDebugSwitches();
 	void                        SetDebugSwitches(const DebugSwitches& a_switches);

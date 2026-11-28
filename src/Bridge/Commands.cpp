@@ -974,10 +974,11 @@ namespace Bridge
 				 s.skipComposite = a.value("skipComposite", s.skipComposite);
 				 s.skipMotion = a.value("skipMotion", s.skipMotion);
 				 s.skipCommunityShaders = a.value("skipCommunityShaders", s.skipCommunityShaders);
+				 s.lateStandIns = a.value("lateStandIns", s.lateStandIns);
 				 Portal::Render::SetDebugSwitches(s);
 				 Portal::Render::SetTintDoorway(a.value("tint", Portal::Render::TintDoorway()));
 				 return json{ { "skipPortalPass", s.skipPortalPass }, { "skipComposite", s.skipComposite }, { "skipMotion", s.skipMotion },
-					 { "skipCommunityShaders", s.skipCommunityShaders }, { "tint", Portal::Render::TintDoorway() } };
+					 { "skipCommunityShaders", s.skipCommunityShaders }, { "lateStandIns", s.lateStandIns }, { "tint", Portal::Render::TintDoorway() } };
 			 } } },
 			// Waits for the next Present; running it on the main thread would deadlock the frame.
 			{ "screenshot", { Screenshot, false } },

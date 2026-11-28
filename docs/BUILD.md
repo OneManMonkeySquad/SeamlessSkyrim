@@ -304,6 +304,8 @@ Diagnostics:
 - The first walk out after a load: alternate a switch between reloads of the save in one session
   (load, wait 14 s for the street and its prewarm, walk out). A fresh launch reads more from disk
   and varies by tens of ms from run to run.
+- `portal_switches {lateStandIns: true}`: the other doors' doorway pictures are drawn after the
+  whole world, as before (over the mist and glow in front of them).
 - At night shops are shut: a route walks into the door. Bridge `doors {force: 1}` first.
 - `wide_bounds {cell, radius}`: nodes of a cell's 3D with a bound wider than `radius`, with their
   farthest children (a stray child at the origin makes every bound above it span the map).
