@@ -120,9 +120,9 @@ E:\projects\CommunityShaders-Seamless-2.0`; the Bottled Shaders port likewise
 from the worktree with `VCPKG_ROOT` set to Visual Studio's vcpkg (`C:\Program Files\Microsoft
 Visual Studio\18\Community\VC\vcpkg`), about 4 minutes.
 
-In Vortex the 2.0 setup is the mod `Community Shaders 2.0 rc2 SeamlessSkyrim`: the whole of
-Community Shaders 2.0 with the patch, from `cmake --install build/ALL --config Release --prefix
-<folder>`, in place of the 1.9.1 mod. The SeamlessSkyrim mod still carries the 1.9.1 fork's DLL
+In Vortex the 2.0 setup is the mod `Community Shaders 2.0 SeamlessSkyrim` (made when needed):
+the whole of Community Shaders 2.0 with the patch, from `cmake --install build/ALL --config
+Release --prefix <folder>`, in place of the 1.9.1 mod. The SeamlessSkyrim mod still carries the 1.9.1 fork's DLL
 and shaders, so the 2.0 mod has to load after it. With 2.0 deployed, a `-CommunityShaders` build
 without `-CsFork` writes the 1.9.1 fork into the game's hard link, that is into the 2.0 mod.
 Open Shaders: the mod `Open Shaders 2.23.1 SeamlessSkyrim`, `build/ALL/aio` of its worktree
@@ -141,7 +141,7 @@ fork's `package/Shaders`, copy it over the game's file:
 cp package/Shaders/Utility.hlsl "/e/SteamLibrary/steamapps/common/Skyrim Special Edition/Data/Shaders/"
 ```
 
-- Community Shaders 1.9.1 and 2.0.0-rc.2 only notice a change to a shader's own file. After
+- Community Shaders 1.9.1 and 2.0.0-pr3286 only notice a change to a shader's own file. After
   changing an include (`Common/*.hlsli`), delete that shader's folder under
   `<game>\Data\ShaderCache\` (for example `Lighting`, `Utility`), or the old code keeps running.
   Bottled Shaders 2.0.3 (upstream `dev`'s `ShaderDDC`, `ShaderCache\DDC\`) keys each compiled

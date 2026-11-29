@@ -36,17 +36,19 @@ then compile for minutes: BUILD.md, "Community Shaders fork".
 ## On Community Shaders 2.0
 
 Branch `seamless-portal-2.0`, in the worktree `E:\projects\CommunityShaders-Seamless-2.0` (same
-repository), based on upstream's tag `v2.0.0-rc.2` (`363ac024`): the commits of
-`seamless-portal` redone on it, one each (`git diff v2.0.0-rc.2..seamless-portal-2.0`). The 1.9.1
-base is one squashed commit with no history shared with upstream, so a commit is carried across
-with `git cherry-pick`, not a rebase. Bottled Shaders 2.0.x merges upstream at this same commit:
+repository), based on upstream's tag `v2.0.0-pr3286` (`2e623084`, a GitHub pre-release): the
+commits of `seamless-portal` redone on it, one each (`git diff v2.0.0-pr3286..seamless-portal-2.0`).
+The 1.9.1 base is one squashed commit with no history shared with upstream, so a commit is carried
+across with `git cherry-pick`, not a rebase. A newer 2.0 tag is reached with `git rebase --onto
+<tag> <old tag> seamless-portal-2.0`; the only conflicts so far were fields upstream appended to
+`SharedDataCB` (keep theirs, then `SeamlessData`). Bottled Shaders 2.0.3 merges upstream at rc.2:
 `docs/future/SHADER-BASES.md`.
 
 Where 2.0 differs from 1.9.1, and what the port does about it:
 
 - `ExtraShaderDescriptor` bits 7-14 are upstream's: the tag is bits 15-19.
 - `SharedDataCB` is `src/SharedData.h` (`kSeamlessData` beside it); `SeamlessData` follows
-  `PreExposureHistoryRatio`. The world's copy is upstream's `State::sharedData`, which replaces
+  `WindReserved`. The world's copy is upstream's `State::sharedData`, which replaces
   `lastSharedData`.
 - Linear Lighting converts the engine's colours into its working space before the shaders see them.
   SeamlessSkyrim's are the game's: the plugin converts the merged rooms' directional colour, fog

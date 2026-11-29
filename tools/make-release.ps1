@@ -40,7 +40,7 @@ param(
 	[string]$CsBase = 'v1.9.1',
 	# The port to Community Shaders 2.0 (a worktree of the same repository) and its base.
 	[string]$CsFork20 = 'E:\projects\CommunityShaders-Seamless-2.0',
-	[string]$CsBase20 = 'v2.0.0-rc.2',
+	[string]$CsBase20 = 'v2.0.0-pr3286',
 	# The port to Bottled Shaders 2.0.3 (a worktree of the same repository) and its base: the
 	# Bottle-Compendium commit 2.0.3 was built from, which has no tag.
 	[string]$BsFork = 'E:\projects\BottledShaders-Seamless-2.0',
