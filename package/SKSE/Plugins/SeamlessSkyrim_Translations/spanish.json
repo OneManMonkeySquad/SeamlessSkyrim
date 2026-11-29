@@ -7,7 +7,7 @@
 	"settings.enabled_session": "Para esta sesión; para mantenerlo desactivado, pon bEnabled=0 en SeamlessSkyrim.ini.",
 	"settings.merge": "Dibujar las salas en el mundo (vistas desde fuera)",
 	"settings.shown_rooms": "Salas activas a la vez",
-	"settings.shown_rooms_help": "Al aire libre se cargan las salas tras las puertas más cercanas, para que un vano se abra al instante cuando te acercas y cada puerta abierta muestre su propia sala. Cuenta la sala en la que estás; 1 = solo esa. Cada una cuesta memoria, un breve tirón al cargarse y tiempo de fotograma mientras su vano está en pantalla, y su gente se simula.",
+	"settings.shown_rooms_help": "Se cargan las salas tras las puertas más cercanas, para que un vano se abra al instante cuando te acercas y cada puerta abierta muestre su propia sala. Cuenta la sala en la que estás; 1 = solo esa. Cada una cuesta memoria, un breve tirón al cargarse y tiempo de fotograma mientras su vano está en pantalla, y su gente se simula.",
 	"settings.shown_rooms_one_at_a_time": "Este renderizador dibuja una sola sala a la vez: las demás siguen cargadas fuera de la vista, y sus puertas abiertas muestran una imagen.",
 	"settings.pause_unseen": "Pausar las salas que nadie ve",
 	"settings.pause_unseen_help": "Una sala cargada cuyo vano está fuera de la vista no se simula ni se dibuja hasta que vuelve a verse; la sala de la puerta en la que estás siempre funciona.",

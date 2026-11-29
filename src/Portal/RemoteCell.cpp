@@ -1703,18 +1703,23 @@ namespace Portal
 		}
 	}
 
-	void RemoteCell::Remap(const Placement& a_placement)
+	void RemoteCell::Remap(const Placement& a_placement, RE::NiNode* a_parent)
 	{
 		SEAMLESS_ASSERT(merged);
-		// Hung into an interior, the cells stay in the room of the door they were merged through
-		// (Merge's a_parent), which another door may not be in. Indoors the door changes only by a
-		// new merge (the Manager lets go of a merged space before switching doors).
-		SEAMLESS_ASSERT(!hungIndoors || a_placement.sourceDoor == placed.sourceDoor);
+		// Hung into an interior, the cells hang in the room of the door they were merged through
+		// (Merge's a_parent), which another door may not be in: seen through another door, they move
+		// into that one's.
+		SEAMLESS_ASSERT(!hungIndoors || a_placement.sourceDoor == placed.sourceDoor || a_parent);
 		placed = a_placement;
 		const auto& a_toSource = a_placement.toSource;
 		RestoreBounds();
 		for (auto* cell : movedCells) {
 			if (auto* cell3D = Cell3D(cell)) {
+				if (hungIndoors && a_parent && cell3D->parent != a_parent) {
+					RE::NiPointer<RE::NiAVObject> keep(cell3D);
+					cell3D->parent->DetachChild(cell3D);
+					a_parent->AttachChild(cell3D, true);
+				}
 				movedBounds.Capture(cell3D);
 				movedBounds.UnfixBeforeMove(cell3D);
 				cell3D->local = a_toSource;

@@ -7,7 +7,7 @@
 	"settings.enabled_session": "Per questa sessione; per tenerlo disattivato, imposta bEnabled=0 in SeamlessSkyrim.ini.",
 	"settings.merge": "Disegna le stanze nel mondo (viste da fuori)",
 	"settings.shown_rooms": "Stanze attive contemporaneamente",
-	"settings.shown_rooms_help": "All'aperto vengono caricate le stanze dietro le porte più vicine, così un vano si apre subito quando ti avvicini e ogni porta aperta mostra la propria stanza. Conta la stanza in cui ti trovi; 1 = solo quella. Ognuna costa memoria, un breve scatto quando si carica e tempo di frame finché il suo vano è sullo schermo, e i suoi abitanti vengono simulati.",
+	"settings.shown_rooms_help": "Vengono caricate le stanze dietro le porte più vicine, così un vano si apre subito quando ti avvicini e ogni porta aperta mostra la propria stanza. Conta la stanza in cui ti trovi; 1 = solo quella. Ognuna costa memoria, un breve scatto quando si carica e tempo di frame finché il suo vano è sullo schermo, e i suoi abitanti vengono simulati.",
 	"settings.shown_rooms_one_at_a_time": "Questo renderer disegna una stanza alla volta: le altre restano caricate fuori vista e le loro porte aperte mostrano un'immagine.",
 	"settings.pause_unseen": "Metti in pausa le stanze che nessuno vede",
 	"settings.pause_unseen_help": "Una stanza caricata il cui vano è fuori vista non viene simulata né disegnata finché non torna in vista; la stanza della porta in cui ti trovi è sempre attiva.",

@@ -8,7 +8,7 @@ Read this before proposing a new approach. The engine facts behind it are in ENG
 |---|---|
 | Outdoors, a door into a room | The room merged into the world scene (3), up to four at once (`[Portals] iShownRooms`) |
 | Indoors, the door out to the street | The street merged into the interior (9, `[Portals] bMergeOutdoors`, on) |
-| Interior ↔ interior | The room merged into the interior the player is in (3, `[Portals] bMergeInteriors`, on) |
+| Interior ↔ interior | The room merged into the interior the player is in (3, `[Portals] bMergeInteriors`, on), up to four at once as outdoors, beside the street merged in too |
 | Exterior ↔ exterior (city gates) | The portal pass (1); through a city gate the world's own shapes are masked as far as the portal pass draws (`UpdateGateMask`) |
 | A room's doorway before its merge | A picture taken with the portal pass, kept per door. From inside a building, none of the street: its door stays shut until the street is shown live (`StreetShownLive`) |
 | A pair with a door lying in a floor or ceiling (trapdoor, hatch) | Nothing: an ordinary door with its loading screen (`Doors::LiesFlat`). It is climbed, not walked through, and its far end is a ladder |
@@ -87,9 +87,10 @@ The engine's own door teleport, with the loading screen, its waits and the autos
 Walking in, the engine detaches its grid and the street behind the door attaches the nine cells
 round the door again. Keeping the grid attached for the street to take over (`keepGridOnEntry`)
 saved ~18 ms but left the street's people moving in jumps (KNOWN-ISSUES.md): off. Walking out,
-all of it is handed back attached. The rooms kept behind the street's other doors stay attached while
-the player is in a building of that street (out of sight, paused), until the street is let go
-(deep in the building, a save, another interior). Walking into Belethor's 94 -> 66 ms, out
+all of it is handed back attached. The rooms kept behind the other doors of the space walked out
+of (`RemoteCell::keptBehind`: a street's, or an interior's) stay attached while that space is shown
+behind the door come in through (out of sight, paused), until it is let go and 5 s after (deep in
+the building, a save). They give way first to the rooms behind the new space's own doors. Walking into Belethor's 94 -> 66 ms, out
 90 -> 72 ms (the frame of the crossing, frames of 15-20 ms around it). The street's lights change scene with
 it as they are (`LightScene::Take`, `Give`), instead of being made anew: another 4 ms walking in
 and 9 ms walking out. A neighbouring room is
@@ -140,7 +141,8 @@ Across the doorway:
 - **Image space:** the two rooms' blended by where the camera is, the weight symmetric about the
   door plane (`UpdateTone`), so walking through changes nothing.
 - **Light through the doorway:** each room takes the other's in through it, as the street's light
-  falls into a room (`SetMergedDaylight`, and `SetHostDaylight` for the player's room). Each room's
+  falls into a room (`SetMergedDaylight`, and `SetHostDaylight` for the player's room, per merged
+  room; several doorways' light is added as one mean colour). Each room's
   light is measured from the frame (`Snapshot::MeasureSpaces`: what the doorway shows, and the
   rest of the view) and kept by room, not by side. Estimated from the cells' light records it
   matched nothing: inverse-square lights (Lux) keep 1 in `radius.x` and their real reach in the

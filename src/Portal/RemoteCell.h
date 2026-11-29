@@ -190,8 +190,9 @@ namespace Portal
 		// root). An interior draws only what hangs in its own 3D (Manager's InteriorBranch).
 		json Merge(const Placement& a_placement, RE::NiNode* a_parent = nullptr);
 		// Merged: the cells placed anew (a door correction changed while looking at them, or the
-		// space is now seen through another of its doors).
-		void Remap(const Placement& a_placement);
+		// space is now seen through another of its doors). a_parent: hung into an interior, the node
+		// they hang in now (Manager's InteriorBranch of the door).
+		void Remap(const Placement& a_placement, RE::NiNode* a_parent = nullptr);
 		// Merged: back under its own root where it was attached, still attached. A room kept while the
 		// player is in another building is merged again when they are back in its street.
 		void Unmerge();
@@ -228,6 +229,11 @@ namespace Portal
 			RE::NiPointer<RE::bhkRigidBody> original;  // the bone body it follows
 		};
 		bool merged = false;
+		// The manager's, for a space kept out of sight behind a door: the space that door is in (an
+		// interior's cell, or a worldspace for its outdoors), and how long that space has been neither
+		// the player's nor shown behind the door they came in through.
+		RE::FormID keptBehind = 0;
+		float      keptAway = 0.0f;
 		// Collision objects switched to "visual only" while merged (see Merge), with their flags.
 		std::vector<std::pair<RE::NiPointer<RE::NiAVObject>, std::uint32_t>> stilledClutter;
 

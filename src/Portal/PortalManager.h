@@ -35,8 +35,8 @@ namespace Portal::Manager
 	// a_holdoff: seconds before a portal may attach again (e.g. while a save is being written).
 	// a_handOver: the player is crossing into the remote (exterior) cells right now; see
 	// RemoteCell::Release.
-	// a_keepRooms: the rooms kept behind other doors of the street stay attached, out of sight (the
-	// player is walking into or out of a building in that street).
+	// a_keepRooms: the rooms kept behind the other doors of the space left stay attached, out of
+	// sight (the player is walking into or out of a building).
 	void ReleaseAll(std::string_view a_reason, float a_holdoff = 0.0f, bool a_handOver = false, bool a_keepRooms = false);
 	// Before a load: the doors held open or left swinging by stand-ins are let go. Kept, their
 	// state already matched after the load, so nothing was applied to the doors' new 3D (the box
@@ -119,6 +119,7 @@ namespace Portal::Manager
 	[[nodiscard]] bool MergeInteriors();
 	// A room merged into the interior the player is in: its doorway (corners, centre, and the direction
 	// into the room) and the two spaces, for measuring the light each gives off (Snapshot::MeasureSpaces).
+	// With several merged, each in turn, one a call.
 	struct InteriorDoorway
 	{
 		std::array<RE::NiPoint3, 4> corners;
@@ -152,11 +153,11 @@ namespace Portal::Manager
 	// further out) and the door can be walked through. [Portals] iDoorOpenDistance.
 	[[nodiscard]] float DoorOpenDistance();
 	void                SetDoorOpenDistance(float a_distance);
-	// Outdoors, how many rooms behind doors are active at once, the nearest door's included
-	// ([Portals] iShownRooms; 1 = that one only): the others are the rooms behind the nearest other
-	// doors, kept loaded so they open at once, and those whose door is open are drawn in it, merged
-	// beside the shown one, as many as the render backend can mask (Render::Backend::MergedRooms: 1
-	// on the game's own shaders, where the others stay loaded out of sight).
+	// How many rooms behind doors are active at once, the nearest door's included ([Portals]
+	// iShownRooms; 1 = that one only): the others are the interiors behind the nearest other doors,
+	// kept loaded so they open at once, and those whose door is open are drawn in it, merged beside
+	// the shown one, as many as the render backend can mask (Render::Backend::MergedRooms: 1 on the
+	// game's own shaders, where the others stay loaded out of sight).
 	[[nodiscard]] int ShownRooms();
 	void              SetShownRooms(int a_count);
 	inline constexpr int kMaxShownRooms = 4;

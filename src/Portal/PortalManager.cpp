@@ -153,9 +153,10 @@ namespace
 	bool                                   mergeInteriors = true;
 	Portal::RemoteCell                     remote;  // the space shown behind the portal's door
 	// Interiors behind other doors near the player, attached out of sight, so that their doorway
-	// opens at once when it becomes the nearest instead of waiting for the space to load. Outdoors
-	// only: from indoors the space behind a door is a street, and two streets would share cells.
-	// Those whose door is open are also merged beside the shown room (besideRooms).
+	// opens at once when it becomes the nearest instead of waiting for the space to load. Only
+	// interiors: a street kept beside the shown one would share cells with it. Those whose door is
+	// open are also merged beside the shown room (besideRooms). Also, out of sight and paused, the
+	// rooms behind the other doors of the space just walked out of (RemoteCell::keptBehind).
 	std::vector<Portal::RemoteCell> warm;
 	// How near their door must be. Let go only kWarmMargin further out, so
 	// walking along that boundary doesn't attach and let go of the same room over and over.
@@ -171,7 +172,7 @@ namespace
 	// Whiterun's market, more for a room whose 3D has to be loaded).
 	constexpr float                 kWarmAttachSeconds = 0.5f;
 	float                           warmAttachTimer = 0.0f;
-	// [Portals] iShownRooms: outdoors, how many rooms behind doors are active at once, the shown one
+	// [Portals] iShownRooms: how many rooms behind doors are active at once, the shown one
 	// (the nearest door's) included: kept loaded (warm), and those whose door is open drawn in their
 	// doorway beside it, as many as the render backend can mask (Render::Backend::MergedRooms).
 	// Kept loaded and drawn were two settings; a room kept loaded but drawn as a picture was only
@@ -411,7 +412,7 @@ namespace
 	}
 
 	// The interiors behind portal doors within reach of the last scan, best ranked first, each once
-	// (several doors can lead into one inn). Only collected outdoors, while spaces are kept warm.
+	// (several doors can lead into one inn). Only collected while spaces are kept warm.
 	struct WarmTarget
 	{
 		RE::FormID cell;
@@ -421,6 +422,13 @@ namespace
 		RE::FormID linked;  // its other end, in the cell
 	};
 	std::vector<WarmTarget> warmTargets;
+
+	// The space a cell belongs to, as RemoteCell::keptBehind names it: an interior, or the outdoors of
+	// a worldspace.
+	RE::FormID SpaceOf(const RE::TESObjectCELL* a_cell)
+	{
+		return a_cell->IsInteriorCell() ? a_cell->GetFormID() : a_cell->GetRuntimeData().worldSpace->GetFormID();
+	}
 
 	// The portal door to show, within ActivateRadius; also sets warmTargets, sparse and the reaches
 	// that follow from it.
@@ -440,7 +448,7 @@ namespace
 		auto*              here = a_player->GetParentCell();
 		const auto         origin = a_player->GetPosition();
 		const bool         outdoors = !here->IsInteriorCell();
-		const bool         collectWarm = shownRoomsSetting > 1 && outdoors;
+		const bool         collectWarm = shownRoomsSetting > 1;
 		const float        farReach = outdoors ? kWarmDistance * kSparseReach : kWarmDistance;
 		RE::TES::GetSingleton()->ForEachReferenceInRange(a_player, farReach + kWarmMargin, [&](RE::TESObjectREFR* a_ref) {
 			auto linked = PortalLink(a_ref, here);
@@ -468,7 +476,7 @@ namespace
 			};
 			// Between the reach and the scan's margin beyond it, as it was: a door at the edge
 			// doesn't change the reach, and with it what is loaded, back and forth.
-			const auto few = std::max(kFewDoors, static_cast<std::size_t>(outdoors ? shownRoomsSetting : 1));
+			const auto few = std::max(kFewDoors, static_cast<std::size_t>(shownRoomsSetting));
 			if (spaces(farReach) > few) {
 				sparse = false;
 			} else if (spaces(FLT_MAX) <= few) {
@@ -536,11 +544,17 @@ namespace
 		RE::FormID cell;
 	};
 	std::optional<ScannedDoor> scanned;
+	RE::FormID                 scannedSpace = 0;  // SpaceOf the player's cell at the scan
 
 	std::optional<Candidate> CandidateDoor(RE::PlayerCharacter* a_player, float a_delta)
 	{
-		if ((scanTimer -= a_delta) <= 0.0f) {
+		// Scanned anew at once in another space: until then the last scan's rooms (warmTargets) are
+		// behind the doors of the space walked out of, and a kept room would be taken for one of this
+		// space's and merged beside through the other space's door.
+		const auto space = SpaceOf(a_player->GetParentCell());
+		if ((scanTimer -= a_delta) <= 0.0f || space != scannedSpace) {
 			scanTimer = kScanSeconds;
+			scannedSpace = space;
 			const auto found = NearestPortalDoor(a_player);
 			scanned = found ? std::optional(ScannedDoor{ found->door->GetFormID(), found->linkedDoor, found->cell->GetFormID() }) : std::nullopt;
 			return found;
@@ -2745,30 +2759,35 @@ namespace Portal::Manager
 			return LetGoKept(a_space, a_why);
 		}
 
-		// The kept rooms out of sight and still, but attached: the player is in a building of their
-		// street. Let go on walking in, the engine freed their references' 3D within seconds, and
+		// A kept room of the space the player walked out of, out of sight and still, but attached. Let
+		// go on walking into a building, the engine freed their references' 3D within seconds, and
 		// walking out again each was attached anew (a 26 ms frame) and loaded from disk for seconds
 		// before its doorway showed it (Arcadia's Cauldron after a visit to Belethor's: 4.7 s).
+		void Park(Portal::RemoteCell& a_space)
+		{
+			if (a_space.merged) {
+				// Hung under the world's root or into the interior left, it would be moved along with
+				// that space when it is merged into the one walked into.
+				HideBesideOf(a_space.Cell(), "player is in another space");
+				a_space.Unmerge();
+				a_space.SetParked(false);
+				logger::info("portal: {} kept behind its door while the player is in another space", Probe::DescribeCell(a_space.Cell()));
+			}
+			a_space.SetPaused(true);
+		}
+
 		void ParkWarm()
 		{
 			for (auto& space : warm) {
-				if (space.merged) {
-					// Under the world's root it would be moved along with the street merged into the
-					// building walked into.
-					HideBesideOf(space.Cell(), "player is indoors");
-					space.Unmerge();
-					space.SetParked(false);
-					logger::info("portal: {} kept behind its door while the player is indoors", Probe::DescribeCell(space.Cell()));
-				}
-				space.SetPaused(true);
+				Park(space);
+				space.keptAway = 0.0f;
 			}
 		}
 
-		// Indoors the kept rooms stay for as long as the street they open on is shown behind the door
-		// come in through, and this long after (the street is attached a moment after the arrival):
-		// deep in the building, or gone on into another interior, they are let go.
-		constexpr float kWarmIndoorsSeconds = 5.0f;
-		float           warmIndoors = 0.0f;
+		// The rooms kept behind the doors of the space walked out of stay for as long as that space is
+		// shown behind the door come in through, and this long after (it is attached a moment after
+		// the arrival): deep in the building, or gone on into another space, they are let go.
+		constexpr float kKeptAwaySeconds = 5.0f;
 
 		void UpdateWarm(RE::TESObjectCELL* a_here, float a_delta)
 		{
@@ -2778,25 +2797,16 @@ namespace Portal::Manager
 				}
 				return;
 			}
-			if (a_here->IsInteriorCell()) {
-				const bool street = remote.Attached() && !remote.Cell()->IsInteriorCell();
-				warmIndoors = street ? 0.0f : warmIndoors + a_delta;
-				if (warmIndoors > kWarmIndoorsSeconds) {
-					ReleaseWarm("player is indoors, away from their street");
+			const auto hereSpace = SpaceOf(a_here);
+			const auto shownSpace = remote.Attached() ? SpaceOf(remote.Cell()) : 0;
+			// A room of the space walked out of that this one has a door into too is this one's now.
+			for (auto& space : warm) {
+				if (space.keptBehind != hereSpace && std::ranges::contains(warmTargets, space.Cell()->GetFormID(), &WarmTarget::cell)) {
+					space.keptBehind = hereSpace;
 				}
-				ParkWarm();
-				for (auto it = warm.begin(); it != warm.end();) {
-					if (!it->Healthy()) {
-						it = LetGoKept(it, "no longer attached under its scene");
-					} else {
-						it->Update(a_delta);  // paused: only what is still loading
-						++it;
-					}
-				}
-				return;
 			}
-			warmIndoors = 0.0f;
-			// Fewer kept than before (changed in the menu): the farthest go first.
+			// Fewer kept than before (changed in the menu): the farthest go first, and those of the
+			// space walked out of (no door here, ranked last) before any.
 			while (std::cmp_greater_equal(warm.size(), shownRoomsSetting)) {
 				LetGoWarm(std::ranges::max_element(warm, {}, [](const Portal::RemoteCell& a_space) { return WarmRankOf(a_space.Cell()->GetFormID()); }),
 					"fewer kept");
@@ -2804,6 +2814,15 @@ namespace Portal::Manager
 			for (auto it = warm.begin(); it != warm.end();) {
 				if (!it->Healthy()) {
 					it = LetGoWarm(it, "no longer attached under its scene");
+				} else if (it->keptBehind != hereSpace) {
+					it->keptAway = it->keptBehind == shownSpace ? 0.0f : it->keptAway + a_delta;
+					if (it->keptAway > kKeptAwaySeconds) {
+						it = LetGoWarm(it, "player is away from the space it opens on");
+					} else {
+						Park(*it);
+						it->Update(a_delta);  // paused: only what is still loading
+						++it;
+					}
 				} else if (WarmDistanceOf(it->Cell()->GetFormID()) > warmReach + kWarmMargin) {
 					it = LetGoWarm(it, "out of reach");
 				} else {
@@ -2851,6 +2870,7 @@ namespace Portal::Manager
 			if (attachedKept) {
 				logger::info("portal: attached {} out of sight behind its door ({:.1f} ms)", Probe::DescribeCell(cell),
 					std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - started).count());
+				space.keptBehind = hereSpace;
 				warm.push_back(std::move(space));
 			} else {
 				failedCell = *next;
@@ -2918,7 +2938,6 @@ namespace Portal::Manager
 		{
 			const Perf::Scope scope("release kept");
 			if (a_keepRooms) {
-				warmIndoors = 0.0f;
 				ParkWarm();
 			} else {
 				ReleaseWarm(a_reason);
@@ -3589,8 +3608,26 @@ namespace Portal::Manager
 
 	std::optional<InteriorDoorway> MergedInteriorDoorway()
 	{
-		const auto portal = ReadyPortal();
-		const auto mapping = portal && MergedIndoors() ? Doors::TryCompute(*portal) : std::nullopt;
+		auto* here = RE::PlayerCharacter::GetSingleton()->GetParentCell();
+		if (!here->IsInteriorCell()) {
+			return std::nullopt;
+		}
+		std::vector<Active> rooms;
+		if (const auto portal = ReadyPortal(); portal && MergedIndoors()) {
+			rooms.push_back(*portal);
+		}
+		for (const auto& beside : besideRooms) {
+			if (const auto* space = KeptSpace(beside.cell); space && !beside.paused) {
+				rooms.push_back({ beside.sourceDoor, beside.linkedDoor, beside.cell, space->Generation() });
+			}
+		}
+		if (rooms.empty()) {
+			return std::nullopt;
+		}
+		// One doorway a frame, in turn: each room's light is measured through its own.
+		static std::size_t turn = 0;
+		const auto&        room = rooms[turn++ % rooms.size()];
+		const auto         mapping = Doors::TryCompute(room);
 		if (!mapping) {
 			return std::nullopt;
 		}
@@ -3599,7 +3636,7 @@ namespace Portal::Manager
 		const auto         across = right * mapping->halfWidth;
 		const auto&        center = mapping->sourceCenter;
 		return InteriorDoorway{ { center - across - up, center + across - up, center - across + up, center + across + up }, center, mapping->inward,
-			RE::PlayerCharacter::GetSingleton()->GetParentCell()->GetFormID(), portal->cell->GetFormID() };
+			here->GetFormID(), room.cell->GetFormID() };
 	}
 
 	RE::FormID PictureWanted()
@@ -3792,9 +3829,9 @@ namespace Portal::Manager
 			shadow->GetShadowDirectionalLightRuntimeData().sunVector = along;
 		}
 
-		void SendMergedFog(const float* a_fog)
+		void SendMergedFog(int a_slot, const float* a_fog)
 		{
-			::Render::Backend::SetMergedFog(a_fog);
+			::Render::Backend::SetMergedFog(a_slot, a_fog);
 		}
 
 		void SendMergedDoor(int a_slot, const float* a_door)
@@ -4112,10 +4149,12 @@ namespace Portal::Manager
 			// door correction changed (the in-game menu), or the room was merged through another of
 			// its doors (an inn's kitchen door, then shown through its front door). Left where the
 			// first door put it, it stood off the doorway by however much it misfits its house.
+			auto* here = RE::PlayerCharacter::GetSingleton()->GetParentCell();
 			if (const auto placement = PlacementOf(a_portal, mapping); !a_space.Placed().SamePlace(placement)) {
-				a_space.Remap(placement);
+				std::size_t children = 0;
+				a_space.Remap(placement, here->IsInteriorCell() && a_portal.cell->IsInteriorCell() ? InteriorBranch(Lookup(a_portal.sourceDoor), children) : nullptr);
 				if (primary && a_space.CollisionMerged()) {
-					MergeRoomCollision(a_portal, RE::PlayerCharacter::GetSingleton()->GetParentCell()->GetbhkWorld());
+					MergeRoomCollision(a_portal, here->GetbhkWorld());
 				}
 			}
 			// Both door panels out of the way: the doorway is open in the picture. Of the two doors
@@ -4290,7 +4329,7 @@ namespace Portal::Manager
 				// as from inside (FarWeight). The street merged into a room is drawn as it is, and so is
 				// a room merged into another: there is no street's light or eye to see it with.
 				a_room.door = a_portal.sourceDoor;
-				const bool  indoors = primary && MergedIndoors();
+				const bool  indoors = here->IsInteriorCell() && a_portal.cell->IsInteriorCell();
 				const float away = street || indoors || cameraInside ? 0.0f : FarWeight(mapping.sourceCenter, mapping.inward);
 				a_room.daylight = away;
 				{
@@ -4329,7 +4368,7 @@ namespace Portal::Manager
 					}
 					if (indoors && doorwayLight > 0.0f) {
 						const float open = SwingEase(swung, a_room.swing, a_room.opening) * doorwayLight;
-						const auto  hereLight = Portal::Snapshot::SpaceLight(RE::PlayerCharacter::GetSingleton()->GetParentCell()->GetFormID());
+						const auto  hereLight = Portal::Snapshot::SpaceLight(here->GetFormID());
 						const auto  roomLight = Portal::Snapshot::SpaceLight(a_portal.cell->GetFormID());
 						for (int i = 0; i < 3; ++i) {
 							daylight[i] = hereLight ? (*hereLight)[i] * open : 0.0f;
@@ -4339,9 +4378,7 @@ namespace Portal::Manager
 					a_room.lightIn = daylight;
 					a_room.lightOut = host;
 					::Render::Backend::SetMergedDaylight(a_slot, daylight.data());
-					if (primary) {
-						::Render::Backend::SetHostDaylight(indoors || street ? host.data() : nullptr);
-					}
+					::Render::Backend::SetHostDaylight(a_slot, indoors || street ? host.data() : nullptr);
 				}
 				auto lighting = a_room.lighting;
 				if (lighting) {
@@ -4366,18 +4403,17 @@ namespace Portal::Manager
 					} else {
 						AimSunShadow(nullptr);
 					}
-					// The merged space is fogged as its own: seen from the street, the hall of a keep a
-					// few thousand units deep stood in the street's haze, bluish, where the doorway's
-					// picture before the merge (and the hall once walked in) had the keep's own. One fog
-					// for all merged rooms (the shaders take one): the shown room's.
-					const auto fog = street ? Render::MergedFog() : Render::CellFog(a_portal.cell);
-					SendMergedFog(fog ? fog->data() : nullptr);
-					// Up to the doorway it is the street's air, or the room's the player is in.
-					const auto front = indoors ? Render::CellFog(RE::PlayerCharacter::GetSingleton()->GetParentCell()) :
-					                   street || !streetEye ? std::nullopt :
-					                                          Render::MergedFog();
-					::Render::Backend::SetFrontFog(front ? front->data() : nullptr);
 				}
+				// The merged space is fogged as its own: seen from the street, the hall of a keep a few
+				// thousand units deep stood in the street's haze, bluish, where the doorway's picture
+				// before the merge (and the hall once walked in) had the keep's own.
+				const auto fog = street ? Render::MergedFog() : Render::CellFog(a_portal.cell);
+				SendMergedFog(a_slot, fog ? fog->data() : nullptr);
+				// Up to the doorway it is the street's air, or the interior's the player is in (the
+				// shaders leave the street seen from it fogged as outdoors all the way). The same from
+				// every room.
+				const auto front = here->IsInteriorCell() ? Render::CellFog(here) : !streetEye ? std::nullopt : Render::MergedFog();
+				::Render::Backend::SetFrontFog(front ? front->data() : nullptr);
 			}
 		}
 
@@ -4397,7 +4433,6 @@ namespace Portal::Manager
 				UnmergeLOD();
 				SendInteriorSun(false);
 				SendStreetSky(nullptr, {});
-				SendMergedFog(nullptr);
 				::Render::Backend::SetFrontFog(nullptr);
 				AimSunShadow(nullptr);
 			}
@@ -4405,10 +4440,9 @@ namespace Portal::Manager
 			MergedCull::Set({});
 			SendMergedDoor(a_slot, nullptr);
 			SendMergedLighting(a_slot, nullptr);
+			SendMergedFog(a_slot, nullptr);
 			::Render::Backend::SetMergedDaylight(a_slot, nullptr);
-			if (a_slot == 0) {
-				::Render::Backend::SetHostDaylight(nullptr);
-			}
+			::Render::Backend::SetHostDaylight(a_slot, nullptr);
 			a_room.door = 0;
 			a_room.daylight = 0.0f;
 			a_room.lightIn = {};
@@ -4436,10 +4470,11 @@ namespace Portal::Manager
 		}
 
 		// ---- rooms merged beside the shown one ([Portals] iShownRooms) -----------------------------
-		// Outdoors, the rooms kept behind other doors (warm) whose door is near enough to open are
-		// merged too, each drawn in its own doorway and lit by its own light (render backend slots
-		// 1..3). View only: the shown room alone is walked into, carries the camera limit, the
-		// passage through its house and the image-space blend. Walking up to one of them makes it the
+		// The rooms kept behind other doors (warm) whose door is near enough to open are merged too,
+		// each drawn in its own doorway and lit by its own light (render backend slots 1..3); indoors
+		// hung, as the shown room, into the room of the interior their door is in. View only: the
+		// shown room alone is walked into, carries the camera limit, the passage through its house and
+		// the image-space blend. Walking up to one of them makes it the
 		// shown room without merging it again; the shown room left for a nearer door goes on beside it.
 
 		int BesideWanted()
@@ -4532,7 +4567,7 @@ namespace Portal::Manager
 		// instead of let go. False when it can't be (walked into, the street, no room for it).
 		bool DemoteShown(RE::TESObjectCELL* a_here, const Active& a_portal)
 		{
-			if (BesideWanted() <= 0 || !remote.merged || MergedOutdoors() || a_here->IsInteriorCell() || !a_portal.cell || !a_portal.cell->IsInteriorCell() ||
+			if (BesideWanted() <= 0 || !remote.merged || MergedOutdoors() || !a_portal.cell || !a_portal.cell->IsInteriorCell() ||
 				remote.CollisionMerged() || playerInRoom || !remote.FullyLoaded()) {
 				return false;
 			}
@@ -4556,6 +4591,7 @@ namespace Portal::Manager
 			SendMergedLighting(0, nullptr);
 			Portal::RemoteCell space;
 			std::swap(space, remote);
+			space.keptBehind = SpaceOf(a_here);
 			warm.push_back(std::move(space));
 			besideRooms.push_back({ a_portal.cell, a_portal.sourceDoor, a_portal.linkedDoor, slot, std::exchange(primaryRoom, std::make_unique<MergedRoom>()) });
 			PublishRooms();
@@ -4574,7 +4610,7 @@ namespace Portal::Manager
 				float               distance;
 			};
 			std::vector<Pick> picks;
-			const int         wanted = MergeSupported() && !a_here->IsInteriorCell() ? BesideWanted() : 0;
+			const int         wanted = MergeSupported() ? BesideWanted() : 0;
 			const auto        origin = RE::PlayerCharacter::GetSingleton()->GetPosition();
 			for (auto& space : warm) {
 				auto* cell = space.Cell();
@@ -4625,8 +4661,10 @@ namespace Portal::Manager
 							continue;
 						}
 						mergedOne = true;
-						const auto started = std::chrono::steady_clock::now();
-						const auto result = pick.space->Merge(PlacementOf(portal, Doors::Compute(portal)));
+						const auto  started = std::chrono::steady_clock::now();
+						std::size_t children = 0;
+						auto*       parent = a_here->IsInteriorCell() ? InteriorBranch(Lookup(pick.door), children) : nullptr;
+						const auto  result = pick.space->Merge(PlacementOf(portal, Doors::Compute(portal)), parent);
 						pick.space->Update(0.0f);
 						logger::info("portal: merged {} beside the nearest door ({}, {:.1f} ms)", Probe::DescribeCell(cell), result.dump(),
 							std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - started).count());
@@ -5077,7 +5115,8 @@ namespace Portal::Manager
 				 json out = json::array();
 				 for (const auto& space : warm) {
 					 out.push_back({ { "cell", Probe::DescribeCell(space.Cell()) }, { "healthy", space.Healthy() }, { "fullyLoaded", space.FullyLoaded() },
-						 { "lights", space.adoptedLights }, { "paused", space.Paused() } });
+						 { "lights", space.adoptedLights }, { "paused", space.Paused() }, { "keptBehind", std::format("{:08X}", space.keptBehind) },
+						 { "keptAway", space.keptAway } });
 				 }
 				 return json{ { "max", shownRoomsSetting }, { "distance", kWarmDistance }, { "sparse", sparse }, { "reach", warmReach }, { "activate", ActivateRadius() },
 					 { "spaces", out }, { "targets", warmTargets.size() } };

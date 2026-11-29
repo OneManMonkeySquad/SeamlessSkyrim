@@ -7,7 +7,7 @@
 	"settings.enabled_session": "仅限本次会话；若要保持关闭，请在 SeamlessSkyrim.ini 中设置 bEnabled=0。",
 	"settings.merge": "将房间绘制到世界中（从外面看）",
 	"settings.shown_rooms": "同时激活的房间数",
-	"settings.shown_rooms_help": "在室外，会加载最近几扇门后的房间，因此走近时门洞会立即打开，每扇打开的门都显示它自己的房间。包括你所在的房间；1 = 只有这一间。每个房间都会占用内存，加载时造成短暂卡顿，门洞在屏幕上时占用帧时间，房间里的人也会被模拟。",
+	"settings.shown_rooms_help": "会加载最近几扇门后的房间，因此走近时门洞会立即打开，每扇打开的门都显示它自己的房间。包括你所在的房间；1 = 只有这一间。每个房间都会占用内存，加载时造成短暂卡顿，门洞在屏幕上时占用帧时间，房间里的人也会被模拟。",
 	"settings.shown_rooms_one_at_a_time": "此渲染器一次只绘制一个房间：其他房间在视野外保持加载，它们打开的门显示一张图像。",
 	"settings.pause_unseen": "暂停无人看见的房间",
 	"settings.pause_unseen_help": "门洞不在视野内的已加载房间不会被模拟或绘制，直到它进入视野；你所在门的房间始终运行。",

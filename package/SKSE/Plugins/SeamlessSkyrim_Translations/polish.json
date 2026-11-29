@@ -7,7 +7,7 @@
 	"settings.enabled_session": "Na tę sesję; aby pozostało wyłączone, ustaw bEnabled=0 w SeamlessSkyrim.ini.",
 	"settings.merge": "Rysuj pomieszczenia w świecie (widziane z zewnątrz)",
 	"settings.shown_rooms": "Jednocześnie aktywne pomieszczenia",
-	"settings.shown_rooms_help": "Na zewnątrz wczytywane są pomieszczenia za najbliższymi drzwiami, więc przejście otwiera się od razu, gdy podchodzisz, a każde otwarte drzwi pokazują własne pomieszczenie. Liczy się też pomieszczenie, przy którym stoisz; 1 = tylko ono. Każde kosztuje pamięć, krótkie przycięcie przy wczytywaniu i czas klatki, gdy jego przejście jest na ekranie, a jego mieszkańcy są symulowani.",
+	"settings.shown_rooms_help": "Wczytywane są pomieszczenia za najbliższymi drzwiami, więc przejście otwiera się od razu, gdy podchodzisz, a każde otwarte drzwi pokazują własne pomieszczenie. Liczy się też pomieszczenie, przy którym stoisz; 1 = tylko ono. Każde kosztuje pamięć, krótkie przycięcie przy wczytywaniu i czas klatki, gdy jego przejście jest na ekranie, a jego mieszkańcy są symulowani.",
 	"settings.shown_rooms_one_at_a_time": "Ten renderer rysuje tylko jedno pomieszczenie naraz: pozostałe są wczytane poza zasięgiem wzroku, a ich otwarte drzwi pokazują obraz.",
 	"settings.pause_unseen": "Wstrzymuj pomieszczenia, których nikt nie widzi",
 	"settings.pause_unseen_help": "Wczytane pomieszczenie, którego przejście jest poza polem widzenia, nie jest symulowane ani rysowane, dopóki nie pojawi się w polu widzenia; pomieszczenie przy drzwiach, przy których stoisz, działa zawsze.",

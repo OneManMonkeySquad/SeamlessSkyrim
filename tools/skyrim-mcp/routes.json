@@ -2564,6 +2564,178 @@
       }
     ]
   },
+  "winterhold-elements-two-rooms": {
+    "note": "College of Winterhold, Hall of the Elements, iShownRooms 2, every door forced open (the Arch-Mage's doors 000CC81C and the Arcanaeum's 0010967F are locked, and a script locks them again). Standing by the Arcanaeum's door looking west: the Arcanaeum is the shown room, the Arch-Mage's Quarters merged beside it, drawn in its own doorway (with shown_rooms 1: its picture). Then into the Arcanaeum and back: the Arch-Mage's Quarters kept loaded across both crossings (the Arcanaeum has its own door into it), merged beside again in the hall.",
+    "steps": [
+      {
+        "load": "SeamlessTestWinterholdArcanaeum"
+      },
+      {
+        "bridge": {
+          "cmd": "doors",
+          "force": 1
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "shown_rooms",
+          "count": 2
+        }
+      },
+      {
+        "move": [
+          150,
+          -3616,
+          2
+        ]
+      },
+      {
+        "heading": 270
+      },
+      {
+        "wait": 10
+      },
+      {
+        "frames": 1
+      },
+      {
+        "wait": 1
+      },
+      {
+        "check": {
+          "logOrder": [
+            "merged 000CAB92 'WinterholdCollegeArchMageQuarters'"
+          ],
+          "merged": true,
+          "name": "beside",
+          "scene": false
+        }
+      },
+      {
+        "heading": 90
+      },
+      {
+        "walk": {
+          "pos": [
+            600,
+            -3616
+          ],
+          "stop_distance": 40,
+          "timeout_seconds": 20
+        }
+      },
+      {
+        "wait": 5
+      },
+      {
+        "check": {
+          "cell": "WinterholdCollegeArcanaeum",
+          "name": "arcanaeum",
+          "scene": false
+        }
+      },
+      {
+        "walk": {
+          "ref": "00046BEC",
+          "stop_distance": 0,
+          "timeout_seconds": 20
+        }
+      },
+      {
+        "wait": 3
+      },
+      {
+        "walk": {
+          "pos": [
+            -100,
+            -3616
+          ],
+          "stop_distance": 40,
+          "timeout_seconds": 15
+        }
+      },
+      {
+        "heading": 270
+      },
+      {
+        "wait": 5
+      },
+      {
+        "frames": 1
+      },
+      {
+        "wait": 1
+      },
+      {
+        "check": {
+          "cell": "WinterholdCollegeHallofTheElements",
+          "merged": true,
+          "name": "hall-again",
+          "scene": false
+        }
+      }
+    ]
+  },
+  "winterhold-elements-yard-and-arcanaeum": {
+    "note": "College of Winterhold, Hall of the Elements, iShownRooms 2 (the user's case, 2026-11-29): the yard is the shown space (the door out the nearest), and the Arcanaeum, its door standing open, merged beside it: its stairs drawn in its doorway (shown_rooms 1: its blurry picture). Was: the Arcanaeum hidden whenever the yard was shown, the shaders giving every merged space the street's sun shadows, sky light and fog.",
+    "steps": [
+      {
+        "load": "SeamlessTestWinterholdArcanaeum"
+      },
+      {
+        "wait": 5
+      },
+      {
+        "activate": "000175DD"
+      },
+      {
+        "move": [
+          0,
+          -3850,
+          2
+        ]
+      },
+      {
+        "heading": 180
+      },
+      {
+        "wait": 6
+      },
+      {
+        "move": [
+          -50,
+          -3616,
+          2
+        ]
+      },
+      {
+        "heading": 90
+      },
+      {
+        "wait": 4
+      },
+      {
+        "frames": 1
+      },
+      {
+        "wait": 1
+      },
+      {
+        "check": {
+          "logAbsent": [
+            "no longer shown beside"
+          ],
+          "logOrder": [
+            "Arcanaeum.*goes on beside the nearer door",
+            "merged 00008E62 'WinterholdCollegeExterior'"
+          ],
+          "merged": true,
+          "name": "yard-and-arcanaeum",
+          "scene": false
+        }
+      }
+    ]
+  },
   "winterhold-yard-trapdoor-down-and-up": {
     "note": "College of Winterhold yard: the trapdoor to the Midden (00058244, lies flat) and the ladder back up (00055DA5) stay ordinary doors: no portal on either, used, the engine takes the player through with its loading screen. Was: the trapdoor taken for a seamless door (a portal in the ground, its activation swallowed).",
     "steps": [

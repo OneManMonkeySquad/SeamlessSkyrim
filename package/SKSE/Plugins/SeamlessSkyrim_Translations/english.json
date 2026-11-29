@@ -7,7 +7,7 @@
 	"settings.enabled_session": "For this session; to keep it off, set bEnabled=0 in SeamlessSkyrim.ini.",
 	"settings.merge": "Draw rooms into the world (seen from outside)",
 	"settings.shown_rooms": "Rooms active at once",
-	"settings.shown_rooms_help": "Outdoors, the rooms behind the nearest doors are loaded, so a doorway opens at once when you walk up, and each open door shows its own room. Counts the room you're at; 1 = only that one. Each costs memory, a short frame when it loads, frame time while its doorway is on screen, and its people are simulated.",
+	"settings.shown_rooms_help": "The rooms behind the nearest doors are loaded, so a doorway opens at once when you walk up, and each open door shows its own room. Counts the room you're at; 1 = only that one. Each costs memory, a short frame when it loads, frame time while its doorway is on screen, and its people are simulated.",
 	"settings.shown_rooms_one_at_a_time": "This renderer draws one room at a time: the others stay loaded out of sight, and their open doors show a picture.",
 	"settings.pause_unseen": "Pause rooms nobody can see",
 	"settings.pause_unseen_help": "A loaded room whose doorway is out of view isn't simulated or drawn until it comes into view; the room at the door you're at always runs.",

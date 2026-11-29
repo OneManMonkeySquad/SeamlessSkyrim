@@ -135,6 +135,11 @@ Open bugs and things not tried. A fixed one comes out.
   front of the doorway; only its dimming.
 - A room seen from the street is dimmed by its doorway picture's brightness against the view's; a
   room merged beside the shown one without a picture of its own takes the other pictures' mean.
+- The Arch-Mage's Quarters merged beside the Arcanaeum in the Hall of the Elements' door are darker
+  than their doorway picture (2026-11-29, measured: 14 against 19 of 255). Not looked into.
+- From Whiterun's market by the well (`whiterun-market-arcadia-mare`, 13:00) the Bannered Mare's
+  doorway is black, merged (`iShownRooms` 3) and as its picture (taken 2026-11-27) alike. Not looked
+  into.
 - A door pair placed at two sizes is evened out only for the street seen from inside (drawn
   larger, `PlacementOf`). Between two interiors (now merged, `bMergeInteriors`) not looked at
   again; with the portal pass the far side's wall showed in a band inside the larger doorway.

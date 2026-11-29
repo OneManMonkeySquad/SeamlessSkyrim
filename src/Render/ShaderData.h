@@ -20,15 +20,18 @@ namespace Render
 		Float4 remoteDirDirection[4];  // xyz: towards the light, w: scale of the space's lights and ambient
 		Float4 remoteAmbient[12];      // per room, rows of the 3x4 directional ambient matrix
 		Float4 portalClip;             // portal pass: world plane, kept where dot(P, n) >= w; 0 = off
-		Float4 remoteFogParam;         // as the engine's FogParam
-		Float4 remoteFogNear;          // w: 1 when set
-		Float4 remoteFogFar;
 		Float4 roomDaylight[4];        // the street's light through each room's doorway (radiance)
 		Float4 frontFogParam;
 		Float4 frontFogNear;           // w: 1 when set
 		Float4 frontFogFar;
-		Float4 hostDaylight;           // room 0's light into the player's space through its doorway (radiance)
-		Float4 unused[19];             // the forks' array is 64 long: room to grow without rebuilding them
+		Float4 hostDaylight[4];        // each room's light into the player's space through its doorway (radiance)
+		struct Fog
+		{
+			Float4 param;      // as the engine's FogParam
+			Float4 nearColor;  // w: 1 when set
+			Float4 farColor;
+		} remoteFog[4];                // each room's own
+		Float4 unused[7];              // the forks' array is 64 long: room to grow without rebuilding them
 	};
 	inline constexpr int kShaderDataFloat4s = 64;
 	static_assert(sizeof(ShaderData) == kShaderDataFloat4s * sizeof(Float4));

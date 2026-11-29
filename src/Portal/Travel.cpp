@@ -212,10 +212,11 @@ namespace
 		Note(std::format("crossing door {:08X} from {} (menus: {})", trace.door, Probe::DescribeCell(player->GetParentCell()), OpenMenus()));
 
 		// The cell goes back to the engine first: the teleport attaches it as the current cell.
-		// Into or out of a building: the rooms kept behind the street's other doors stay.
+		// Into, out of or within a building: the rooms kept behind the other doors of the space left
+		// stay. Through a city gate they go, as before: the land behind the gate is a load of its own.
 		auto* leaving = player->GetParentCell();
-		const bool streetDoor = leaving && a_portal.cell && leaving->IsInteriorCell() != a_portal.cell->IsInteriorCell();
-		Portal::Manager::ReleaseAll("player walked through the doorway", 3.0f, a_portal.cell != nullptr, streetDoor);
+		const bool keepRooms = leaving && a_portal.cell && (leaving->IsInteriorCell() || a_portal.cell->IsInteriorCell());
+		Portal::Manager::ReleaseAll("player walked through the doorway", 3.0f, a_portal.cell != nullptr, keepRooms);
 
 		*skipLoadScreen = true;
 		// What activating a load door does for the player (TESObjectDOOR::HandleOpen, ID 17926):

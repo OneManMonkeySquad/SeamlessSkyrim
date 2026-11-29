@@ -7,7 +7,7 @@
 	"settings.enabled_session": "Für diese Sitzung; damit es aus bleibt, bEnabled=0 in SeamlessSkyrim.ini setzen.",
 	"settings.merge": "Räume in die Welt zeichnen (von außen gesehen)",
 	"settings.shown_rooms": "Gleichzeitig aktive Räume",
-	"settings.shown_rooms_help": "Im Freien werden die Räume hinter den nächsten Türen geladen, sodass sich ein Durchgang sofort öffnet, wenn du herangehst, und jede offene Tür ihren eigenen Raum zeigt. Der Raum, an dem du stehst, zählt mit; 1 = nur dieser. Jeder kostet Speicher, einen kurzen Ruckler beim Laden und Frame-Zeit, solange sein Durchgang zu sehen ist, und die Leute darin werden simuliert.",
+	"settings.shown_rooms_help": "Die Räume hinter den nächsten Türen werden geladen, sodass sich ein Durchgang sofort öffnet, wenn du herangehst, und jede offene Tür ihren eigenen Raum zeigt. Der Raum, an dem du stehst, zählt mit; 1 = nur dieser. Jeder kostet Speicher, einen kurzen Ruckler beim Laden und Frame-Zeit, solange sein Durchgang zu sehen ist, und die Leute darin werden simuliert.",
 	"settings.shown_rooms_one_at_a_time": "Dieser Renderer zeichnet immer nur einen Raum: die anderen bleiben ungesehen geladen, und ihre offenen Türen zeigen ein Bild.",
 	"settings.pause_unseen": "Räume anhalten, die niemand sieht",
 	"settings.pause_unseen_help": "Ein geladener Raum, dessen Durchgang nicht im Blick ist, wird weder simuliert noch gezeichnet, bis er in Sicht kommt; der Raum an der Tür, an der du stehst, läuft immer.",

@@ -7,7 +7,7 @@
 	"settings.enabled_session": "Pour cette session ; pour le garder désactivé, mettez bEnabled=0 dans SeamlessSkyrim.ini.",
 	"settings.merge": "Dessiner les pièces dans le monde (vues de l'extérieur)",
 	"settings.shown_rooms": "Pièces actives à la fois",
-	"settings.shown_rooms_help": "À l'extérieur, les pièces derrière les portes les plus proches sont chargées, de sorte qu'une embrasure s'ouvre aussitôt quand vous approchez, et chaque porte ouverte montre sa propre pièce. Compte la pièce où vous êtes ; 1 = seulement celle-ci. Chacune coûte de la mémoire, une courte saccade à son chargement, du temps de rendu tant que son embrasure est à l'écran, et ses habitants sont simulés.",
+	"settings.shown_rooms_help": "Les pièces derrière les portes les plus proches sont chargées, de sorte qu'une embrasure s'ouvre aussitôt quand vous approchez, et chaque porte ouverte montre sa propre pièce. Compte la pièce où vous êtes ; 1 = seulement celle-ci. Chacune coûte de la mémoire, une courte saccade à son chargement, du temps de rendu tant que son embrasure est à l'écran, et ses habitants sont simulés.",
 	"settings.shown_rooms_one_at_a_time": "Ce moteur de rendu dessine une seule pièce à la fois : les autres restent chargées hors de vue, et leurs portes ouvertes montrent une image.",
 	"settings.pause_unseen": "Mettre en pause les pièces que personne ne voit",
 	"settings.pause_unseen_help": "Une pièce chargée dont l'embrasure est hors de vue n'est ni simulée ni dessinée jusqu'à ce qu'elle revienne en vue ; la pièce de la porte où vous êtes tourne toujours.",

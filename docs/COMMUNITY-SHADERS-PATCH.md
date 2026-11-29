@@ -126,9 +126,9 @@ its own features, so everything in "On Community Shaders 2.0" holds; on top of i
   interior falls back to its outdoor IBL instead (`diffuseGI.cs.hlsl` `SampleStreetFallback`, the
   cubemap path with `GetOutdoorIBL` and the street's own ambient; `IBL::outdoorIBLTexture` bound at
   CS t75 for the GI pass). A space with nothing to fall back to keeps its own ambient as without
-  the replacement (`seamlessOwnAmbient`: a room merged into the street, the street without IBL);
-  `DeferredCompositeCS.hlsl` and `composite.cs.hlsl` (no GI light on it) tell its pixels apart by
-  `SeamlessDoorClips`.
+  the replacement (`seamlessOwnAmbient`, `SeamlessOwnAmbientShape`: every merged room, the street
+  without IBL); `DeferredCompositeCS.hlsl` and `composite.cs.hlsl` (no GI light on it) tell its
+  pixels apart by `SeamlessOwnAmbientPixel`.
 - Reverse Z-Buffer (on by default): the scene's depth runs from 1 near to 0 far. Its hooks reverse
   a camera's projection when it is put into the renderer's state (`SetCameraData`, ID 77503) with
   one of its depth targets bound (the portal pass's own target is made like `kMAIN_COPY`, so it
@@ -239,10 +239,10 @@ export: it is a field of the shader data, set through `Render::Backend`.
 | `Backend::SetMergedLighting(room, float[19])` | Render-merge: a merged room's own directional light (3 colour, 3 direction towards the light), directional ambient (3x4 rows), world space, and a scale for the space's lights and ambient (`SeamlessRemoteDirDirection[room].w`, applied in `Lighting.hlsl` as `seamlessLightScale`); `nullptr` = lit like the world. |
 | `SeamlessPortal_SetInteriorSun(bool)` | The street merged into an interior: Interior Sun's sun light and shadows on (`InteriorSun::seamlessSun`), as for an interior flagged for them; also sets `SeamlessParams.w` so `Lighting.hlsl` applies the sun's shadows to the merged street only. SeamlessSkyrim points the engine's sun shadow light (`ShadowSceneNode::sunShadowDirLight`) at the outdoor sun meanwhile by giving it a directional light of its own (`AimSunShadow` in `PortalManager.cpp`). |
 | `Backend::SetGatePassage(depth)` | Room 0's doorway is a city gate, the other worldspace drawn by the portal pass up to `depth` beyond it (SeamlessSkyrim: the far gate's distance plus the portal's cells); 0: not a gate (`State::seamlessGatePassage`, uploaded as `SeamlessParams.y`). `SeamlessDoorClips` then masks the world's shapes through room 0's doorway only up to that depth, and the portal pass (`BeginPortalSharedData`) leaves room 0 out. Through Solitude's gate the city's side of the gatehouse, a brick wall, stood where the sky was. |
-| `Backend::SetMergedFog(float[10])` | The merged space's fog (near, far, power, most it covers, near colour, far colour): the street merged into an interior gets the weather's, a room merged into the street its cell's own (most it covers 0 for an interior without fog); `nullptr` = fogged like the world. One for all merged rooms. Uploaded as `SeamlessRemoteFogParam/Near/Far` (appended to `SharedData`). Applied in `Lighting.hlsl` to shapes flagged `SeamlessShapeRemote` (forward), and in `ISSAOComposite.hlsl` (the deferred fog) to pixels `SeamlessDoorClips(position, false)` takes from the interior. Without it the interior's fog turned the distant mountains black. |
-| `Backend::SetFrontFog(float[10])` | Rooms merged into the street, seen from it: the street's fog (as `SetMergedFog`) for the air between the camera and their doorways, uploaded as `SeamlessFrontFogParam/Near/Far`; `nullptr` = none. `SharedData::SeamlessRoomFog` fogs a room's pixel with the room's fog beyond the doorway and the street's in front of it, combined (`Lighting.hlsl` forward, `ISSAOComposite.hlsl`). Off in the portal pass. |
+| `Backend::SetMergedFog(room, float[10])` | A merged space's own fog (near, far, power, most it covers, near colour, far colour): the street merged into an interior gets the weather's, a room its cell's own (most it covers 0 for an interior without fog); `nullptr` = fogged like the world. Uploaded as `SeamlessRemoteFogParam/Near/Far(room)`. Applied in `Lighting.hlsl` and `Effect.hlsl` to shapes flagged `SeamlessShapeRemote` by their room (forward), and in `ISSAOComposite.hlsl` (the deferred fog, `SeamlessPixelFog`) to pixels by the room `SeamlessSeenRoom` puts them in. Without it the interior's fog turned the distant mountains black. |
+| `Backend::SetFrontFog(float[10])` | Rooms merged in, seen through their doorways: the fog of the camera's space (as `SetMergedFog`: the street's, or the interior's) for the air between the camera and their doorways, uploaded as `SeamlessFrontFogParam/Near/Far`; `nullptr` = none. `SharedData::SeamlessRoomFog` fogs a room's pixel with the room's fog beyond the doorway and this in front of it, combined (`Lighting.hlsl` forward, `ISSAOComposite.hlsl`); not the street merged into an interior, fogged as outdoors all the way. Off in the portal pass. |
 | `Backend::SetMergedDaylight(room, float[3])` | A room merged into the street, seen from it: the street's light coming in through its doorway, as the opening's radiance (rgb), `SeamlessRoomDaylight[room]`; `nullptr` = none. `Lighting.hlsl` adds it to the ambient of the room's shapes times the doorway's form factor from the pixel (`SharedData::SeamlessDoorwayView`, unoccluded). 0 in the portal pass. |
-| `Backend::SetHostDaylight(float[3])` | Room 0 merged into the interior the player is in, or the street merged into it: its light coming out through its doorway into the player's space, as the opening's radiance (rgb), `SharedData::SeamlessHostDaylight`; `nullptr` = none. `Lighting.hlsl` adds it to the ambient of every shape not merged (not `SeamlessShapeRemote`) times room 0's doorway's form factor, as `SeamlessRoomDaylight` for the merged room. 0 in the portal pass. |
+| `Backend::SetHostDaylight(room, float[3])` | A room merged into the interior the player is in, or the street merged into it (room 0): its light coming out through its doorway into the player's space, as the opening's radiance (rgb), `SharedData::SeamlessHostDaylight(room)`; `nullptr` = none. `Lighting.hlsl` adds to the ambient of every shape not merged (not `SeamlessShapeRemote`) the rooms' radiances averaged by their doorways' form factors, times the factors' sum, as `SeamlessRoomDaylight` for a merged room. 0 in the portal pass. |
 | `SeamlessPortal_SettleSkylighting()` | The player walked out of a doorway: for the next 16 probe updates, Skylighting takes each probe at full confidence from its first sample (`SkylightingSettings.SeamlessSettle`, `UpdateProbesCS.hlsl`), stored as confident so the usual accumulation carries on. Its probes are kept by position, the player jumps from the interior's coordinates to the street's, and the usual fade-in (a loading screen hides it) lit the street under roofs and porches as if open to the sky for a second or two. |
 | `SeamlessPortal_CameraCut()` | The player was carried through a doorway this frame (SeamlessSkyrim's arrival frame). FSR frame generation starts afresh at this frame's present (`FidelityFX::seamlessCameraCut`: `needsReset` and the frame ID skipped, as the fork's HDR change does), so no frame is made between the last one before the crossing and the first one after. That frame was a smear of the two pictures, seen from neither place: the door pair turns the view (Belethor's: west to south), and frame generation's own flow between the pictures doesn't follow, even with the motion vectors zeroed for the frame. |
 | `bool SeamlessPortal_OutdoorSunDirection(float hour, const float[3] vanillaSunPosition, float[3] towardSun)` | The street merged into an interior: the direction toward the sun outdoors at `hour`, as Sky Sync turns it (`SkySync::OutdoorSunDirection`, which repeats `Update`'s windows, the alternate sun path and `ShadowFader`'s elevation clamp without the dusk heading lock). Indoors the sky updates no sun, so SeamlessSkyrim computes vanilla's sun position itself and asks this for the light outdoors would have (`OutdoorSunDirection` in `PortalRender.cpp`). False when Sky Sync is off or doesn't place the sun (night); SeamlessSkyrim then uses vanilla's light direction, which by day is about 13 degrees flatter than Sky Sync's. |
@@ -350,16 +350,22 @@ Changes by file:
   through a doorway is drawn whole instead of being cut at the door plane.
 - `Common/SharedData.hlsli`: `SeamlessData` at the end of the cbuffer and the include. In
   `Common/Seamless.hlsli`:
-  `SeamlessDoorClips(position, mergedSpace, room = 0)`: the per-pixel rule that masks the spaces
-  drawn in one pass against each other: a line of sight
+  `SeamlessSeenRoom(position)` and `SeamlessDoorClips(position, mergedSpace, room = 0)`: the
+  per-pixel rule that masks the spaces drawn in one pass against each other: a line of sight
   passes into a room at the first doorway it goes through (from the camera's side, to a point
   beyond the door plane), and a pixel is drawn only if it belongs to the space its line of sight
   has reached. Which space the camera is in comes from
   `SeamlessParams().z`, not from the camera's side of the door plane: behind the plane is also the
   ground beside the house, where the camera is still outdoors (the world was masked away there and
   the room drawn in its place). With the camera in room 0 only its own doorway counts, so the other
-  rooms aren't seen at all. Also `SeamlessDoorPassed`, `SeamlessRoomFog`, `SeamlessDoorwayView`,
+  rooms aren't seen at all. `SeamlessSeenRoom` returns the room a pixel is in (-1 the camera's own
+  space). Also `SeamlessDoorPassed`, `SeamlessRoomFog`, `SeamlessDoorwayView`,
   `SeamlessPixelPosition`, `SeamlessPortalClips` (see the table above).
+  The street merged into an interior is room 0 while `SeamlessParams().w` is set; rooms can be merged
+  beside it, so what is the street's (the sun's shadows, the sky's IBL, its fog) goes by room:
+  `SeamlessStreetShape(remote, room)` for a shape, `SeamlessStreetPixel(position)` for the
+  composites' pixels, and `SeamlessOwnAmbientShape` / `SeamlessOwnAmbientPixel` (Bottled Shaders'
+  ambient replacement: every merged space but the street with IBL).
   What a shader calls: `SeamlessMasks` (the `discard` test of `Lighting.hlsl` and `Utility.hlsl`),
   `SeamlessDoorwayLight` (the daylight through a doorway, added to the ambient) and
   `SeamlessRemoteFog` (`Lighting.hlsl`, `Effect.hlsl`). They return the game's colours: the call
@@ -375,14 +381,14 @@ Changes by file:
   Bottled Shaders) follow without a change. For a merged shape
   with own lighting: `dirLightColor` from `SeamlessRemoteDirColor`, no world shadow
   (`GetWorldShadow`), `dirDetailedShadow = dirSoftShadow = 1` before the directional light is
-  evaluated (not while `SeamlessParams.w` is set: the merged street keeps the sun's shadows),
+  evaluated (not for the street merged into an interior, `SeamlessStreetShape`: it keeps the sun's shadows),
   `directionalAmbientColor` from `SeamlessRemoteAmbientFor`, `skylightingDiffuse = 1`. Then the
   street's light through the doorway is added to it (`SeamlessRoomDaylight`, see `Backend::SetMergedDaylight`); for a shape not merged,
-  room 0's light through its doorway (`SeamlessHostDaylight`, see `Backend::SetHostDaylight`).
+  each merged room's light through its doorway (`SeamlessHostDaylight`, see `Backend::SetHostDaylight`).
   For a merged shape (`SeamlessShapeRemote`) the world's clustered lights are skipped in the
   LLF light loop: its strict lights (the room's own) light it alone.
   Also for a merged shape: the IBL diffuse replacement of the ambient is skipped (it lit the room
-  with the outdoor sky), except for the street merged into an interior with
+  with the outdoor sky), except for the street merged into an interior (`SeamlessStreetShape`) with
   `SharedData::SeamlessStreetIBL()` (`SeamlessParams.w` 2), which gets
   `ImageBasedLighting::GetStreetDiffuseIBL` (`features/IBL/Shaders/IBL/IBL.hlsli`: as
   `GetDiffuseIBL`, but the sky term not zeroed indoors and the env ratio taken against the street's
@@ -390,7 +396,7 @@ Changes by file:
   `psout.Reflectance` is scaled by `0.5 * seamlessLightScale` (outdoor cubemap reflections).
 - `DeferredCompositeCS.hlsl` (with Screen Space GI it takes the ambient's colour again, its
   brightness from the lighting pass): for a pixel of the street merged into an interior
-  (`SeamlessParams.w` set, `SeamlessDoorClips(position, false)`) the colour comes from the street's
+  (`SeamlessStreetPixel(position)`) the colour comes from the street's
   ambient (`SeamlessRemoteAmbientFor`, room 0) and, with `SeamlessStreetIBL()`, from
   `GetStreetDiffuseIBL`; it was the interior's, which tinted the street with the room's ambient.
 - Both passes take the masked pixel's position from `SharedData::SeamlessPixelPosition(SV_Position)`
