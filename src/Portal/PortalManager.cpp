@@ -1547,6 +1547,13 @@ namespace
 				velocity.quad.m128_f32[2] = 0.0f;
 				controller->SetLinearVelocityImpl(velocity);
 			}
+			// Without gravity the controller still settles towards the ground it finds below (the
+			// yard's under the Hall of the Elements' doorway: 44 units down in two seconds, 18 on
+			// the walk in). Put back up.
+			if (auto place = a_player->GetPosition(); place.z < passageFloor - 0.25f) {
+				place.z = passageFloor;
+				a_player->SetPosition(place, true);
+			}
 		} else if (passageGravity) {
 			controller->gravity = *passageGravity;
 			passageGravity.reset();
@@ -1577,8 +1584,10 @@ namespace
 		return RE::TESHavokUtilities::FindCollidableRef(*pick.rayOutput.rootCollidable);
 	}
 
-	// a_front: how far in front of the doorway's centre the search starts.
-	void OpenPassage(RE::PlayerCharacter* a_player, const Portal::Doors::Mapping& a_mapping, float a_halfHeight, float a_front = 20.0f)
+	// a_center, a_inward: the doorway's centre and the horizontal direction through it, into what
+	// stands behind it. a_front, a_behind: how far in front of the centre the search starts and how
+	// far behind it ends.
+	void OpenPassage(RE::PlayerCharacter* a_player, const RE::NiPoint3& a_center, const RE::NiPoint3& a_inward, float a_halfHeight, float a_front = 20.0f, float a_behind = 250.0f)
 	{
 		auto* cell = a_player->GetParentCell();
 		auto* world = cell ? cell->GetbhkWorld() : nullptr;
@@ -1586,10 +1595,10 @@ namespace
 			return;
 		}
 		// Waist and knee height across the doorway, from just in front of it to a room's depth.
-		const float floor = a_mapping.sourceCenter.z - a_halfHeight;
+		const float floor = a_center.z - a_halfHeight;
 		for (const float height : { 70.0f, 30.0f }) {
-			auto from = a_mapping.sourceCenter - a_mapping.inward * a_front;
-			auto to = a_mapping.sourceCenter + a_mapping.inward * 250.0f;
+			auto from = a_center - a_inward * a_front;
+			auto to = a_center + a_inward * a_behind;
 			from.z = to.z = floor + height;
 			for (int attempt = 0; attempt < 8; ++attempt) {
 				float fraction = 1.0f;
@@ -1608,8 +1617,8 @@ namespace
 					// houses around it couldn't be entered). The search goes on just past the hit: the
 					// wall closing Sadri's Used Wares' doorway in Windhelm stands 2 units behind its
 					// door's back face, and a step of 2 started the next ray on it, which missed it.
-					from = from + (to - from) * fraction + a_mapping.inward * 0.1f;
-					if ((to - from).Dot(a_mapping.inward) < 5.0f) {
+					from = from + (to - from) * fraction + a_inward * 0.1f;
+					if ((to - from).Dot(a_inward) < 5.0f) {
 						break;
 					}
 					continue;
@@ -1623,6 +1632,53 @@ namespace
 				Portal::Doors::Open(blocker, passage.emplace_back(), false);
 			}
 		}
+	}
+
+	// The doorway the player came out of (Travel). They arrive where they walked to, which is still
+	// short of the door on this side: inside what closes this space off behind it (the building
+	// around a street door, the wall behind a room's). It is kept open and the player at their
+	// height, as in the doorway walked into, until they have stepped out of it.
+	struct ArrivalHold
+	{
+		RE::FormID   door;
+		RE::NiPoint3 center;  // of that door
+		RE::NiPoint3 behind;  // horizontal, from this space into what stands behind that door
+		float        halfWidth;
+		float        halfHeight;
+	};
+	std::optional<ArrivalHold> arrivalHold;
+
+	// Approach's own ends of a passage: not under someone still standing in the doorway they came
+	// out of, which can be another door's than the portal's.
+	void LeavePassage()
+	{
+		if (!passage.empty() && !arrivalHold) {
+			ClosePassage();
+		}
+	}
+
+	void UpdateArrivalHold(RE::PlayerCharacter* a_player, float a_delta)
+	{
+		if (!arrivalHold) {
+			return;
+		}
+		const auto&     hold = *arrivalHold;
+		const auto      offset = a_player->GetPosition() - hold.center;
+		const float     depth = offset.x * hold.behind.x + offset.y * hold.behind.y;
+		const float     side = std::abs(offset.x * hold.behind.y - offset.y * hold.behind.x);
+		// As far out as Approach opens a passage for someone walking in (passageReach).
+		constexpr float kClear = 25.0f;
+		if (depth < -kClear || side > hold.halfWidth + 20.0f || std::abs(offset.z) > hold.halfHeight + 64.0f) {
+			arrivalHold.reset();
+			ClosePassage();
+			return;
+		}
+		if (passage.empty() || (passageCheck -= a_delta) <= 0.0f) {
+			passageCheck = 1.0f / 6.0f;
+			OpenPassage(a_player, hold.center, hold.behind, hold.halfHeight, 20.0f, std::max(depth, 0.0f) + 40.0f);
+		}
+		// Also with nothing in the way: the void behind a room's door has no floor.
+		HoldPassageHeight(a_player, true);
 	}
 
 	// ---- image space across the doorway --------------------------------------------------------
@@ -1866,9 +1922,7 @@ namespace
 		// A shut door is walked into, not through: the building behind it is left solid, and the
 		// player isn't held at the doorway's height against it.
 		if (remote.merged ? primaryRoom->swing <= 0.0f : openDoorSwing <= 0.0f) {
-			if (!passage.empty()) {
-				ClosePassage();
-			}
+			LeavePassage();
 			return std::nullopt;
 		}
 		const auto found = Portal::Doors::TryCompute(a_portal);
@@ -1927,7 +1981,7 @@ namespace
 			// player is in the room, also when they arrived in it from inside (above).
 			if (passage.empty() || (passageCheck -= a_delta) <= 0.0f) {
 				passageCheck = 1.0f / 6.0f;
-				OpenPassage(a_player, mapping, mapping.halfHeight);
+				OpenPassage(a_player, mapping.sourceCenter, mapping.inward, mapping.halfHeight);
 			}
 			// Into the room where the doorway can't be seen, a little way in; and always before the
 			// portal would be let go (far from its door), which takes the copied collision with it.
@@ -1949,9 +2003,7 @@ namespace
 		// carried through.
 		if (depth < -kPullInDistance || depth > kMergedMaxDepth + 50.0f || side > mapping.halfWidth + 150.0f) {
 			// Walked off the passage sideways: its building's collision back on under them.
-			if (!passage.empty()) {
-				ClosePassage();
-			}
+			LeavePassage();
 			return std::nullopt;
 		}
 		// Only at the doorway's own height. Walking over the flat roof of Whiterun's guard house by
@@ -1960,9 +2012,7 @@ namespace
 		if (!FeetAtDoorway(a_player->GetPositionZ(), mapping)) {
 			// A passage through the building (OpenPassage) must not stay open, its collision off,
 			// under someone who isn't at the doorway.
-			if (!passage.empty()) {
-				ClosePassage();
-			}
+			LeavePassage();
 			return std::nullopt;
 		}
 		const float cameraDepth = DepthOf(CameraPosition());
@@ -1974,10 +2024,17 @@ namespace
 		// door's face, with nothing merged), and the player stopped short of the crossing.
 		// Only on the way in: arrived through the door at its marker 9 units in front of it, the
 		// player was held 10 units above the floor they were set down over (HoldPassageHeight).
-		// Facing in and moving, not getting nearer: someone already stopped by the wall gets
-		// no nearer.
-		const float yaw = a_player->GetAngleZ();
-		const bool  walkingIn = a_player->IsMoving() && std::sin(yaw) * mapping.inward.x + std::cos(yaw) * mapping.inward.y > 0.5f;
+		// Moving and steering in, not getting nearer: someone already stopped by the wall gets
+		// no nearer. By the way they steer, not the way they face: backing or sidestepping into the
+		// doorway, the wall behind the door stayed solid.
+		const float  yaw = a_player->GetAngleZ();
+		const auto&  controls = RE::PlayerControls::GetSingleton()->data;
+		const auto   steer = controls.autoMove ? RE::NiPoint2{ 0.0f, 1.0f } : controls.moveInputVec;
+		const float  steerLength = std::hypot(steer.x, steer.y);
+		// Heading: forward = (sin, cos), right = (cos, -sin).
+		const float  steerX = std::sin(yaw) * steer.y + std::cos(yaw) * steer.x;
+		const float  steerY = std::cos(yaw) * steer.y - std::sin(yaw) * steer.x;
+		const bool   walkingIn = a_player->IsMoving() && steerX * mapping.inward.x + steerY * mapping.inward.y > 0.5f * steerLength;
 		// Held back further out, walking in and getting no nearer: the room's own wall can close the
 		// doorway well in front of the door (Whiterun Stables: 26 units in front of its centre, the
 		// player stopped 53 units out). The passage is then looked for from where the player stands.
@@ -1992,12 +2049,10 @@ namespace
 			// Seconds, not frames: counted per frame it looked again twice as often at 120 fps.
 			if (passage.empty() || (passageCheck -= a_delta) <= 0.0f) {
 				passageCheck = 1.0f / 6.0f;  // what the per-frame count came to at 60 fps
-				OpenPassage(a_player, mapping, mapping.halfHeight, std::max(20.0f, passageReach - 5.0f));
+				OpenPassage(a_player, mapping.sourceCenter, mapping.inward, mapping.halfHeight, std::max(20.0f, passageReach - 5.0f));
 			}
 		} else if (depth < -(passageReach + 20.0f)) {
-			if (!passage.empty()) {
-				ClosePassage();
-			}
+			LeavePassage();
 			passageReach = 25.0f;
 		}
 		// With the room's collision copied in, its floor carries the player through the doorway.
@@ -2050,8 +2105,12 @@ namespace
 		// before the crossing, for good.
 		static float heldFor = 0.0f;
 		heldFor = !merged && walkingIn && inDoorway && depth >= -(lead + 30.0f) && !approaching ? heldFor + a_delta : 0.0f;
+		// Come out of this doorway and not yet out of it, the player stands as far behind its plane as
+		// they were short of the other side's when they were carried through: only walking back in
+		// carries them back, not standing there.
+		const bool      cameOut = arrivalHold && arrivalHold->door == a_portal.sourceDoor;
 		const bool      cross = merged ? (depth >= 15.0f && cameraDepth >= 2.0f) || depth >= kMergedCrossDepth :
-		                                 (depth >= -lead && inDoorway && (approaching || depth >= 0.0f)) || cameraAtPicture || heldFor >= 0.2f;
+		                                 (depth >= -lead && inDoorway && (approaching || (depth >= 0.0f && !cameOut))) || cameraAtPicture || heldFor >= 0.2f;
 		if (crossCooldown <= 0.0f && cross && !(Portal::RemoteCell::debugSkip & 2048)) {
 			crossCooldown = 1.0f;
 			attachHoldoff = 3.0f;
@@ -3235,6 +3294,7 @@ namespace Portal::Manager
 		// The hold lasts only as long as Approach asks for it, frame by frame: left on by a path that
 		// didn't close the passage (walking off it sideways, a crossing), the player walked on with
 		// no gravity.
+		UpdateArrivalHold(player, a_delta);
 		if (!std::exchange(passageHeldThisFrame, false)) {
 			HoldPassageHeight(player, false);
 		}
@@ -3396,6 +3456,15 @@ namespace Portal::Manager
 		if (door) {
 			Travel::ThroughDoorTo(door, room->position, room->yaw);
 		}
+	}
+
+	void ArrivedThrough(RE::FormID a_door, const RE::NiPoint3& a_center, const RE::NiPoint3& a_behind, float a_halfWidth, float a_halfHeight)
+	{
+		arrivalHold = ArrivalHold{ a_door, a_center, a_behind, a_halfWidth, a_halfHeight };
+		passageCheck = 0.0f;
+		// The height held is the one they arrive at, not one Approach took before they were placed.
+		HoldPassageHeight(RE::PlayerCharacter::GetSingleton(), false);
+		UpdateArrivalHold(RE::PlayerCharacter::GetSingleton(), 0.0f);
 	}
 
 	void EndHoldoff(float a_seconds)

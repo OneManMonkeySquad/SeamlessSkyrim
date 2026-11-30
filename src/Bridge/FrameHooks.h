@@ -15,6 +15,7 @@ namespace FrameHooks
 		RE::NiPoint3        point;
 		float               stopDistance = 64.0f;
 		bool                run = false;
+		bool                backwards = false;  // facing away from the goal, the "back" input held
 		float               timeoutSeconds = 30.0f;
 	};
 

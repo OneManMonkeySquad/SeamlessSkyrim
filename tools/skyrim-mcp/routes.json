@@ -2968,6 +2968,102 @@
       }
     ]
   },
+  "winterhold-yard-walk-backwards": {
+    "note": "College of Winterhold: out of the Hall of the Elements forwards, on into the yard, then backwards (facing away, the \"back\" input) into the hall's door (000177F9, the hall merged behind it) and backwards out again. Was: walking in backwards stopped at the door (the passage through the building was opened only for someone facing the doorway). Needs walk_to's `backwards` (server.py after 2026-11-29). Run it first in a fresh game (the reload bug in KNOWN-ISSUES stops every walk in).",
+    "steps": [
+      {
+        "load": "SeamlessTestWinterholdArcanaeum"
+      },
+      {
+        "wait": 3
+      },
+      {
+        "move": [
+          0,
+          -3955,
+          0
+        ]
+      },
+      {
+        "heading": 180
+      },
+      {
+        "wait": 2
+      },
+      {
+        "walk": {
+          "pos": [
+            0,
+            -4400,
+            0
+          ],
+          "stop_distance": 10,
+          "timeout_seconds": 15
+        }
+      },
+      {
+        "wait": 1
+      },
+      {
+        "walk": {
+          "pos": [
+            117100,
+            112360,
+            -7744
+          ],
+          "stop_distance": 10,
+          "timeout_seconds": 8
+        }
+      },
+      {
+        "wait": 1
+      },
+      {
+        "walk": {
+          "backwards": true,
+          "pos": [
+            117420,
+            112680,
+            -7744
+          ],
+          "stop_distance": 10,
+          "timeout_seconds": 10
+        }
+      },
+      {
+        "wait": 1
+      },
+      {
+        "check": {
+          "cell": "WinterholdCollegeHallofTheElements",
+          "name": "backed-in",
+          "scene": false
+        }
+      },
+      {
+        "walk": {
+          "backwards": true,
+          "pos": [
+            0,
+            -4400,
+            0
+          ],
+          "stop_distance": 10,
+          "timeout_seconds": 12
+        }
+      },
+      {
+        "wait": 1
+      },
+      {
+        "check": {
+          "cell": "WinterholdCollegeExterior",
+          "name": "backed-out",
+          "scene": false
+        }
+      }
+    ]
+  },
   "winterhold-yard-walk-in": {
     "note": "College of Winterhold: out of the Hall of the Elements into the yard and straight back in (door 000177F9, the hall merged behind it). Walking back in stops at the door when a save was loaded after a crossing in the same game (KNOWN-ISSUES): run it first in a fresh game.",
     "steps": [

@@ -244,6 +244,7 @@ namespace
 		}
 		request.stopDistance = a_args.value("stopDistance", 64.0f);
 		request.run = a_args.value("run", false);
+		request.backwards = a_args.value("backwards", false);
 		request.timeoutSeconds = a_args.value("timeoutSeconds", 30.0f);
 		FrameHooks::StartWalk(request);
 		return FrameHooks::WalkStatus();

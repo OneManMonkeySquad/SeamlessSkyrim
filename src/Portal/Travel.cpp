@@ -48,6 +48,7 @@ namespace
 	bool                                   pendingExact = false;  // see Request
 	std::optional<RE::NiPoint3>            exactArrival;          // see Begin
 	std::optional<RE::NiPoint3>            mappedPlace;           // where the trip carries the player, exactly
+	bool                                   settleMapped = false;  // ... and they are put there after the teleport (ProcessTeleportHook)
 	constexpr float                        kCameraEaseSeconds = 0.3f;
 	constexpr float                        kArrivalStep = 12.0f;
 	constexpr float                        kPlayerRadius = 20.0f;
@@ -62,6 +63,7 @@ namespace
 		bool              limitCamera = true;  // the camera was pulled in and is let out again
 		float             cameraFloor = 0.0f;  // ... but never closer than this
 		float             clear = 0.0f;  // depth at which the player no longer touches the door
+		float             halfWidth = 0.0f, halfHeight = 0.0f;  // of the doorway
 		std::optional<float> firstDepth;  // where the player stood in the first frame after it
 		std::optional<Clock::time_point> released;  // when the doorway behind got its own camera stop
 	};
@@ -174,6 +176,21 @@ namespace
 		return std::nullopt;
 	}
 
+	// The floor's height under a_place in a_cell, from a step above it to a_below under it.
+	std::optional<float> FloorUnder(RE::TESObjectCELL* a_cell, const RE::NiPoint3& a_place, float a_below)
+	{
+		constexpr float kStep = 30.0f;
+		const float     scale = RE::bhkWorld::GetWorldScale();
+		RE::bhkPickData pick;
+		pick.rayInput.from = RE::hkVector4(a_place.x * scale, a_place.y * scale, (a_place.z + kStep) * scale, 0.0f);
+		pick.rayInput.to = RE::hkVector4(a_place.x * scale, a_place.y * scale, (a_place.z - a_below) * scale, 0.0f);
+		pick.rayInput.filterInfo.SetCollisionLayer(RE::COL_LAYER::kCharController);
+		if (!a_cell->GetbhkWorld()->PickObject(pick) || !pick.rayOutput.HasHit()) {
+			return std::nullopt;
+		}
+		return a_place.z + kStep - (kStep + a_below) * pick.rayOutput.hitFraction;
+	}
+
 	// Queues the engine's own door teleport, without its fade and loading screen, and points it at
 	// the place the player is walking to on the other side instead of the door's marker.
 	void Begin(const Portal::Manager::Active& a_portal, bool a_limitCamera)
@@ -241,8 +258,9 @@ namespace
 		RE::NiPoint3 inwardInside = mapping.toLinked.rotate * mapping.inward;
 		inwardInside.z = 0.0f;
 		inwardInside.Unitize();
-		// A little further in than the exact mapping, so the camera, right at the player, starts
-		// inside the room rather than in the doorway's plane.
+		// The engine's teleport is sent a little further in than the exact mapping, clear of the far
+		// door's plane; it settles the player somewhere near that (ENGINE.md). They are put where
+		// the mapping has them afterwards (settleMapped).
 		mappedPlace = mapping.toLinked * player->GetPosition();
 		queuedPos = *mappedPlace + (pendingExact ? RE::NiPoint3{} : inwardInside * kArrivalStep);
 		if (!pendingExact) {
@@ -284,7 +302,10 @@ namespace
 		auto* from = RE::PlayerCharacter::GetSingleton()->GetParentCell();
 		leftExterior = from && !from->IsInteriorCell();
 		arrival = Arrival{ mapping.toLinked * mapping.sourceCenter, inwardInside, Clock::now(), a_portal.linkedDoor, a_limitCamera, pendingCameraFloor,
-			mapping.halfDepth + kPlayerRadius };
+			mapping.halfDepth + kPlayerRadius, mapping.halfWidth, mapping.halfHeight };
+		// Not through a city gate: the place carried to is inside the far gate's thick collision,
+		// which isn't a doorway's to open.
+		settleMapped = !pendingExact && !(leftExterior && a_portal.cell && !a_portal.cell->IsInteriorCell());
 		queuedAngle = { player->GetAngleX(), 0.0f, player->GetAngleZ() + mapping.yawDelta };
 		arrivalYaw = queuedAngle.z;
 		Note(std::format("teleport queued: ({:.0f},{:.0f},{:.0f}) yaw {:.1f} instead of marker ({:.0f},{:.0f},{:.0f})", queuedPos.x,
@@ -713,6 +734,26 @@ namespace
 					// (without the room there, the first frame took this room's alone).
 					Portal::Manager::Update(0.0f);
 				}
+				// The teleport lifts the player onto the far door's threshold and pushes them out of
+				// its collision, or sets them down 12 units further in (kArrivalStep): the body jumped
+				// in the frame of arrival, seen in third person (out of the Hall of the Elements ~18
+				// units forward, 7 aside, 10 up). They are put where they walked to. In the doorway that
+				// is short of the far door, behind its plane: the door and what closes the doorway
+				// behind it are out of the way first, and their height is held there
+				// (Manager::ArrivedThrough). Further in (a merged room is walked into before the trip)
+				// they stand on the floor under that place, or where the teleport set them down: it
+				// leaves them 10 above a floor they were sent onto exactly, to drop in the next frames.
+				if (std::exchange(settleMapped, false)) {
+					SetArrivalDoorOpen(true);
+					auto        place = *mappedPlace;
+					const float depth = (place.x - arrival->center.x) * arrival->inward.x + (place.y - arrival->center.y) * arrival->inward.y;
+					if (depth >= arrival->clear) {
+						place.z = FloorUnder(a_player->GetParentCell(), place, 64.0f).value_or(a_player->GetPositionZ());
+					}
+					a_player->SetPosition(place, true);
+					Portal::Manager::ArrivedThrough(arrival->door, arrival->center, -arrival->inward, arrival->halfWidth, arrival->halfHeight);
+					Note(std::format("put where walked to: ({:.0f},{:.0f},{:.0f}), {:.1f} past the door", place.x, place.y, place.z, depth));
+				}
 				// The player's 3D at the place of arrival before the camera is placed from its head: left
 				// where the teleport put it until the frame's scene update, the first frame in the new
 				// space was drawn from behind the player's head, their hair in the picture.
@@ -738,13 +779,11 @@ namespace
 						}
 					}
 				}
-				// The player comes out elsewhere than the trip carries them to: 12 units further in
-				// (kArrivalStep), then lifted onto the far door's threshold and pushed out of its
-				// collision by the teleport (ID 40744 + 0xD8, + 0x4F0), or onto the floor of a merged
-				// room. Walking out of the Hall of the Elements the view jumped ~19 units forward, 7
-				// aside and 10 up in the frame of arrival. The camera starts where the carried place
-				// puts it and catches up. Through a city gate only in height: the place carried to is
-				// inside the far gate, the camera would look at its planks.
+				// Where the player comes out elsewhere than the trip carries them to (in height onto
+				// the floor of a merged room; through a city gate wherever the teleport settles them,
+				// ID 40744 + 0xD8, + 0x4F0), the camera starts where the carried place puts it and
+				// catches up. Through a city gate only in height: the place carried to is inside the
+				// far gate, the camera would look at its planks.
 				if (mappedPlace) {
 					auto jump = *mappedPlace - a_player->GetPosition();
 					mappedPlace.reset();
@@ -802,6 +841,7 @@ namespace
 		pending.reset();
 		exactArrival.reset();
 		mappedPlace.reset();
+		settleMapped = false;
 	}
 
 	// Every trip of the game's own shows its loading screen; a seamless one never does (skipLoadScreen).

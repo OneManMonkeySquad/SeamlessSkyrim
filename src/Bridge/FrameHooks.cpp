@@ -73,10 +73,14 @@ namespace
 		}
 
 		// Skyrim's yaw: 0 faces +Y (north), increasing clockwise.
-		a_player->SetHeading(std::atan2(dx, dy));
+		a_player->SetHeading(walk.request.backwards ? std::atan2(-dx, -dy) : std::atan2(dx, dy));
 		// Autorun is the engine's own "move forward" input, so movement goes through the normal
 		// character controller, collision and animation instead of being faked.
-		controls->data.autoMove = true;
+		if (walk.request.backwards) {
+			controls->data.moveInputVec = { 0.0f, -1.0f };
+		} else {
+			controls->data.autoMove = true;
+		}
 		controls->data.running = walk.request.run;
 	}
 
@@ -517,6 +521,9 @@ namespace FrameHooks
 		if (walk.active) {
 			if (auto* controls = RE::PlayerControls::GetSingleton()) {
 				controls->data.autoMove = false;
+				if (walk.request.backwards) {
+					controls->data.moveInputVec = {};
+				}
 			}
 		}
 		walk.active = false;

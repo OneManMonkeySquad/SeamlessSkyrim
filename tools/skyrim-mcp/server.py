@@ -634,14 +634,16 @@ def walk_to(
     run: bool = False,
     timeout_seconds: float = 30,
     wait: bool = True,
+    backwards: bool = False,
 ) -> dict[str, Any]:
     """Walk the player (engine autorun + steering, real collision) toward a reference or [x, y(, z)].
+    backwards: facing away from it, with the "back" input.
 
     Stops when within stop_distance, on timeout, or when stuck (e.g. against a wall). Steering is
     straight-line: no pathfinding around obstacles. Needs the game to be unpaused and focused or
     running with bAlwaysActive=1.
     """
-    args: dict[str, Any] = {"stopDistance": stop_distance, "run": run, "timeoutSeconds": timeout_seconds}
+    args: dict[str, Any] = {"stopDistance": stop_distance, "run": run, "timeoutSeconds": timeout_seconds, "backwards": backwards}
     if ref:
         args["ref"] = ref
     else:

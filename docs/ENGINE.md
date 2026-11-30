@@ -270,8 +270,16 @@ the end. These were expensive to find. Add new ones in the same change that need
   is falling or inside something. Walking out of the Hall of the Elements the player came out on
   the yard door's threshold (10 above the place sent, a ray finds floor there) and ~10 aside, out
   of the far door's collision, which the place overlaps; with collision off (tcl) set down on the
-  floor, 30 down, 44 aside. Put back where sent, walking back in got stuck at the door in some
-  runs: that was the reload bug in KNOWN-ISSUES, not the position.
+  floor, 30 down, 44 aside. Sent exactly onto a floor it leaves them 10 above it, to drop in the
+  next frames. `Travel.cpp` puts the player where they walked to afterwards (`settleMapped`), not
+  through a city gate.
+- **A character controller with its gravity at 0 still sinks** towards the ground it finds below:
+  44 units in two seconds under the Hall of the Elements' yard doorway, slowing as it nears it.
+  Zeroing its downward velocity each frame doesn't stop it (`HoldPassageHeight` puts the player
+  back up).
+- **`PlayerControls::data.moveInputVec`** (x right, y forward, relative to the player's heading)
+  holds the movement keys' input and can be written each frame to steer (the bridge's backwards
+  walk). Autorun (`autoMove`) is separate from it.
 - **ID 400334 is the console's tcl** (1 = collision off; ID 13375 toggles it and sets the current
   Havok world's active byte, +0xC701, to its inverse). It survives loading a save.
 - **A mod's hook in a profile isn't necessarily the mod's work.** Walking in or out of Whiterun's

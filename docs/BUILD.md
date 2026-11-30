@@ -240,7 +240,8 @@ Test suite (`run_suite`):
 - The MCP server reads `server.py` once, at its start: after a change to it, reconnect it
   (`/mcp`) or run the route from `tools/skyrim-mcp` with `uv run python` and `import server`.
 - `walk_to` stops at a door crossing ("travelled through a door"): a route walking on past it
-  needs a second walk step.
+  needs a second walk step. `backwards: true` walks facing away from the goal with the "back"
+  input (route `winterhold-yard-walk-backwards`).
 - The pictures come back beside the last accepted ones (`accept=true` makes this run's the
   accepted ones; kept in `tools/skyrim-mcp/suite-reference/`, not in git). Look at them: the check
   can't see a wrong colour or a missing person.

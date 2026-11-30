@@ -58,6 +58,11 @@ namespace Portal::Manager
 	// (it is still loaded), so the door behind the player shows it instead of a hole.
 	void EndHoldoff(float a_seconds = 0.0f);
 
+	// After a seamless crossing has arrived, the player placed: they stand in the doorway of the door
+	// at a_center, come out of it. a_behind: horizontal, from this space into what is behind that
+	// door. What closes the doorway there is kept out of their way until they have left it.
+	void ArrivedThrough(RE::FormID a_door, const RE::NiPoint3& a_center, const RE::NiPoint3& a_behind, float a_halfWidth, float a_halfHeight);
+
 	// Approaching the portal's doorway: how far the camera may trail behind the player this frame.
 	[[nodiscard]] std::optional<float> CameraLimit();
 

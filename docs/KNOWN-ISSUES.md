@@ -168,13 +168,16 @@ Open bugs and things not tried. A fixed one comes out.
   (`winterhold-yard-walk-in` run twice in one game). The passage through the hall's building
   (000CA6EA, in FF000A96) is opened again every 1/6 s, and a ray from the player still hits it
   (on layer 15). Not looked into further.
-- Third person, the body still jumps in the frame of arrival (Hall of the Elements to the yard:
-  ~18 units forward, 7 aside, 10 up onto the threshold); the camera is eased across it
-  (`CameraLimit::Ease`), the body not: drawn eased, its physics hair flew up. The place sent to is
-  12 units further in than walked to (`kArrivalStep`) and overlaps the far door's collision, which
-  the teleport pushes the player out of. Would need the far door's collision off while the player
-  stands in it, as on the near side (`OpenPassage`), and the arrival exactly where walked to.
-
+- Through a city gate the player still comes out where the teleport settles them, not where they
+  walked to (the far gate's collision reaches well past its plane): the body jumps in the frame
+  of arrival, the camera is eased in height only. Not measured.
+- Walking into a merged room from the street, the player is held from 25 units in front of the
+  door at the height they had there (`HoldPassageHeight`) until the crossing 60 units in: where
+  the room's floor is higher or lower than that (steps up to the door), they walk sunk into it
+  or above it and come onto it in the frame of arrival, the camera eased. Not looked at on screen.
+- A merged room is crossed into at depth 15 without a check of how far beside the doorway the
+  player is (Hall of the Elements from the Arcanaeum, `winterhold-elements-two-rooms`: carried
+  through 77 units beside the door). Not looked into.
 - Load doors that can't be walked through but don't lie flat are still taken for doorways (not
   tried in the game; Ilinalta's Deep's trapdoor taken so did nothing when used): Fort Greenwall's well (`ImpWellDoor` 000529DE, down to a ladder),
   the hole in the ice above Septimus Signus's outpost (000E8E46, tilted, down to a ladder), the
