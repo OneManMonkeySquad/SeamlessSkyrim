@@ -102,10 +102,10 @@
 								</dependencyType>
 							</typeDescriptor>
 						</plugin>
-						<plugin name="Bottled Shaders 2.0.3">
-							<description>Installs a patch for Bottled Shaders 2.0.3 that draws the rooms behind doors with their own light. SeamlessSkyrim must win its file conflicts with Bottled Shaders. Not for any other version of Bottled Shaders, nor Community Shaders or Open Shaders: it replaces their DLL and shaders with Bottled Shaders 2.0.3's and breaks them. Bottled Shaders switches itself off when Dynamic Terrain Deformation (NMN_DeformableTerrain.dll) is installed, and the rooms behind doors are then drawn by no one.</description>
+						<plugin name="Bottled Shaders 2.0.7">
+							<description>Installs a patch for Bottled Shaders 2.0.7 that draws the rooms behind doors with their own light. SeamlessSkyrim must win its file conflicts with Bottled Shaders. Not for any other version of Bottled Shaders, nor Community Shaders or Open Shaders: it replaces their DLL and shaders with Bottled Shaders 2.0.7's and breaks them.</description>
 							<files>
-								<folder source="BottledShaders-2.0.3" destination="" />
+								<folder source="BottledShaders-2.0.7" destination="" />
 							</files>
 							<typeDescriptor>
 								<dependencyType>

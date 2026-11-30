@@ -1,9 +1,9 @@
-# Plan: the fork on Community Shaders 1.9.1, 2.0, Bottled Shaders 2.0.3 and Open Shaders 2.23.1
+# Plan: the fork on Community Shaders 1.9.1, 2.0, Bottled Shaders 2.0.7 and Open Shaders 2.23.1
 
 Written 2026-11-26. Steps 1 and 2 are ported (COMMUNITY-SHADERS-PATCH.md, "On Community Shaders
-2.0" and "On Bottled Shaders 2.0.3"), and the installer and `tools/make-release.ps1` offer all
+2.0" and "On Bottled Shaders 2.0.7"), and the installer and `tools/make-release.ps1` offer all
 three. Goal: one release whose installer patches any of Community Shaders 1.9.1, Community
-Shaders 2.0 and Bottled Shaders 2.0.3.
+Shaders 2.0 and Bottled Shaders 2.0.7.
 
 ## The bases
 
@@ -11,7 +11,7 @@ Shaders 2.0 and Bottled Shaders 2.0.3.
 |---|---|---|
 | Community Shaders 1.9.1 | released | `seamless-portal` (today) |
 | Community Shaders 2.0 | `v2.0.0-rc.2` tagged, not released | new, from the 2.0 tag |
-| Bottled Shaders 2.0.x | 2.0.3 on Nexus (mod 192816); source `InTheBottle/Bottled-Shaders`, branch `Bottle-Compendium` | new, from the commit 2.0.3 was built from |
+| Bottled Shaders 2.0.x | 2.0.7 on Nexus (mod 192816); source `InTheBottle/Bottled-Shaders`, branch `Bottle-Compendium` | `seamless-portal-bs-2.0`, on the commit 2.0.7 was built from (2026-11-30; 2.0.3 before) |
 | Open Shaders 2.23.1 | released 2026-11-23 (Nexus mod 180419); source `alandtse/open-shaders`, tag `v2.23.1` | `seamless-portal-os-2.23`, ported 2026-11-27 |
 
 Bottled Shaders 1.0.x (1.0.28) is not a target.
@@ -37,14 +37,14 @@ for; where a base differs, it says so there.
 ## Bottled Shaders facts
 
 - Its DLL is `CommunityShaders.dll`, the file layout is Community Shaders'. Its Nexus archives are
-  full installs (no fomod, files at the root), 833 files in 2.0.3.
+  full installs (no fomod, files at the root), 833 files in 2.0.3, 693 in 2.0.7.
 - It releases often (212 commits in the 30 days before 2026-11-26). We ship the DLL and the files
   we change, as for Community Shaders, so each option fits one exact release; a Bottled Shaders
   update brings its own DLL back and SeamlessSkyrim falls to the "None" backend until our next
   release.
-- 2.0.3 is `Bottle-Compendium` `e022b1c7` (no tag; `CMakeLists.txt` says 2.0.0): found by
-  comparing the archive's shaders with the branch's history, all equal there. Its DLL is newer than
-  the commit before and older than that one. The next release is found the same way.
+- 2.0.3 is `Bottle-Compendium` `e022b1c7`, 2.0.7 is `9d4e2b62` (no tags; `CMakeLists.txt` says
+  2.0.0): found by comparing the archive's shaders with the branch's history, all equal there,
+  the DLL built within the hour of it. The next release is found the same way.
 - GPL-3.0: publish the branch, as for the Community Shaders fork (`SOURCE.txt`).
 
 ## Open Shaders facts
@@ -56,7 +56,7 @@ for; where a base differs, it says so there.
 
 ## Installer
 
-One group, exactly one of: Community Shaders 1.9.1, Community Shaders 2.0, Bottled Shaders 2.0.3,
+One group, exactly one of: Community Shaders 1.9.1, Community Shaders 2.0, Bottled Shaders 2.0.7,
 none. Each option is its own folder in the archive.
 
 - MO2 preselects with `fileDependency`: Bottled Shaders by `Shaders\Features\SnowCover.ini`

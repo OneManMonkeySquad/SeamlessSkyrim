@@ -395,7 +395,7 @@ Open bugs and things not tried. A fixed one comes out.
   same walk crossed every later time. Not reproduced.
 - AE 1.6.353 is checked only as far as the commits that brought it in: CommonLib reads two
   structs wrongly there (ENGINE.md), and other accessors it gates at 1.6.629 may be wrong too.
-- Bottled Shaders other than 2.0.3 (a Community Shaders fork, same `CommunityShaders.dll`, no
+- Bottled Shaders other than 2.0.7 (a Community Shaders fork, same `CommunityShaders.dll`, no
   `SeamlessPortal_*` exports) gets the "None" backend: no room merged into the street, the portal
   pass unclipped. Each Bottled Shaders release needs the port moved onto it.
 - Community Shaders 2.0 switches itself off when it finds a DLL on its incompatible list (new

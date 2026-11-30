@@ -41,7 +41,7 @@ commits of `seamless-portal` redone on it, one each (`git diff v2.0.0-pr3286..se
 The 1.9.1 base is one squashed commit with no history shared with upstream, so a commit is carried
 across with `git cherry-pick`, not a rebase. A newer 2.0 tag is reached with `git rebase --onto
 <tag> <old tag> seamless-portal-2.0`; the only conflicts so far were fields upstream appended to
-`SharedDataCB` (keep theirs, then `SeamlessData`). Bottled Shaders 2.0.3 merges upstream at rc.2:
+`SharedDataCB` (keep theirs, then `SeamlessData`). Bottled Shaders 2.0.7 merges upstream at rc.2:
 `docs/future/SHADER-BASES.md`.
 
 Where 2.0 differs from 1.9.1, and what the port does about it:
@@ -101,16 +101,24 @@ Where 2.0 differs from 1.9.1, and what the port does about it:
   and `ISSAOComposite.hlsl`. With View Atmosphere composing (`PostWaterComposite`, also with the
   street's Physical Sky) the street gets the medium instead, as outdoors.
 
-## On Bottled Shaders 2.0.3
+## On Bottled Shaders 2.0.7
 
 Branch `seamless-portal-bs-2.0`, in the worktree `E:\projects\BottledShaders-Seamless-2.0` (same
 repository, remote `bottled` = `InTheBottle/Bottled-Shaders`), based on `Bottle-Compendium` at
-`e022b1c7`: the commits of `seamless-portal-2.0` cherry-picked onto it. 2.0.3 has no tag; its
-archive's shaders are that commit's (the DLL was built 40 minutes before it was committed, from
-the same tree). Bottled Shaders is Community Shaders 2.0 `dev` (merged up to `v2.0.0-rc.2`) plus
-its own features, so everything in "On Community Shaders 2.0" holds; on top of it:
+`9d4e2b62`: the commits of `seamless-portal-2.0` cherry-picked onto it. Releases have no tag; a
+release's commit is the one whose shaders equal its archive's (CRLF aside; 2.0.7: all 516 source
+shaders, the DLL built 20 minutes after the commit). The next release is reached with `git rebase
+--onto <commit> 9d4e2b62 seamless-portal-bs-2.0`; the 2.0.3 port stays as the local branch
+`seamless-portal-bs-2.0.3`. Bottled Shaders is Community Shaders 2.0 `dev` (merged up to
+`v2.0.0-rc.2`) plus its own features, so everything in "On Community Shaders 2.0" holds; on top
+of it:
 
-- `ExtraShaderDescriptor` bits up to 23 are Bottled Shaders': the tag is bits 24-28.
+- `ExtraShaderDescriptor` bits up to 25 are Bottled Shaders' (2.0.7 took 24-25 for the
+  procedural night sky): the tag is bits 26-30.
+- Lighting.hlsl's PS t75 is Screen Space GI's output for forward eyes (`ForwardSSGITexture`,
+  bound after the deferred passes): `IBL::outdoorIBLTexture` is at t47 here (PS and CS), a slot
+  only Physical Sky's volumetrics compute shader reads, binding its own. The eyes of a space that
+  keeps its own ambient (`SeamlessOwnAmbientShape`) don't take the GI's light either.
 - `Lighting.hlsl`: Snow
   Cover leaves `SeamlessShapeRemote` shapes alone (its settings are the player's space's, so a room
   merged into a snowy street would be snowed on). The world shadow takes upstream's cloud argument, and the
@@ -125,7 +133,7 @@ its own features, so everything in "On Community Shaders 2.0" holds; on top of i
   the inn's warm room (orange at dusk, then a jump on walking out). The street merged into an
   interior falls back to its outdoor IBL instead (`diffuseGI.cs.hlsl` `SampleStreetFallback`, the
   cubemap path with `GetOutdoorIBL` and the street's own ambient; `IBL::outdoorIBLTexture` bound at
-  CS t75 for the GI pass). A space with nothing to fall back to keeps its own ambient as without
+  CS t47 for the GI pass). A space with nothing to fall back to keeps its own ambient as without
   the replacement (`seamlessOwnAmbient`, `SeamlessOwnAmbientShape`: every merged room, the street
   without IBL); `DeferredCompositeCS.hlsl` and `composite.cs.hlsl` (no GI light on it) tell its
   pixels apart by `SeamlessOwnAmbientPixel`.
@@ -209,7 +217,7 @@ any base:
   `SeamlessPortal_ShapeTag(BSRenderPass*)` in `UpdateLightingShaderPermutation` (bit 0 a merged
   room's shape, 1 the player's, 2-3 which room, 4 drawn into a shadow map). A base names only
   where they start: `Permutation::ExtraFlags::SeamlessShift` and `State::kSeamlessTagShift`
-  (1.9.1: 7, 2.0: 15, Bottled Shaders: 24, Open Shaders: 14). The include's `SeamlessShape*`
+  (1.9.1: 7, 2.0: 15, Bottled Shaders: 26, Open Shaders: 14). The include's `SeamlessShape*`
   macros read them.
 
 Not a constant buffer or texture slot of the plugin's own: across the four bases every `b` slot is

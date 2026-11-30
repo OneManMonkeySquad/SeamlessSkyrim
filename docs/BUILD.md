@@ -77,7 +77,7 @@ tools\deploy-vortex-mod.ps1 -Build   # -Build: both DLLs first
 
 - `Core/`, always installed: the plugin (Release, no PDB) and `package/`'s two ini, the in-game
   door tunings folded in first (commit them).
-- `CommunityShaders-1.9.1/`, `CommunityShaders-2.0/`, `BottledShaders-2.0.3/` and
+- `CommunityShaders-1.9.1/`, `CommunityShaders-2.0/`, `BottledShaders-2.0.7/` and
   `OpenShaders-2.23.1/`, one installer choice with "None of these": each fork's DLL and the files
   it changed against its base (`-CsBase`, `-CsBase20`, `-BsBase`, `-OsBase`). A patch fits one release only: over another, or without the
   mod it patches, its DLL runs without the shaders and data it expects, rendering breaks, and
@@ -146,7 +146,7 @@ cp package/Shaders/Utility.hlsl "/e/SteamLibrary/steamapps/common/Skyrim Special
 - Community Shaders 1.9.1 and 2.0.0-pr3286 only notice a change to a shader's own file. After
   changing an include (`Common/*.hlsli`), delete that shader's folder under
   `<game>\Data\ShaderCache\` (for example `Lighting`, `Utility`), or the old code keeps running.
-  Bottled Shaders 2.0.3 (upstream `dev`'s `ShaderDDC`, `ShaderCache\DDC\`) keys each compiled
+  Bottled Shaders 2.0.7 (upstream `dev`'s `ShaderDDC`, `ShaderCache\DDC\`) keys each compiled
   shader by a hash of its source and every include: it recompiles exactly the shaders an edited
   include reaches, so delete nothing there. Open Shaders 2.23.1 compiles all of them (~3200)
   before the main menu: 11-15 minutes after a change to a common include, so `game_launch` needs
@@ -157,6 +157,13 @@ cp package/Shaders/Utility.hlsl "/e/SteamLibrary/steamapps/common/Skyrim Special
 - The lighting pixel shaders then recompile in the background for minutes (about 10 s each,
   queued). Until they're done, the patch doesn't show.
 - A shader that fails to compile is reported in `CommunityShaders.log` ("Failed to compile ...").
+- Without the game: copy the fork's `package/Shaders` and every `features/*/Shaders` into one
+  folder (the installed layout) and run the SDK's `fxc` (`Windows Kitsin\<ver>d`) on a
+  shader with `/I <that folder> /T ps_5_0 /E main /D PSHADER /D LIGHTING` and the features'
+  defines (`GetShaderDefineName`). Only real permutations compile: water always has one of
+  `SPECULAR`, `UNDERWATER`, `SIMPLE`, `LOD`, `STENCIL`, and `REFRACTIONS` only with
+  `NUM_SPECULAR_LIGHTS=0`. From Git Bash, `MSYS2_ARG_CONV_EXCL='*'` keeps `/T` from being
+  read as a path.
 - `shaders/Common/Seamless.hlsli` in this repo is the one copy to edit; copy it into each fork's
   `package/Shaders/Common/` (`make-release.ps1` stops when one differs). It must match
   `src/Render/ShaderData.h`.
