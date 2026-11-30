@@ -112,8 +112,8 @@ namespace Portal::Manager
 	[[nodiscard]] json DescribeAdaptation();
 	// Diagnostics: false draws rooms seen from the street as from inside, to compare.
 	void SetStreetEye(bool a_on);
-	// [Portals] fDoorwayLight: how strongly two interiors joined by an open door light each other
-	// through it (1: the light as measured, 0: not at all).
+	// [Portals] fDoorwayLight: how strongly a room lights the space behind its open door, another
+	// room or the street (1: the light as measured, 0: not at all).
 	void SetDoorwayLight(float a_scale);
 	// [Portals] fStreetDoorwayLight: how strongly the street lights a room through its open doorway,
 	// seen from inside or from close by outside (1: the street as drawn).

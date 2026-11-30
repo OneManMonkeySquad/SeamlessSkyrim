@@ -289,8 +289,13 @@ The game's own renderer draws the view out at full quality.
   through the doorway from inside, all round from the steps, eased between the two), times
   `[Portals] fStreetDoorwayLight` (8), as an area light the doorway's shape, unoccluded and
   unshadowed. Seen from the street within a few steps of the doorway the room gets the same
-  (`SetMergedDaylight`), so walking through changes nothing. Until the street is measured, the light
-  on its ground worked out from the weather (`StreetGroundLight`) stands in. Tried and dropped:
+  (`SetMergedDaylight`), so walking through changes nothing. The same light also falls on the
+  street's side of the doorway (a workaround): boosted for the room, it left the floor just inside
+  brighter than the street's ground outside where that lies in the building's shadow, a dark band
+  past the threshold (the College of Winterhold's Hall of the Elements at night). The room's own
+  light falls out onto the street as between two rooms (`[Portals] fDoorwayLight`; barely shows
+  where the room is as dim as the street). Until the street is measured, the light on its ground
+  worked out from the weather (`StreetGroundLight`) stands in. Tried and dropped:
   - The outdoor ambient on a wall facing the street, times 8: right at noon in the sun, but the
     ambient is as high on a foggy day as on a clear one, and at night the threshold stood bright
     against the dark street.
