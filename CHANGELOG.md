@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.2
+
+- A locked house's door can be opened from inside and walked out of without a loading screen:
+  the space behind it shows once the player uses it, it no longer stands open by itself when set
+  to, and outside it swings shut behind them and stays locked (the Smelter Overseer's House).
+
 ## 0.9.1
 
 - The light through an open street door no longer runs away and turns the screen white: at night
