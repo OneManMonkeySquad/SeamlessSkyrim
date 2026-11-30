@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.9.0
+
+### Support
+
+- **The installer's patches are for Community Shaders 2.0.0-pr3286 instead of 2.0.0-rc.2, and
+  Bottled Shaders 2.0.7 instead of 2.0.3.**
+
+### Walking through doors
+
+- **Indoors too, the rooms behind the nearest other doors stay loaded and their open doorways
+  show the real rooms, beside the street seen through the door out.**
+- **The view and the body no longer jump in the frame of arrival**: the player comes out exactly
+  where they walked to, and a street door can be backed into.
+- Walking back through Whiterun's gate works a second after leaving instead of after ~4 s, and
+  the frames of walking through the gate or into and out of a shop are about half as long.
+- Running into a shop's open doorway before its room has loaded no longer shows the wooden panel
+  behind the door: the player is held at the doorway until the room is there.
+
+### Light through doorways
+
+- **The street's light through an open door is as bright as the street looks through it, and
+  follows the weather**: the entrance lit by day, dim at night and in fog, falling off gently into
+  the room from the doorway.
+- At night the ground just outside an open door is lit like the floor just inside, and a room's
+  own light falls out onto the street.
+
+### Doors
+
+- A door opening or shutting stays the door on the player's side, swung whole across the doorway,
+  instead of turning into the far side's door at the first and last frame of every swing.
+- Behind the journal, the inventory and the wait dialog, doorways keep their pictures instead of
+  showing the wood.
+- An open door that sticks into its doorframe can be moved clear of it in the door menu.
+
+### People
+
+- NPCs walk through every open doorway that shows its room instead of popping across.
+- NPCs in the street seen from indoors no longer fall through it far from the map's centre (the
+  College of Winterhold's yard).
+- NPCs walking through an open seamless door no longer sound it opening, and one opening a shut
+  door sounds it once instead of twice.
+
 ## 0.8.0
 
 ### Walking through doors
