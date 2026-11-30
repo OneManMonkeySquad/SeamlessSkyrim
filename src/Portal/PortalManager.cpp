@@ -2589,6 +2589,30 @@ namespace
 				heldInGate = true;
 				continue;
 			}
+			// Its space attached and still loading (a shop's first load, ~3.5 s): held short of the
+			// doorway the same way. Let into it, the player stood against the wooden panel behind the
+			// door, the camera past the doorway's picture showing that panel until the room came.
+			const auto active = GetActive();
+			const auto loading = active && active->sourceDoor == id && remote.Attached() ? Portal::Doors::TryCompute(*active) : std::nullopt;
+			if (loading) {
+				const auto  offset = position - loading->sourceCenter;
+				const float d = offset.x * loading->inward.x + offset.y * loading->inward.y;  // < 0: in front
+				const float side = std::abs(offset.x * loading->inward.y - offset.y * loading->inward.x);
+				const float stop = -(loading->halfDepth + kGateStop);
+				if (side <= loading->halfWidth && d > stop && d <= stop + kGateDeep && FeetAtDoorway(position.z, *loading)) {
+					if (gateHeld >= kGateHoldMax) {
+						door = id;
+						depth = d;
+						past = true;
+						break;
+					}
+					auto held = position - loading->inward * (d - stop);
+					held.z = position.z;
+					a_player->SetPosition(held, true);
+					heldInGate = true;
+				}
+				continue;
+			}
 			if (crossCooldown > 0.0f) {
 				continue;
 			}

@@ -2934,7 +2934,11 @@ namespace
 				const Perf::Scope scope("world draw");
 				Perf::GpuBegin("gpu world draw");
 				standInsDrawn = false;
-				worldDrawing = !a_menuOpen;
+				// Behind a menu the world is drawn on (the journal, the inventory, the wait dialog), with
+				// the other doors' pictures too: left out, their doorways showed the wood behind the door.
+				// Not behind the world map, which is the map's own view.
+				auto* ui = RE::UI::GetSingleton();
+				worldDrawing = !a_menuOpen || !(ui && ui->IsMenuOpen(RE::MapMenu::MENU_NAME));
 				func(a_menuOpen);
 				worldDrawing = false;
 				Perf::GpuEnd("gpu world draw");

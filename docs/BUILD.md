@@ -203,7 +203,8 @@ Scripts beside the MCP server (for loops, and commands with no MCP tool such as 
 `press_key` goes through the bridge (`key`): the plugin adds the press to the game's own input
 queue in its keyboard read, so it needs no focus and nothing reaches other windows. A key only
 does something in a menu where the menu-mode control map names it: `e` accepts a message box,
-`esc`/`tab` cancel; Enter isn't mapped there. `os_input=true` falls back to Windows input (focuses
+`esc`/`tab` cancel; Enter isn't mapped there. The wait dialog (`t`) opens, but neither `e` nor
+`enter` starts the wait: a wait itself can't be driven yet. `os_input=true` falls back to Windows input (focuses
 the game). Message boxes from mods missing their DLL (MCM, OStim) pause the game after a load;
 `e` once per box.
 
@@ -288,6 +289,12 @@ town falls between screenshots):
   in the background while the route runs; then `ffmpeg -i out.mkv -vf scale=344:144
   -fps_mode passthrough f_%04d.png` and look for frames unlike both neighbours. A walk's first
   frame turns the view at once (the steering), which also stands out.
+  - From a script importing `server`, set `server.background.enabled = False` first: the walk and
+    load tools' focus guard parks the game on the agent desktop and brings the user's window back,
+    and the recording shows their desktop. Check one grabbed frame before a long run.
+  - The grab runs faster than the game presents: drop frames equal to the one before before
+    looking for odd ones, or a wrong frame shown twice in a row compares as no change.
+  - Block by block (a 16 by 8 grid), not over the whole picture: a doorway is a few percent of it.
 - `walk_to` straight after loading a save can stay put ("stuck"), and a route's next `move` in
   the interior's coordinates then drops the player into the street's worldspace at those
   coordinates (fell to death once). Check the cell before such a `move`, or start from `place`.

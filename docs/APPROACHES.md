@@ -16,7 +16,10 @@ Read this before proposing a new approach. The engine facts behind it are in ENG
 Crossing is the engine's own door teleport without its loading screen (2). A doorway standing
 open before the space behind it is there to walk into (a stand-in) is taken the engine's way, with
 its loading screen, when the player walks into it (`WalkIntoStandIns`); its door stays solid until
-then, or the player walked on into whatever stands behind it in their own space.
+then, or the player walked on into whatever stands behind it in their own space. Whose space is
+attached and still loading (a shop's first load: ~3 s), the player is held short of the doorway
+instead, as at a city gate, for up to 8 s: let in, they stood against the wooden panel behind
+Belethor's door, the camera past the doorway's picture showing that panel until the room came.
 
 A door opens when it is used (the player, or an NPC reaching for it on its way through) and
 shuts 5 s after nobody stands in it; city gates and the doors set to stand open always stand
@@ -307,7 +310,10 @@ The game's own renderer draws the view out at full quality.
   opaque world and before its blended shapes (`BlendedWorldHook`; after the whole world they
   covered the mist in front of them): their pixel shader masks them at the merged doorways as the shapes of their door's
   space (`PictureMask`). Unmasked, the Drunken Huntsman's second street door stood as a black
-  panel in the room seen through the first.
+  panel in the room seen through the first. Also behind a menu the world is drawn on (the
+  journal, the inventory, the wait dialog; not the world map): left out there, those doorways
+  showed the wood behind the door. Merged rooms and the portal pass (a city gate) were drawn
+  behind menus already.
 - **Culling:** the street hangs in the interior's statics branch, or in the door's room for an
   interior built of rooms (Riften's jail).
 - **Crossing out** is the portal's, and the street is handed over to the engine attached.

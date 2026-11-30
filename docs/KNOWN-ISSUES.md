@@ -108,13 +108,9 @@ Open bugs and things not tried. A fixed one comes out.
 - Third person, walking out of Belethor's with its door open: a thin sky-coloured line between a
   leaf's hinge edge and the jamb (2026-11-30, after the room's door took the doorway over); not
   compared with before.
-- One frame with a room's geometry missing, the background or sky in its place, when a space
-  behind a door is shown for the first time, never once it was seen before (user, 2026-11-30,
-  Whiterun's gate and Belethor's; "worse than slow frames"). In no frame the game drew: bursts of
-  crossings both ways (first and third person, forwards and backwards), of the merges beside the
-  nearest door, of Belethor's door opened the first time in a session (it already stood open
-  with its room). Frame generation is on in the test game (`frameGenerationMode` 1), and the
-  frames it makes are in no burst: record the screen (BUILD.md).
+- Running up to a shop's door standing open the first time after a launch, the player is held at
+  the doorway ~3 s with its picture in it until the room has loaded (Belethor's: attached, then
+  1.5 s of quiet load queues before it counts as ready, `kQuietSecondsRequired`). Not shortened.
 - The brightness steps in the frame of a crossing, most looking at the doorway (walking through
   backwards; mean of the doorway's middle, sRGB): into Belethor's the street 102 -> 85, then easing
   to 78; out of it the room 26 -> 43. Walking forwards ~10-15% (in 44 -> 38, out 65 -> 71, whole
