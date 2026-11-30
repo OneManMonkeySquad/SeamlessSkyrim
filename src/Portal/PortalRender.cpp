@@ -435,16 +435,34 @@ namespace
 	// the street through the doorway has the weather's rain, fading in and out with the weather as
 	// it does outdoors. The shape follows the camera into the room; the doorway mask keeps it to the
 	// street (Manager::MergedRoomOf).
+	// The wind too is the weather's only in full mode (Sky::Update skips it otherwise), and the rain
+	// slants and streaks by it: with the wind of whenever the player was last outdoors (none after a
+	// load indoors) the rain through the doorway fell straight and thin, and changed on walking out.
+	// The emitter's wind is a direction in the camera's space, and the street is drawn turned into the
+	// room's (the Bannered Mare's by 90 degrees): the update is given the wind's angle turned with it.
+	// The engine hands the emitter the wind only when its speed changes; here it does every frame,
+	// or the rain kept the room's angle on walking out and the street's on walking in.
 	struct PrecipitationUpdateHook
 	{
 		static void Thunk(RE::Precipitation* a_precip, float a_delta)
 		{
 			auto*      sky = RE::Sky::GetSingleton();
 			const auto mode = sky->mode;
+			const auto flags = sky->flags;
+			float      angle = sky->windAngle;
 			if (Portal::Manager::StreetMerged() && ::Render::Backend::MasksPrecipitation()) {
 				sky->mode = RE::Sky::Mode::kFull;
+				// The engine's own wind step, the one Sky::Update has inlined.
+				static REL::Relocation<void(RE::Sky*)> updateWind{ REL::RelocationID(25687, 26234) };
+				updateWind(sky);
+				angle = sky->windAngle;
+				const auto wind = Portal::Manager::StreetPlacement().rotate * RE::NiPoint3{ std::cos(angle), std::sin(angle), 0.0f };
+				sky->windAngle = std::atan2(wind.y, wind.x);
 			}
+			sky->flags.set(RE::Sky::Flags::kUpdateWind);
 			original(a_precip, a_delta);
+			sky->windAngle = angle;
+			sky->flags = flags;
 			sky->mode = mode;
 		}
 

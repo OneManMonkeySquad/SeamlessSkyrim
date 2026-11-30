@@ -3685,6 +3685,11 @@ namespace Portal::Manager
 		return MergedOutdoors();
 	}
 
+	const RE::NiTransform& StreetPlacement()
+	{
+		return remote.Placed().toSource;
+	}
+
 	namespace
 	{
 		bool streetEye = true;  // diagnostics: false = rooms seen from the street drawn as from inside

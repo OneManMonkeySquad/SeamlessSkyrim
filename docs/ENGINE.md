@@ -527,6 +527,13 @@ the end. These were expensive to find. Add new ones in the same change that need
   - The precipitation update (ID 26179, SE 25638; from `Sky::Update` and ID 26222) gives the
     emitter (`BSParticleShaderCubeEmitter`, the shader property's `particleEmitter`) density 0 and
     culls the shape unless `Sky::mode` is full: indoors nothing falls, shown or not.
+  - Wind: `Sky::windSpeed` (the weathers' `windSpeed`/255, blended) and `windAngle` (radians,
+    rolled from the weather's direction and range when the weather changes) are set by a step
+    inlined in `Sky::Update` and standing alone as ID 26234 (SE 25687, `void(Sky*)`, no callers),
+    both only in full mode. It sets `Flags::kUpdateWind` when the speed changes; only then does
+    the precipitation update hand the emitter the wind (ID 26213 -> 18501:
+    `windVelocity` = speed x (cos, sin) of the angle, in world coordinates; skipped when speed or
+    angle is exactly 0). `Sky::Update` clears the flag at its end. After a load indoors both are 0.
   - The occlusion map (ID 26175, from `RenderPlayerView` after the shadow masks) is drawn every
     frame indoors too, from the main view's cull roots, as long as the weather has rain or snow.
     ID 26176 switches it (and clears it once).

@@ -104,6 +104,8 @@ namespace Portal::Manager
 	[[nodiscard]] bool Merged();
 	// Main thread: the street is merged into the interior the player is in.
 	[[nodiscard]] bool StreetMerged();
+	// Main thread, while StreetMerged: the street's coordinates to the interior's, as it is drawn.
+	[[nodiscard]] const RE::NiTransform& StreetPlacement();
 	// Render: how bright a room's own lights and ambient are drawn right now, merged behind a_door
 	// and seen from the street: as an eye used to the street sees it (its brightness against the
 	// street's, Portal::Snapshot), as from inside within a few steps of the doorway.

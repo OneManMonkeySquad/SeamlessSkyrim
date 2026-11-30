@@ -311,7 +311,8 @@ The game's own renderer draws the view out at full quality.
     street at night measured 100000 within seconds, the screen white). Any light on the street must
     stay out of the street's measurement. Fork only.
 - **Rain and snow:** the engine's precipitation update runs as outdoors while the street is
-  merged (`PrecipitationUpdateHook`); the fork's particle shader keeps the rain to the street's
+  merged (`PrecipitationUpdateHook`), with the engine's wind step before it and the wind's angle
+  turned as the street is drawn turned; the fork's particle shader keeps the rain to the street's
   side of the doorway and lights it with the street's light. Without Community Shaders the native
   mask cuts it at the doorway.
 - **Doors:** the room's door is drawn, by default swung out into the street (above). What closes the doorway
