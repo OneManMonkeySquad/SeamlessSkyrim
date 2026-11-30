@@ -3367,7 +3367,13 @@ namespace Portal::Manager
 		}
 		SetShownCells(remote.merged || ActivePortal().has_value());
 		if (const auto portal = ReadyPortal()) {
-			NpcTravel::Update(*portal, remote.Cells());
+			std::vector<NpcTravel::Doorway> doorways{ { *portal, remote.Cells() } };
+			for (const auto& beside : besideRooms) {
+				if (const auto* space = KeptSpace(beside.cell); space && !beside.paused) {
+					doorways.push_back({ Active{ beside.sourceDoor, beside.linkedDoor, beside.cell, space->Generation() }, space->Cells() });
+				}
+			}
+			NpcTravel::Update(doorways);
 		} else {
 			NpcTravel::Reset();
 		}
@@ -4158,8 +4164,9 @@ namespace Portal::Manager
 			return a_pass.next >= a_pass.roots.size();
 		}
 
-		// a_primary: the shown room's (people walking through its doorway belong to it or the world).
-		void FinishMarkPass(MergedRoom& a_room, MarkPass& a_pass, bool a_primary, bool a_street)
+		// a_door: the room's, in the player's space (people walked through it belong to the room or the
+		// world as they are seen, NpcTravel).
+		void FinishMarkPass(MergedRoom& a_room, MarkPass& a_pass, RE::FormID a_door, bool a_street)
 		{
 			auto& shapes = a_pass.shapes;
 			ShowStrayShapes(a_room);
@@ -4167,9 +4174,9 @@ namespace Portal::Manager
 				Portal::Pristine::Hide(shape.get());
 			}
 			a_room.strays = std::move(a_pass.strays);
-			if (a_primary) {
+			{
 				std::vector<RE::NiAVObject*> withWorld, withRoom;
-				Portal::NpcTravel::MergedOverrides(withWorld, withRoom);
+				Portal::NpcTravel::MergedOverrides(a_door, withWorld, withRoom);
 				for (auto* object : withWorld) {
 					RE::BSVisit::TraverseScenegraphGeometries(object, [&](RE::BSGeometry* a_shape) {
 						shapes.erase(a_shape);
@@ -4218,13 +4225,13 @@ namespace Portal::Manager
 
 		// a_mark false: the merge ended, everything marked goes back. True: listed anew at once, in
 		// this frame.
-		void MarkMergedShapes(MergedRoom& a_room, Portal::RemoteCell* a_space, bool a_primary, bool a_street, bool a_mark)
+		void MarkMergedShapes(MergedRoom& a_room, Portal::RemoteCell* a_space, RE::FormID a_door, bool a_street, bool a_mark)
 		{
 			a_room.markPass.reset();
 			if (a_mark && a_space) {
 				auto pass = StartMarkPass(a_room, *a_space, a_street);
 				StepMarkPass(*a_space, pass, std::numeric_limits<double>::infinity());
-				FinishMarkPass(a_room, pass, a_primary, a_street);
+				FinishMarkPass(a_room, pass, a_door, a_street);
 				return;
 			}
 			ShowStrayShapes(a_room);
@@ -4306,7 +4313,7 @@ namespace Portal::Manager
 					MergePersistent();
 				}
 				const Perf::Scope scope("mark shapes");
-				MarkMergedShapes(a_room, &a_space, primary, street, true);
+				MarkMergedShapes(a_room, &a_space, a_portal.sourceDoor, street, true);
 			} else if (!a_room.markPass && (a_room.markTimer -= a_delta) <= 0.0f) {
 				a_room.markTimer = 0.5f;
 				if (street) {
@@ -4315,7 +4322,7 @@ namespace Portal::Manager
 				a_room.markPass = StartMarkPass(a_room, a_space, street);
 			}
 			if (a_room.markPass && StepMarkPass(a_space, *a_room.markPass, 0.4)) {
-				FinishMarkPass(a_room, *a_room.markPass, primary, street);
+				FinishMarkPass(a_room, *a_room.markPass, a_portal.sourceDoor, street);
 				a_room.markPass.reset();
 			}
 			// Is the camera in the merged room? Behind the door plane alone doesn't say so: so is
@@ -4371,6 +4378,7 @@ namespace Portal::Manager
 			{
 				MergedCull::Room cull;
 				std::ranges::copy(door, cull.door);
+				cull.sourceDoor = a_portal.sourceDoor;
 				cull.cells = a_space.Cells();
 				// The merged space's door stands where the player's space's does: from outside it is
 				// the door seen, shut or swinging, through the doorway or not.
@@ -4558,7 +4566,7 @@ namespace Portal::Manager
 			a_room.lightOut = {};
 			a_room.lightingTimer = 0.0f;
 			a_room.seconds = 0.0f;
-			MarkMergedShapes(a_room, nullptr, a_slot == 0, false, false);
+			MarkMergedShapes(a_room, nullptr, 0, false, false);
 			// The room's door, the one swung (UpdateMerged), left where it is to be taken over.
 			for (const auto* state : { &a_room.sourceDoor, &a_room.linkedDoor }) {
 				if (state->door && !state->hidden) {
@@ -4818,9 +4826,16 @@ namespace Portal::Manager
 		}
 	}
 
-	void RefreshMergedShapes()
+	void RefreshMergedShapes(RE::FormID a_door)
 	{
-		primaryRoom->marked = false;
+		if (primaryRoom->door == a_door) {
+			primaryRoom->marked = false;
+		}
+		for (auto& beside : besideRooms) {
+			if (beside.sourceDoor == a_door) {
+				beside.state->marked = false;
+			}
+		}
 	}
 
 	int ShownRooms()

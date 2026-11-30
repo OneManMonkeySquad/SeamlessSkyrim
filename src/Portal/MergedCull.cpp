@@ -640,7 +640,7 @@ namespace Portal::MergedCull
 			keep.clear();
 			aboveKept.clear();
 			std::vector<RE::NiAVObject*> withWorld, withRoom;
-			Portal::NpcTravel::MergedOverrides(withWorld, withRoom);
+			Portal::NpcTravel::MergedOverrides(room->sourceDoor, withWorld, withRoom);
 			const auto keepObject = [](const RE::NiAVObject* a_object) {
 				keep.insert(a_object);
 				for (auto* up = a_object->parent; up; up = up->parent) {

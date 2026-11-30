@@ -2,9 +2,9 @@
 
 #include "Portal/PortalManager.h"
 
-// NPCs using the portal's door. The engine moves an NPC that takes a load door from where it
-// stood in front of the door to the door's marker on the other side. With both sides alive and
-// visible that is a jump you can watch. Here the NPC is put where it would be had it simply kept
+// NPCs using a door whose space behind it is shown: the portal's, or a room's merged beside it.
+// The engine moves an NPC that takes a load door from where it stood in front of the door to the
+// door's marker on the other side. With both sides alive and visible that is a jump you can watch. Here the NPC is put where it would be had it simply kept
 // walking: its last position mapped through the door pair, like the player's crossing.
 namespace Portal::NpcTravel
 {
@@ -12,8 +12,16 @@ namespace Portal::NpcTravel
 	// for it, and reaching for a shut one opens it (DoorUse).
 	void Install();
 
-	// Main thread, every frame a portal is active. a_remoteCells: the cells behind the door.
-	void Update(const Manager::Active& a_portal, const std::vector<RE::TESObjectCELL*>& a_remoteCells);
+	// A door pair and the cells of the space shown behind it.
+	struct Doorway
+	{
+		Manager::Active                 pair;
+		std::vector<RE::TESObjectCELL*> cells;
+	};
+
+	// Main thread, every frame a portal is active: the portal's doorway and those of the rooms
+	// merged beside it.
+	void Update(const std::vector<Doorway>& a_doorways);
 
 	// No portal: forget what was tracked.
 	void Reset();
@@ -28,9 +36,9 @@ namespace Portal::NpcTravel
 
 	// While an NPC is walked through a merged doorway it is drawn with the space it is seen in,
 	// not the one its cell belongs to: on the porch with the world (the merged room is only shown
-	// behind the door plane), behind the plane with the room. The 3D of the actors that are, right
-	// now, the other way round than their cell says.
-	void MergedOverrides(std::vector<RE::NiAVObject*>& a_withWorld, std::vector<RE::NiAVObject*>& a_withRoom);
+	// behind the door plane), behind the plane with the room. The 3D of the actors walked through
+	// a_door that are, right now, the other way round than their cell says.
+	void MergedOverrides(RE::FormID a_door, std::vector<RE::NiAVObject*>& a_withWorld, std::vector<RE::NiAVObject*>& a_withRoom);
 
 	json Status();
 }

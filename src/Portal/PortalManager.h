@@ -181,8 +181,9 @@ namespace Portal::Manager
 	// Main thread, right before the player's view: the rooms merged beside the shown one get the
 	// light update the engine gives registered light scenes only (LightScene::PrepareUnshownForView).
 	void BeforePlayerView();
-	// Main thread: someone entered or left the merged space; its shapes are listed anew at once.
-	void RefreshMergedShapes();
+	// Main thread: someone entered or left the space merged behind a_door; its shapes are listed
+	// anew at once.
+	void RefreshMergedShapes(RE::FormID a_door);
 	[[nodiscard]] nlohmann::json RemoteRenderPasses(bool a_drop);
 	// Any thread: the cell is on screen behind a door right now (merged into the world, or drawn
 	// by the portal pass).

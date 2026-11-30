@@ -51,17 +51,17 @@ namespace
 
 	struct Seen
 	{
-		bool         remote;  // was in the space behind the door
+		RE::FormID   space;  // the door (in the player's space) of the space behind it that it was in; 0: none
 		RE::NiPoint3 position;
 		float        heading;
 		float        speed;  // the animation graph's Speed: its pace, walking or running
 	};
 
 	std::unordered_map<RE::FormID, Seen> lastFrame;
-	// The door pair lastFrame's sides are told by. After the player's own crossing the pair is the
-	// other way round and everyone has "changed sides": only the two spaces' coordinates lying far
-	// apart kept them from being carried through the door.
-	std::uint64_t                        lastFramePortal = 0;
+	// The door pairs lastFrame's spaces are told by. After the player's own crossing each pair is
+	// the other way round and everyone has "changed sides": only the two spaces' coordinates lying
+	// far apart kept them from being carried through the door.
+	std::vector<std::uint64_t>           lastFrameDoors;
 	std::uint32_t                        carried = 0;
 	std::string                          lastCarried = "none";
 
@@ -76,6 +76,7 @@ namespace
 	struct Walk
 	{
 		RE::ActorHandle actor;
+		RE::FormID      door;  // in the player's space
 		RE::NiPoint3    from, to;
 		float           heading;
 		float           gravity;
@@ -87,6 +88,51 @@ namespace
 		float           speed;  // units per second, and the animation graph's Speed meanwhile
 	};
 	std::vector<Walk> walks;
+
+	// Each NPC carried through, for a few seconds after its walk: logged if it drops well below
+	// where the walk ended (route checks look for "fell").
+	struct Arrival
+	{
+		RE::ActorHandle                       actor;
+		RE::FormID                            door;
+		std::optional<float>                  z;  // where the walk ended
+		float                                 lowest = 0.0f;
+		std::chrono::steady_clock::time_point until;
+	};
+	std::vector<Arrival> arrivals;
+	constexpr float      kFallen = 40.0f;
+
+	bool Walking(RE::Actor* a_actor)
+	{
+		return std::ranges::any_of(walks, [&](const Walk& a_walk) { return a_walk.actor.get().get() == a_actor; });
+	}
+
+	void WatchArrivals()
+	{
+		const auto now = std::chrono::steady_clock::now();
+		std::erase_if(arrivals, [&](Arrival& a_arrival) {
+			auto actor = a_arrival.actor.get();
+			if (!actor || !actor->Get3D()) {
+				return true;
+			}
+			if (Walking(actor.get())) {
+				return false;
+			}
+			const float z = actor->GetPositionZ();
+			if (!a_arrival.z) {
+				a_arrival.z = a_arrival.lowest = z;
+				a_arrival.until = now + std::chrono::seconds(3);
+			}
+			a_arrival.lowest = std::min(a_arrival.lowest, z);
+			if (now < a_arrival.until) {
+				return false;
+			}
+			if (*a_arrival.z - a_arrival.lowest > kFallen) {
+				logger::info("portal: {} fell {:.0f} units after it was carried through the door {:08X}", actor->GetDisplayFullName(), *a_arrival.z - a_arrival.lowest, a_arrival.door);
+			}
+			return true;
+		});
+	}
 
 	// The engine fades an NPC out in front of a load door (half a second, standing still), moves
 	// it when it has gone, and fades it in again behind the door: with the doorway open, someone
@@ -159,7 +205,7 @@ namespace
 				done = elapsed * a_walk.speed / distance;
 			}
 			if (done >= 1.0f) {
-				Portal::Manager::RefreshMergedShapes();
+				Portal::Manager::RefreshMergedShapes(a_walk.door);
 				if (actor && a_walk.driven) {
 					actor->SetPosition(a_walk.to, true);
 				}
@@ -168,7 +214,7 @@ namespace
 			}
 			if (!a_walk.crossed && done >= a_walk.crossAt) {
 				a_walk.crossed = true;
-				Portal::Manager::RefreshMergedShapes();
+				Portal::Manager::RefreshMergedShapes(a_walk.door);
 			}
 			actor->SetPosition(a_walk.from + path * done, true);
 			actor->SetHeading(a_walk.heading);
@@ -185,6 +231,7 @@ namespace
 			}
 			return false;
 		});
+		WatchArrivals();
 		std::scoped_lock lock(pacedLock);
 		paced.clear();
 		for (auto& walk : walks) {
@@ -215,19 +262,25 @@ namespace Portal::NpcTravel
 		lastFrame.clear();
 	}
 
-	void Update(const Manager::Active& a_portal, const std::vector<RE::TESObjectCELL*>& a_remoteCells)
+	void Update(const std::vector<Doorway>& a_doorways)
 	{
-		const auto found = Doors::TryCompute(a_portal);
-		if (!found) {
-			return;
+		struct Side
+		{
+			const Doorway* doorway;
+			Doors::Mapping mapping;
+		};
+		std::vector<Side>          sides;
+		std::vector<std::uint64_t> doors;
+		for (const auto& doorway : a_doorways) {
+			if (const auto found = Doors::TryCompute(doorway.pair)) {
+				sides.push_back({ &doorway, *found });
+				doors.push_back(doorway.pair.sourceDoor | (static_cast<std::uint64_t>(doorway.pair.linkedDoor) << 32));
+			}
 		}
-		const auto& mapping = *found;
-		const auto doors = a_portal.sourceDoor | (static_cast<std::uint64_t>(a_portal.linkedDoor) << 32);
-		if (std::exchange(lastFramePortal, doors) != doors) {
+		std::ranges::sort(doors);
+		if (std::exchange(lastFrameDoors, doors) != doors) {
 			lastFrame.clear();
 		}
-		const auto linkedCenter = mapping.toLinked * mapping.sourceCenter;
-		const auto toSource = mapping.toLinked.Invert();
 		UpdateWalks();
 
 		std::unordered_map<RE::FormID, Seen> now;
@@ -238,15 +291,21 @@ namespace Portal::NpcTravel
 			if (!cell || actor->IsPlayerRef() || actor->IsDead()) {
 				continue;
 			}
-			const bool remote = std::ranges::find(a_remoteCells, cell) != a_remoteCells.end();
-			Seen       seen{ remote, actor->GetPosition(), actor->GetAngleZ(), 0.0f };
+			const auto in = std::ranges::find_if(sides, [&](const Side& a_side) { return std::ranges::find(a_side.doorway->cells, cell) != a_side.doorway->cells.end(); });
+			Seen       seen{ in != sides.end() ? in->doorway->pair.sourceDoor : 0, actor->GetPosition(), actor->GetAngleZ(), 0.0f };
 			actor->GetGraphVariableFloat("Speed", seen.speed);
 
+			// It changed sides since the last frame, through one door: between the player's space and
+			// the space behind it. Where it was, mapped to the side it is on now.
 			const auto before = lastFrame.find(actor->GetFormID());
-			if (before != lastFrame.end() && before->second.remote != remote) {
-				// It changed sides since the last frame. Where it was, mapped to the side it is on now.
+			const bool changed = before != lastFrame.end() && before->second.space != seen.space && (!before->second.space || !seen.space);
+			const auto through = changed ? std::ranges::find(sides, seen.space ? seen.space : before->second.space, [](const Side& a_side) { return a_side.doorway->pair.sourceDoor; }) : sides.end();
+			if (through != sides.end()) {
 				const auto& old = before->second;
-				const bool  wentIn = !old.remote;  // from the player's space into the remote one
+				const auto& mapping = through->mapping;
+				const auto  linkedCenter = mapping.toLinked * mapping.sourceCenter;
+				const auto  toSource = mapping.toLinked.Invert();
+				const bool  wentIn = !old.space;  // from the player's space into the one behind the door
 				const auto& door = wentIn ? mapping.sourceCenter : linkedCenter;
 				if (old.position.GetDistance(door) < kDoorRange) {
 					// DoorIdleHook keeps the usual reach for the door from starting; one started some
@@ -276,7 +335,7 @@ namespace Portal::NpcTravel
 						auto* controller = actor->GetCharController();
 						// At its own pace: someone running in runs on, someone who stopped at the door walks.
 						const float speed = old.speed > 30.0f ? old.speed : kWalkSpeed;
-						walks.push_back({ actor->GetHandle(), start, marker, seen.heading, controller ? controller->gravity : 1.0f, std::chrono::steady_clock::now(), wentIn,
+						walks.push_back({ actor->GetHandle(), through->doorway->pair.sourceDoor, start, marker, seen.heading, controller ? controller->gravity : 1.0f, std::chrono::steady_clock::now(), wentIn,
 							std::clamp(startDepth / (startDepth - markerDepth), 0.0f, 1.0f), false, false, speed });
 						actor->SetPosition(start, true);
 						actor->NotifyAnimationGraph("moveStart");
@@ -299,11 +358,12 @@ namespace Portal::NpcTravel
 						root->Update(update);
 					}
 					KeepVisible(actor.get());
+					arrivals.push_back({ actor->GetHandle(), through->doorway->pair.sourceDoor });
 					FrameHooks::CaptureEventFrames(L"npc", 60);  // run_route(capture=true): every frame of the walk
-					Manager::RefreshMergedShapes();
+					Manager::RefreshMergedShapes(through->doorway->pair.sourceDoor);
 					++carried;
 					lastCarried = std::format("{} {} at ({:.0f},{:.0f},{:.0f})", actor->GetDisplayFullName(), wentIn ? "in" : "out", seen.position.x, seen.position.y, seen.position.z);
-					logger::info("portal: carried {} through the door", lastCarried);
+					logger::info("portal: carried {} through the door {:08X}", lastCarried, through->doorway->pair.sourceDoor);
 				}
 			}
 			now.emplace(actor->GetFormID(), seen);
@@ -384,12 +444,12 @@ namespace Portal::NpcTravel
 		UpdateVisible();
 	}
 
-	void MergedOverrides(std::vector<RE::NiAVObject*>& a_withWorld, std::vector<RE::NiAVObject*>& a_withRoom)
+	void MergedOverrides(RE::FormID a_door, std::vector<RE::NiAVObject*>& a_withWorld, std::vector<RE::NiAVObject*>& a_withRoom)
 	{
 		for (auto& walk : walks) {
 			auto  actor = walk.actor.get();
 			auto* object = actor ? actor->Get3D() : nullptr;
-			if (object && !walk.crossed) {
+			if (object && walk.door == a_door && !walk.crossed) {
 				(walk.wentIn ? a_withWorld : a_withRoom).push_back(object);
 			}
 		}

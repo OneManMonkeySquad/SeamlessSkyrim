@@ -12,6 +12,7 @@ namespace Portal::MergedCull
 	struct Room
 	{
 		float                                       door[12]{};  // as sent to Render::Backend::SetMergedDoor
+		RE::FormID                                  sourceDoor = 0;  // the door in the player's space it is merged behind
 		std::vector<RE::TESObjectCELL*>             cells;       // merged; their 3D is culled
 		std::vector<RE::NiPointer<RE::NiAVObject>> keep;        // drawn as the engine has them (the room's door)
 		bool                                        doorShut = false;
