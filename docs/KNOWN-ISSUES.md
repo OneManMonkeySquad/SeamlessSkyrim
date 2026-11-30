@@ -2,3 +2,4 @@
 - Transition physics setup (guess) failing
 - Rain direction and strength not the same inside vs. outside
 - Could play rain audio from the portal inside
+- Open Shaders: No fog in Whiterun gate portal
