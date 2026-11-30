@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.1
+
+- The light through an open street door no longer runs away and turns the screen white: at night
+  on Bottled Shaders the rooms seen from Whiterun's street and the ground at their doors no longer
+  glow, and the light stays as bright as the street looks. A room's own light no longer falls out
+  onto the street, which fed that loop.
+
 ## 0.9.0
 
 ### Support
