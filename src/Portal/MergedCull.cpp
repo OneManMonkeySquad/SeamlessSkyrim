@@ -647,9 +647,6 @@ namespace Portal::MergedCull
 					aboveKept.insert(up);
 				}
 			};
-			for (const auto& object : room->keep) {
-				keepObject(object.get());
-			}
 			// People walking in from the street, drawn with it until they pass the door plane.
 			for (auto* object : withWorld) {
 				keepObject(object);

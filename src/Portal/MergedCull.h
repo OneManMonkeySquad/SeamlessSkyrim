@@ -14,8 +14,7 @@ namespace Portal::MergedCull
 		float                                       door[12]{};  // as sent to Render::Backend::SetMergedDoor
 		RE::FormID                                  sourceDoor = 0;  // the door in the player's space it is merged behind
 		std::vector<RE::TESObjectCELL*>             cells;       // merged; their 3D is culled
-		std::vector<RE::NiPointer<RE::NiAVObject>> keep;        // drawn as the engine has them (the room's door)
-		bool                                        doorShut = false;
+		bool                                       doorShut = false;
 		// The street merged into an interior (its distant land and persistent references in roots),
 		// culled at most as far as SetStreetMode allows.
 		bool                                        street = false;

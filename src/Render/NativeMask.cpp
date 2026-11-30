@@ -223,7 +223,7 @@ namespace
 			d = door;
 			passage = gatePassage;
 		}
-		if (!d || !InWorldPass() || Portal::Manager::IsPlayerShape(a_pass->geometry)) {
+		if (!d || !InWorldPass() || Portal::Manager::IsUnmaskedShape(a_pass->geometry)) {
 			return;
 		}
 		const bool mergedSpace = Portal::Manager::IsMergedShape(a_pass->geometry);

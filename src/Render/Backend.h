@@ -68,6 +68,12 @@ namespace Render::Backend
 	// through its doorway into the player's space, as the radiance of the opening (rgb); nullptr:
 	// none. Community Shaders only.
 	void SetHostDaylight(int a_room, const float* a_daylight);
+	// Room 0's door swung across its doorway: up to two leaves, 8 floats each (centre xyz, unit
+	// horizontal axis across xy, half width, half thickness, half height; world coordinates). The
+	// composites take the pixels in them for the player's space's, as the leaves are drawn
+	// (unmasked): told apart by position, they gave a leaf beyond the door plane the street's
+	// ambient and the rest the room's, in rectangles. Community Shaders only.
+	void SetDoorLeaves(const float* a_leaves, int a_count);
 	// A city gate seen through as a merged door in room 0 (the portal pass draws the other side):
 	// the world's own shapes are masked through it only up to a_depth beyond its plane, where its far
 	// gate stands in the world; 0 when room 0 isn't a gate. Only when CanMaskGate().

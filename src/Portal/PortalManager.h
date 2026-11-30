@@ -189,8 +189,11 @@ namespace Portal::Manager
 	// Any thread: the cell is on screen behind a door right now (merged into the world, or drawn
 	// by the portal pass).
 	[[nodiscard]] bool IsShownRemoteCell(const RE::TESObjectCELL* a_cell);
-	// Any thread: the shape is part of the player (drawn on both sides of a merged doorway).
+	// Main thread: the shape is part of the player.
 	[[nodiscard]] bool IsPlayerShape(const RE::BSGeometry* a_shape);
+	// Main thread: the shape is drawn on both sides of a merged doorway, not masked there: the
+	// player's, and the leaves of the door the doorway is in (the player's side's, swung across it).
+	[[nodiscard]] bool IsUnmaskedShape(const RE::BSGeometry* a_shape);
 
 	// [Portals] bMerge (on by default): from outside, draw the interior merged into the world.
 	void SetMergeEnabled(bool a_enabled);

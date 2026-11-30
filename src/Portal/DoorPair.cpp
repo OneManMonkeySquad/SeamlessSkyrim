@@ -39,6 +39,14 @@ namespace Portal::Doors
 		std::unordered_map<RE::FormID, std::vector<SwungLeaf>> swungClosed;
 		// The shapes of a swung door's leaves drawn from behind too (Leaf::oneSided), to be put back.
 		std::unordered_map<RE::FormID, std::vector<RE::NiPointer<RE::BSShaderProperty>>> swungTwoSided;
+		// How far a swung door's leaves stand out of its middle, and towards which side (SwungAwayPlane).
+		struct SwungReach
+		{
+			RE::NiPoint3 side;  // horizontal unit vector, where the door is drawn
+			float        reach = 0.0f;
+		};
+		std::unordered_map<RE::FormID, SwungReach> swungReach;
+		std::unordered_map<RE::FormID, std::vector<LeafBox>> swungLeaves;
 
 		const RE::NiTransform* ClosedLocal(RE::FormID a_door, const RE::NiAVObject* a_node)
 		{
@@ -542,6 +550,12 @@ namespace Portal::Doors
 		RE::NiTransform upright;
 		upright.rotate = geometry.upright;
 		const bool wideX = !geometry.thinX;
+		RE::NiPoint3 roomFlat{ room.x, room.y, 0.0f };
+		roomFlat.Unitize();
+		float reach = 0.0f;
+		auto& boxes = swungLeaves[id];
+		boxes.clear();
+		const auto toWorld = closedWorld * upright.Invert();
 		for (std::size_t i = 0; i < geometry.leaves.size() && i < swung.size(); ++i) {
 			const auto& leaf = geometry.leaves[i];
 			auto*       node = swung[i].node.get();
@@ -562,6 +576,16 @@ namespace Portal::Doors
 			RE::NiTransform    turn;  // in the door's space
 			turn.rotate = RE::NiMatrix3({ c, -s, 0.0f }, { s, c, 0.0f }, { 0.0f, 0.0f, 1.0f });
 			turn.translate = hinge - turn.rotate * hinge;
+			const float thinHalf = wideX ? 0.5f * (leaf.box.max.y - leaf.box.min.y) : 0.5f * (leaf.box.max.x - leaf.box.min.x);
+			reach = std::max(reach, (turn.rotate * free).Dot(roomFlat) + thinHalf);
+			{
+				auto across = toWorld.rotate * (turn.rotate * RE::NiPoint3{ wideX ? 1.0f : 0.0f, wideX ? 0.0f : 1.0f, 0.0f });
+				across.z = 0.0f;
+				across.Unitize();
+				const float scale = closedWorld.scale;
+				boxes.push_back({ toWorld * (turn * ((leaf.box.min + leaf.box.max) * 0.5f)), across, 0.5f * (high - low) * scale, thinHalf * scale,
+					0.5f * (leaf.box.max.z - leaf.box.min.z) * scale });
+			}
 			if (node == door3D) {
 				node->local = swung[i].closedLocal * upright.Invert() * turn * upright;
 			} else {
@@ -570,8 +594,45 @@ namespace Portal::Doors
 				node->local = parent.Invert() * turn * parent * swung[i].closedLocal;
 			}
 		}
+		RE::NiPoint3 side{ a_room.x, a_room.y, 0.0f };
+		side.Unitize();
+		swungReach[id] = { side, reach * closedWorld.scale };
 		RE::NiUpdateData update;
 		door3D->Update(update);
+	}
+
+	std::optional<std::array<float, 4>> SwungAwayPlane(RE::TESObjectREFR* a_door, const RE::NiPoint3& a_viewer)
+	{
+		std::scoped_lock lock(geometryLock);
+		const auto       it = swungReach.find(a_door->GetFormID());
+		if (it == swungReach.end()) {
+			return std::nullopt;
+		}
+		const auto center = ShownCenter(a_door);
+		const auto side = it->second.side;
+		if (side.Dot(center - a_viewer) <= 0.0f) {
+			return std::nullopt;
+		}
+		return std::array<float, 4>{ side.x, side.y, side.z, side.Dot(center) + it->second.reach };
+	}
+
+	std::vector<LeafBox> SwungLeaves(RE::FormID a_door)
+	{
+		std::scoped_lock lock(geometryLock);
+		const auto       it = swungLeaves.find(a_door);
+		return it != swungLeaves.end() ? it->second : std::vector<LeafBox>{};
+	}
+
+	void LeafShapes(RE::TESObjectREFR* a_door, std::vector<const RE::BSGeometry*>& a_out)
+	{
+		a_out.clear();
+		std::scoped_lock lock(geometryLock);
+		for (const auto& leaf : GeometryOf(a_door).leaves) {
+			RE::BSVisit::TraverseScenegraphGeometries(leaf.node.get(), [&](RE::BSGeometry* a_shape) {
+				a_out.push_back(a_shape);
+				return RE::BSVisit::BSVisitControl::kContinue;
+			});
+		}
 	}
 
 	float SwingAmount(RE::TESObjectREFR* a_door, float a_t, bool a_opening)
@@ -605,6 +666,8 @@ namespace Portal::Doors
 			Pristine::OneSided(property.get());
 		}
 		swungTwoSided.erase(a_door);
+		swungReach.erase(a_door);
+		swungLeaves.erase(a_door);
 		auto* door = RE::TESForm::LookupByID<RE::TESObjectREFR>(a_door);
 		auto* door3D = door ? door->Get3D() : nullptr;
 		swungClosed.erase(it);

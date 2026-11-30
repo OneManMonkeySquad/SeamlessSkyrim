@@ -38,7 +38,8 @@ world space and clip distances interpolate perspective-correctly, so the cut is 
   the doorway's edges). The other space's shapes are kept in X (one draw); the camera's space's
   shapes outside X, drawn as up to five disjoint convex pieces. Through a city gate X ends where
   the portal pass's cells end (`SetGatePassage`): a sixth plane and piece. Shapes whose bounding sphere is
-  50 units clear of a plane are drawn unchanged, or not at all, without a geometry shader.
+  50 units clear of a plane are drawn unchanged, or not at all, without a geometry shader. The
+  player's shapes and the doorway's door's leaves are never cut (`IsUnmaskedShape`).
 - Planes are turned into clip space with the renderer's current view-projection (row vectors,
   camera-relative, as `DrawDoorQuad` uses it), so the portal pass's camera works the same way.
 - Which draw: hooks on `SetupGeometry` / `RestoreGeometry` (vfuncs 6 and 7) of the Lighting,

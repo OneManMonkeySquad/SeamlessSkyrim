@@ -90,8 +90,9 @@ namespace Portal::Doors
 
 	// Which way the pair's door opens (the menu, stored with the correction): outwards, into the
 	// street, unless set to open inwards (between two interiors "outwards" is the correction
-	// door's side). The same seen from either side: of the two doors standing in the doorway, the
-	// one in the space it opens into is swung (SwingingDoor), the other hidden while it is open.
+	// door's side). The same seen from either side. SwingingDoor: of the two doors standing in the
+	// doorway, the one in the space it opens into. A house door's pair shows only the player's side's
+	// door, swung into that space; a city gate swings that one, the other hidden while it is open.
 	[[nodiscard]] bool       OpensInward(RE::FormID a_door);
 	void                     SetOpensInward(RE::FormID a_door, bool a_inward);
 	[[nodiscard]] RE::FormID SwingingDoor(RE::FormID a_source, bool a_sourceOutdoors, RE::FormID a_linked, bool a_linkedOutdoors);
@@ -137,6 +138,23 @@ namespace Portal::Doors
 	void Swing(RE::TESObjectREFR* a_door, const RE::NiPoint3& a_room, float a_amount, RE::FormID a_settings);
 	// Main thread: the panel back where it was.
 	void Unswing(RE::FormID a_door);
+	// Main thread: with the door's leaves swung (Swing) away from a_viewer, the plane beyond which
+	// none of them stands, where the door is drawn: xyz its normal (the side they swing into), w its
+	// offset (dot with a point on it). Nothing while they aren't swung, or swing towards a_viewer.
+	[[nodiscard]] std::optional<std::array<float, 4>> SwungAwayPlane(RE::TESObjectREFR* a_door, const RE::NiPoint3& a_viewer);
+	// Main thread: the shapes of the door's leaves (what Swing turns), into a_out.
+	void LeafShapes(RE::TESObjectREFR* a_door, std::vector<const RE::BSGeometry*>& a_out);
+	// A leaf of a door swung by Swing, where it stands now (where the door is drawn): an upright box.
+	struct LeafBox
+	{
+		RE::NiPoint3 center;
+		RE::NiPoint3 across;  // horizontal unit vector, along its width
+		float        halfWidth = 0.0f;
+		float        halfThickness = 0.0f;
+		float        halfHeight = 0.0f;
+	};
+	// Main thread: none while it isn't swung.
+	[[nodiscard]] std::vector<LeafBox> SwungLeaves(RE::FormID a_door);
 
 	// Main thread, now and then: forgets the measurements of doors whose 3D has gone. The cache holds
 	// the 3D it measured, and kept every door ever approached in memory with its mesh.

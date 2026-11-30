@@ -351,6 +351,17 @@
       -12961.22265625
     ]
   },
+  "winterhold-arcanaeum-door-leaf-hole": {
+    "cell": "WinterholdCollegeHallofTheElements",
+    "headingDeg": 110.0,
+    "interior": true,
+    "note": "Hall of the Elements, beside the Arcanaeum's door (000175DD) standing open (activate it first; pitch: player.setangle x 22). Was: a light triangle at the foot of the right leaf where the far floor was masked inside the leaf's box (SeamlessOnDoorLeaf in the mask).",
+    "pos": [
+      285.0,
+      -3559.999755859375,
+      0.3489713668823242
+    ]
+  },
   "winterhold-birna-upper-door-se": {
     "cell": "WinterholdRanmirshouse",
     "headingDeg": 181.75927734375,

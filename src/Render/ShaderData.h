@@ -31,7 +31,11 @@ namespace Render
 			Float4 nearColor;  // w: 1 when set
 			Float4 farColor;
 		} remoteFog[4];                // each room's own
-		Float4 unused[7];              // the forks' array is 64 long: room to grow without rebuilding them
+		// Room 0's door, swung across its doorway, up to two leaves: the player's space wherever they
+		// stand. Each an upright box: xyz its centre (world), w its half height (0: none); then xy its
+		// unit horizontal axis across, z its half width, w its half thickness.
+		Float4 doorLeaves[4];
+		Float4 unused[3];              // the forks' array is 64 long: room to grow without rebuilding them
 	};
 	inline constexpr int kShaderDataFloat4s = 64;
 	static_assert(sizeof(ShaderData) == kShaderDataFloat4s * sizeof(Float4));
@@ -40,7 +44,7 @@ namespace Render
 	namespace ShapeTag
 	{
 		inline constexpr std::uint32_t kRemote = 1 << 0;     // a shape of a space merged in behind a door
-		inline constexpr std::uint32_t kUnmasked = 1 << 1;   // drawn on both sides of the doorway (the player)
+		inline constexpr std::uint32_t kUnmasked = 1 << 1;   // drawn on both sides of the doorway (the player, the doorway's door)
 		inline constexpr std::uint32_t kRoomShift = 2;       // two bits: which merged room a remote shape is in
 		inline constexpr std::uint32_t kLightView = 1 << 4;  // drawn into a shadow map, from a light: never masked
 	}

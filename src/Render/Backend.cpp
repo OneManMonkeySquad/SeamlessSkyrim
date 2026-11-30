@@ -83,6 +83,7 @@ namespace
 		float gatePassage = 0.0f;
 		bool  interiorSun = false;
 		float portalClip[4]{};
+		Render::Float4 doorLeaves[4]{};
 	} state;
 
 	bool AnyRoom()
@@ -147,6 +148,9 @@ namespace
 		if (state.hasFrontFog) {
 			Fog(state.frontFog, data.frontFogParam, data.frontFogNear, data.frontFogFar);
 		}
+		if (first.enabled) {
+			std::ranges::copy(state.doorLeaves, data.doorLeaves);
+		}
 		return data;
 	}
 
@@ -162,6 +166,8 @@ namespace
 		}
 		std::ranges::fill(data.roomDaylight, Render::Float4{});
 		std::ranges::fill(data.hostDaylight, Render::Float4{});
+		// In the player's space, which the pass doesn't draw: an interior's coordinates are another's.
+		std::ranges::fill(data.doorLeaves, Render::Float4{});
 		data.frontFogNear.w = 0.0f;
 		if (state.rooms[0].enabled && state.gatePassage <= 0.0f) {
 			data.params = { 1.0f, 0.0f, data.params.z, 0.0f };
@@ -374,6 +380,25 @@ namespace Render::Backend
 			}
 			SendWorld();
 		}
+	}
+
+	void SetDoorLeaves(const float* a_leaves, int a_count)
+	{
+		if (kind != Kind::kCommunityShaders) {
+			return;
+		}
+		std::ranges::fill(state.doorLeaves, Render::Float4{});
+		// A hair beyond the leaves' faces: a pixel on one lies on its box's, and rebuilt from the
+		// depth it fell on either side of it from one pixel to the next. Barely beyond their edges:
+		// the floor at a leaf's foot is the space behind.
+		constexpr float kFaces = 2.0f;
+		constexpr float kEdges = 0.5f;
+		for (int i = 0; i < a_count && i < 2; ++i) {
+			const float* leaf = a_leaves + i * 8;
+			state.doorLeaves[i * 2] = { leaf[0], leaf[1], leaf[2], leaf[7] + kEdges };
+			state.doorLeaves[i * 2 + 1] = { leaf[3], leaf[4], leaf[5] + kEdges, leaf[6] + kFaces };
+		}
+		SendWorld();
 	}
 
 	bool CanMaskGate()

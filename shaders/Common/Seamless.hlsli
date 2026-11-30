@@ -51,6 +51,11 @@ float4 SeamlessHostDaylight(uint room) { return SeamlessData[41 + room]; }
 float4 SeamlessRemoteFogParam(uint room) { return SeamlessData[45 + room * 3]; }
 float4 SeamlessRemoteFogNear(uint room) { return SeamlessData[46 + room * 3]; }
 float4 SeamlessRemoteFogFar(uint room) { return SeamlessData[47 + room * 3]; }
+// Room 0's door swung across its doorway, up to two leaves, each an upright box: xyz its centre
+// (world), w its half height (0: none); then xy its unit horizontal axis across, z its half width,
+// w its half thickness.
+float4 SeamlessLeafCenter(uint leaf) { return SeamlessData[57 + leaf * 2]; }
+float4 SeamlessLeafAxis(uint leaf) { return SeamlessData[58 + leaf * 2]; }
 
 // The tag of the shape being drawn (SeamlessPortal_ShapeTag). Macros, not functions: only the
 // shaders that mask include Common/Permutation.hlsli.
@@ -96,6 +101,24 @@ bool SeamlessStreetShape(bool remote, uint room)
 bool SeamlessOwnAmbientShape(bool remote, uint room)
 {
 	return remote && !(room == 0 && SeamlessStreetIBL());
+}
+
+// The point is on a leaf of room 0's door (SeamlessLeafCenter). The door on the player's side is
+// drawn on both sides of the doorway, swung into the space it opens into; told apart by position
+// alone, the composites gave the leaf the street's ambient beyond the door plane and the room's in
+// front of it, in rectangles. For the composites only (SeamlessPixelSpace): the leaves are drawn
+// unmasked, and a box isn't a door; in the mask, the floor at a leaf's foot and the corners above
+// an arched one were cut away inside it, holes onto nothing.
+bool SeamlessOnDoorLeaf(float3 positionCameraRelative)
+{
+	[unroll] for (uint i = 0; i < 2; ++i) {
+		float4 center = SeamlessLeafCenter(i);
+		float4 axis = SeamlessLeafAxis(i);
+		float3 d = positionCameraRelative - (center.xyz - SEAMLESS_CAMERA_POS_ADJUST.xyz);
+		if (center.w > 0 && abs(dot(d.xy, axis.xy)) <= axis.z && abs(dot(d.xy, float2(-axis.y, axis.x))) <= axis.w && abs(d.z) <= center.w)
+			return true;
+	}
+	return false;
 }
 
 // SeamlessSkyrim: spaces drawn in one pass, each merged room moved so that its door lies on the
@@ -166,17 +189,24 @@ bool SeamlessDoorClips(float3 positionCameraRelative, bool mergedSpace, uint roo
 	return mergedSpace && uint(seen) != room;
 }
 
+// The space of a pixel for the passes after the lighting (the composites), as SeamlessSeenRoom,
+// but the doorway's door's leaves are the player's space wherever they stand.
+int SeamlessPixelSpace(float3 positionCameraRelative)
+{
+	return SeamlessOnDoorLeaf(positionCameraRelative) ? -1 : SeamlessSeenRoom(positionCameraRelative);
+}
+
 // A pixel of the street merged into an interior (SeamlessStreetShape), by its position, for the
-// passes after the lighting (the composites).
+// composites.
 bool SeamlessStreetPixel(float3 positionCameraRelative)
 {
-	return SeamlessParams().w > 0 && SeamlessSeenRoom(positionCameraRelative) == 0;
+	return SeamlessParams().w > 0 && SeamlessPixelSpace(positionCameraRelative) == 0;
 }
 
 // A pixel of a merged space that keeps its own ambient (SeamlessOwnAmbientShape), by its position.
 bool SeamlessOwnAmbientPixel(float3 positionCameraRelative)
 {
-	const int seen = SeamlessSeenRoom(positionCameraRelative);
+	const int seen = SeamlessPixelSpace(positionCameraRelative);
 	return seen >= 0 && !(seen == 0 && SeamlessStreetIBL());
 }
 
@@ -343,10 +373,12 @@ bool SeamlessAnyFog()
 // false: fogged as the frame. color, amount as SeamlessRoomFog's.
 bool SeamlessPixelFog(float3 positionCameraRelative, float fogDistanceFactor, out float3 color, out float amount)
 {
-	if (SeamlessRoomFog(positionCameraRelative, color, amount))
-		return true;
 	color = 0;
 	amount = 0;
+	if (SeamlessOnDoorLeaf(positionCameraRelative))
+		return false;
+	if (SeamlessRoomFog(positionCameraRelative, color, amount))
+		return true;
 	const int room = SeamlessSeenRoom(positionCameraRelative);
 	if (room < 0 || SeamlessRemoteFogNear(room).w <= 0)
 		return false;

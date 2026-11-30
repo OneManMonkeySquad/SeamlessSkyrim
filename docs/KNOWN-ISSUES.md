@@ -98,6 +98,16 @@ Open bugs and things not tried. A fixed one comes out.
 
 ## Looks wrong
 
+- Walking through an open door, the door drawn changes to the other side's at the crossing: a
+  pair's two doors needn't look alike (Belethor's: the room's light wood, the street's painted
+  blue). Seen in third person.
+- A door opening into the space behind it while that space is a stand-in's picture (the Bee and
+  Barb's from the street before the inn is there, doors between interiors) swings its leaves
+  behind the picture. Put behind them, the picture let the Bee and Barb's own panel closing its
+  doorway show through; masking that takes room 0, a merged room's.
+- Third person, walking out of Belethor's with its door open: a thin sky-coloured line between a
+  leaf's hinge edge and the jamb (2026-11-30, after the room's door took the doorway over); not
+  compared with before.
 - One frame with a room's geometry missing, the background or sky in its place, when a space
   behind a door is shown for the first time, never once it was seen before (user, 2026-11-30,
   Whiterun's gate and Belethor's; "worse than slow frames"). In no frame the game drew: bursts of

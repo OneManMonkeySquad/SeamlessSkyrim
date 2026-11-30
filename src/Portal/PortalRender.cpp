@@ -2139,9 +2139,10 @@ namespace
 				float4             Fog;                  // the player's space's, as the engine's FogParam
 				float4             FogNear;
 				float4             FogFar;
+				float4             Reach;                // the door's leaves swung into the picture end at this plane: xyz normal, w offset, camera-relative; 0 = none
 			};
 			struct Vertex { float4 position : SV_Position; float2 scale : TEXCOORD0; float depth : TEXCOORD1; };
-			struct Pixel { float4 color : SV_Target0; float2 motion : SV_Target1; };
+			struct Pixel { float4 color : SV_Target0; float2 motion : SV_Target1; float depth : SV_Depth; };
 			Vertex VS(float4 position : POSITION, float2 scale : TEXCOORD0) { Vertex v; v.position = position; v.scale = scale; v.depth = position.w; return v; }
 			// The composite fogs the world by view depth (not distance); the doorway at its own depth
 			// matches the wall around it. What lies behind it was fogged by the portal pass.
@@ -2185,6 +2186,16 @@ namespace
 				float4 now = mul(world, ViewProj);
 				float4 before = mul(float4(world.xyz + EyeDelta.xyz, 1), PreviousViewProj);
 				p.motion = float2(-0.5, 0.5) * (now.xy / now.w - before.xy / before.w);
+				// The doorway's door swung open into the space behind stands in front of the picture:
+				// its depth is put as far back as the leaves reach (no further than what it shows, no
+				// nearer than the doorway), and the leaves, drawn with the world, stay in front of it.
+				p.depth = v.position.z;
+				float toward = dot(Reach.xyz, world.xyz);
+				if (any(Reach.xyz) && toward > 0) {
+					float4 at = mul(float4(world.xyz * min(Reach.w / toward, 1), 1), ViewProj);
+					if (at.w > v.depth)
+						p.depth = at.z / at.w;
+				}
 				return p;
 			}
 		)";
@@ -2197,7 +2208,7 @@ namespace
 			{ "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 16, D3D11_INPUT_PER_VERTEX_DATA, 0 },
 		};
 		D3D11_BUFFER_DESC        buffer{ sizeof(float) * 6 * 4, D3D11_USAGE_DYNAMIC, D3D11_BIND_VERTEX_BUFFER, D3D11_CPU_ACCESS_WRITE, 0, 0 };
-		D3D11_BUFFER_DESC        motionBuffer{ sizeof(float) * 72, D3D11_USAGE_DYNAMIC, D3D11_BIND_CONSTANT_BUFFER, D3D11_CPU_ACCESS_WRITE, 0, 0 };
+		D3D11_BUFFER_DESC        motionBuffer{ sizeof(float) * 76, D3D11_USAGE_DYNAMIC, D3D11_BIND_CONSTANT_BUFFER, D3D11_CPU_ACCESS_WRITE, 0, 0 };
 		D3D11_DEPTH_STENCIL_DESC depth{};
 		depth.DepthEnable = TRUE;
 		depth.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
@@ -2350,13 +2361,15 @@ namespace
 		auto* motionRTV = reinterpret_cast<ID3D11RenderTargetView*>(rendererData.renderTargets[RE::RENDER_TARGETS::kMOTION_VECTOR].RTV);
 		const bool withMotion = motionRTV && portalDepthSRV && !lightDebug.skipMotion;
 		{
-			float constants[72]{};
+			float constants[76]{};
 			const auto* current = reinterpret_cast<const float*>(&view.viewProjMat);
 			double      a[16], inverse[16];
 			for (int i = 0; i < 16; ++i) {
 				a[i] = current[i];
 			}
-			if (withMotion && Invert4x4(a, inverse)) {
+			// The picture's points are found on their rays from its depth, for the motion vectors and
+			// for the door's leaves in front of it.
+			if (portalDepthSRV && Invert4x4(a, inverse)) {
 				for (int i = 0; i < 16; ++i) {
 					constants[i] = static_cast<float>(inverse[i]);
 				}
@@ -2366,6 +2379,16 @@ namespace
 				constants[48] = eye.x - previousEye.x;
 				constants[49] = eye.y - previousEye.y;
 				constants[50] = eye.z - previousEye.z;
+				// Only with the world's own shapes behind the doorway masked as far (Manager's
+				// UpdateGateMask): what closes a doorway from behind stood in front of the picture.
+				const auto reach = ::Render::Backend::GatePassage() > 0.0f ? Portal::Doors::SwungAwayPlane(Portal::Doors::Door(a_portal.sourceDoor), RE::Main::WorldRootCamera()->world.translate) :
+				                                                             std::nullopt;
+				if (reach) {
+					constants[72] = (*reach)[0];
+					constants[73] = (*reach)[1];
+					constants[74] = (*reach)[2];
+					constants[75] = (*reach)[3] - ((*reach)[0] * eye.x + (*reach)[1] * eye.y + (*reach)[2] * eye.z);
+				}
 			}
 			constants[51] = portalNear;
 			constants[55] = portalFar;

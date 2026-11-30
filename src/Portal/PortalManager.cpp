@@ -230,9 +230,10 @@ namespace
 		float                                seconds = 0.0f;  // since the merge began
 		Portal::Doors::OpenState             sourceDoor;
 		Portal::Doors::OpenState             linkedDoor;
-		float                                swing = 0.0f;   // 0..1, how far the swung door has swung open
+		float                                swing = 0.0f;   // 0..1, how far the source door has swung open
 		bool                                 opening = false;  // the swing's direction (SwingStep)
-		RE::FormID                           swungDoor = 0;  // which of the pair that is (Doors::SwingingDoor)
+		// The source door's leaves, not masked at the doorway (IsUnmaskedShape). Main thread only.
+		std::vector<const RE::BSGeometry*>    doorShapes;
 		std::vector<Portal::Doors::OpenState> extraDoors;
 		bool                                 extraScanned = false;
 	};
@@ -634,12 +635,26 @@ namespace
 		letGo[a_door] = { { a_amount, a_opening }, 0.0f };
 	}
 
-	// Where to start a door's swing: where it was left, if it was just let go of.
+	RE::TESObjectREFR* LinkedOf(RE::TESObjectREFR* a_door)
+	{
+		auto* teleport = a_door ? a_door->extraList.GetByType<RE::ExtraTeleport>() : nullptr;
+		return teleport && teleport->teleportData ? teleport->teleportData->linkedDoor.get().get() : nullptr;
+	}
+
+	// Where to start a door's swing: where it was left, if it was just let go of. Or where its pair's
+	// other door was left: a house door's pair shows the door on the player's side, so walking
+	// through the doorway hands the swing from one door to the other, and the one walked away from
+	// goes back shut (hidden in the doorway behind the one swung).
 	SwingState TakeOver(RE::FormID a_door)
 	{
-		const auto it = letGo.find(a_door);
+		auto it = letGo.find(a_door);
 		if (it == letGo.end()) {
-			return {};
+			auto* linked = LinkedOf(Lookup(a_door));
+			it = linked ? letGo.find(linked->GetFormID()) : letGo.end();
+			if (it == letGo.end()) {
+				return {};
+			}
+			Portal::Doors::Unswing(it->first);
 		}
 		const auto swing = it->second.swing;
 		letGo.erase(it);
@@ -704,10 +719,16 @@ namespace
 		return cell ? !cell->IsInteriorCell() : a_door && a_door->GetWorldspace();
 	}
 
-	// Which of a pair's two doors the portal swings (Doors::SwingingDoor), the other one hidden.
+	// Of a pair's two doors, the one in the space the pair opens into (Doors::SwingingDoor).
 	RE::FormID SwingingDoorOf(RE::TESObjectREFR* a_source, RE::TESObjectREFR* a_linked)
 	{
 		return Portal::Doors::SwingingDoor(a_source->GetFormID(), Outdoors(a_source), a_linked->GetFormID(), Outdoors(a_linked));
+	}
+
+	// The pair opens into the space behind a_source, away from whoever stands at it.
+	bool OpensAway(RE::TESObjectREFR* a_source, RE::TESObjectREFR* a_linked)
+	{
+		return SwingingDoorOf(a_source, a_linked) == a_linked->GetFormID();
 	}
 
 	// ---- what opens a door -------------------------------------------------------------------
@@ -795,13 +816,9 @@ namespace
 		return Wanted(a_door, a_linked->GetFormID(), Outdoors(a_linked));
 	}
 
-	RE::TESObjectREFR* LinkedOf(RE::TESObjectREFR* a_door)
-	{
-		auto* teleport = a_door ? a_door->extraList.GetByType<RE::ExtraTeleport>() : nullptr;
-		return teleport && teleport->teleportData ? teleport->teleportData->linkedDoor.get().get() : nullptr;
-	}
-
 	RE::FormID openDoorSwung = 0;  // the door OpenDoor swings: the source, or the linked door seen through it
+	// Its leaves, not masked at the doorway (IsUnmaskedShape, UpdateGateMask). Main thread only.
+	std::vector<const RE::BSGeometry*> openDoorShapes;
 
 	SwingState TakeOverDoor(RE::FormID a_door);
 
@@ -810,16 +827,19 @@ namespace
 		if (!a_door) {
 			return;
 		}
-		// A door swings open into the space it opens into (Doors::SwingingDoor): the one the player
-		// is in, off the portal image on its face (with the panel left in place, the two fought over
-		// the same pixels), or the space behind, the linked door swung in the portal's picture and
-		// this one hidden. A city gate too; its leaves were hidden once, and the gateway stood
-		// empty.
+		// The player's side's door swings, off the portal image on its face (with the panel left in
+		// place, the two fought over the same pixels), into the space the pair opens into: behind
+		// the doorway, the portal's picture drawn behind its leaves (SwungAwayPlane). The far door
+		// swung in the picture instead was a different door from the one standing shut there a
+		// moment before, cut off at the door plane.
+		// A city gate swings the gate in the space it opens into (Doors::SwingingDoor), the far one
+		// in the portal's picture: the two gates stand apart, at two sizes (Whiterun's), and always
+		// stand open; its leaves were hidden once, and the gateway stood empty.
 		auto*      here = a_door->GetParentCell();
 		const auto portal = GetActive();
 		const bool gate = here && !here->IsInteriorCell() && portal && portal->cell && !portal->cell->IsInteriorCell();
 		auto*      linked = portal ? Lookup(portal->linkedDoor) : nullptr;
-		const bool farSwings = linked && SwingingDoorOf(a_door, linked) == linked->GetFormID();
+		const bool farSwings = gate && linked && OpensAway(a_door, linked);
 		auto*      swungDoor = farSwings ? linked : a_door;
 		const auto swung = swungDoor->GetFormID();
 		if (openDoor.door != a_door->GetFormID() || openDoorSwung != swung) {
@@ -840,6 +860,7 @@ namespace
 		if (doorWanted && wasShut && linked && OpenFromAfar(a_door, linked)) {
 			openDoorSwing = 1.0f;  // stands open: never seen opening
 		}
+		openDoorShapes.clear();
 		if (openDoorSwing <= 0.0f) {
 			// Swung shut: an ordinary door again, solid, a gate shown. The portal isn't drawn on
 			// it any more (DoorwayOpen); its quad lies on the panel's face.
@@ -874,7 +895,10 @@ namespace
 				Portal::Doors::Swing(linked, mapping->toLinked.rotate * mapping->inward, SwingEase(timed, openDoorSwing, openDoorOpening), settings);
 			}
 		} else if (!hide) {
-			Portal::Doors::Swing(a_door, RE::NiPoint3{ -a_inward.x, -a_inward.y, 0.0f }, SwingEase(timed, openDoorSwing, openDoorOpening), settings);
+			const bool away = !gate && linked && OpensAway(a_door, linked);
+			const auto into = away ? a_inward : a_inward * -1.0f;
+			Portal::Doors::Swing(a_door, RE::NiPoint3{ into.x, into.y, 0.0f }, SwingEase(timed, openDoorSwing, openDoorOpening), settings);
+			Portal::Doors::LeafShapes(a_door, openDoorShapes);
 		} else {
 			Portal::Doors::Unswing(a_door->GetFormID());
 		}
@@ -887,6 +911,7 @@ namespace
 		}
 		openDoorSwing = 0.0f;
 		openDoorSwung = 0;
+		openDoorShapes.clear();
 		Portal::Doors::Close(openDoor);
 		Portal::Doors::Close(openFarGate);
 		remote.RestorePassage();
@@ -1051,9 +1076,10 @@ namespace
 	// between them.
 	constexpr float kGatesApart = 150.0f;
 
-	// Which of the pair a stand-in swings: the one the portal would (Doors::SwingingDoor), its
-	// picture showing the far one swung; but a gate without a picture swings its own, or the
-	// gateway stood empty.
+	// Which of the pair a stand-in swings: its own door, as the portal does (swung into its picture,
+	// the leaves pass behind it: unmasked, the picture can't be put behind them, KNOWN-ISSUES). A
+	// gate with a picture: the one the portal would (Doors::SwingingDoor), the picture showing the far
+	// one swung; without one, its own, or the gateway stood empty.
 	// Through a city gate the player's own worldspace shows its low-detail copy of the city: drawn
 	// in 3D, it sits right from any distance and angle, under the real sky and light. A picture
 	// (one taken from 1000 units out, reprojected with its depth) smeared the gatehouse's walls
@@ -1065,7 +1091,7 @@ namespace
 		const auto id = a_door->GetFormID();
 		const auto key = Portal::Doors::CorrectionDoor(id, Outdoors(a_door), a_standIn.linked, a_standIn.outdoors);
 		a_standIn.picture = !a_standIn.gate || Portal::Doors::PictureFromAfar(key);
-		return a_standIn.picture ? Portal::Doors::SwingingDoor(id, Outdoors(a_door), a_standIn.linked, a_standIn.outdoors) : id;
+		return a_standIn.gate && a_standIn.picture ? Portal::Doors::SwingingDoor(id, Outdoors(a_door), a_standIn.linked, a_standIn.outdoors) : id;
 	}
 
 	// Shut again, the stand-in's door and, when the far door is the one swung, that one too: taken
@@ -1230,13 +1256,13 @@ namespace
 			} else {
 				auto*      linked = Lookup(standIn.linked);
 				const auto settings = linked ? Portal::Doors::CorrectionDoor(door, linked)->GetFormID() : id;
-				// A gate without a picture swings its own leaves where the portal swings the far
-				// gate's: into the space behind. Swung towards the player instead, the leaves jumped
-				// from one side of the gateway to the other when the portal took the gate over. Not
-				// where the gates stand apart: there its leaves would swing into the masked passage.
-				const bool intoFar = standIn.gate &&
-				                     Portal::Doors::SwingingDoor(id, true, standIn.linked, true) == standIn.linked &&
-				                     GateDepth(door, standIn.linked, AwayFrom(door, origin)) <= kGatesApart;
+				// Into the space the pair opens into, as the portal swings it. A gate without a picture
+				// swings its own leaves where the portal swings the far gate's: into the space behind.
+				// Swung towards the player instead, the leaves jumped from one side of the gateway to
+				// the other when the portal took the gate over. Not where the gates stand apart: there
+				// its leaves would swing into the masked passage.
+				const bool opensAway = Portal::Doors::SwingingDoor(id, Outdoors(door), standIn.linked, standIn.outdoors) == standIn.linked;
+				const bool intoFar = opensAway && (!standIn.gate || GateDepth(door, standIn.linked, AwayFrom(door, origin)) <= kGatesApart);
 				const auto away = Portal::Doors::ToShown(door).rotate * standIn.inwardInCell;
 				Portal::Doors::Swing(door, intoFar ? away : away * -1.0f, SwingEase(door, standIn.swing, standIn.opening), settings);
 			}
@@ -4016,6 +4042,27 @@ namespace Portal::Manager
 					}
 				}
 			}
+			// A room's door swung open into the portal's picture: its leaves are drawn in front of the
+			// picture (DrawDoorQuad puts it behind them), and the world's own shapes behind the doorway
+			// are masked as far as they reach, as through a gate. Drawn over the picture, the Bee and
+			// Barb's house showed the panel that closes its doorway from behind, a shut door in the open
+			// one.
+			std::vector<float> leaves;
+			if (!passage && portal && ::Render::Backend::CanMaskGate() && openDoor.door == portal->sourceDoor) {
+				auto*      source = Lookup(portal->sourceDoor);
+				const auto mapping = Doors::TryCompute(*portal);
+				const auto plane = mapping ? Doors::SwungAwayPlane(source, CameraPosition()) : std::nullopt;
+				if (plane) {
+					const auto& [nx, ny, nz, offset] = *plane;
+					passage = offset - (nx * mapping->sourceCenter.x + ny * mapping->sourceCenter.y + nz * mapping->sourceCenter.z) + static_cast<float>(::Render::Doorway::kMargin);
+					const float values[12] = { mapping->sourceCenter.x, mapping->sourceCenter.y, mapping->sourceCenter.z, mapping->inward.x, mapping->inward.y, 0.0f,
+						mapping->inward.y, -mapping->inward.x, 0.0f, mapping->halfWidth, mapping->halfHeight, 0.0f };
+					std::ranges::copy(values, door);
+					for (const auto& leaf : Doors::SwungLeaves(source->GetFormID())) {
+						leaves.insert(leaves.end(), { leaf.center.x, leaf.center.y, leaf.center.z, leaf.across.x, leaf.across.y, leaf.halfWidth, leaf.halfThickness, leaf.halfHeight });
+					}
+				}
+			}
 			// Room 0 is a merged room's while one is.
 			if (!passage && !remote.merged && ::Render::Backend::CanMaskGate() && !a_here->IsInteriorCell()) {
 				passage = StandInGatePassage(door);
@@ -4023,10 +4070,12 @@ namespace Portal::Manager
 			if (passage) {
 				SendMergedDoor(0, door);
 				::Render::Backend::SetGatePassage(*passage);
+				::Render::Backend::SetDoorLeaves(leaves.data(), static_cast<int>(leaves.size() / 8));
 				gateMasked = true;
 			} else if (std::exchange(gateMasked, false)) {
 				if (!remote.merged) {
 					SendMergedDoor(0, nullptr);
+					::Render::Backend::SetDoorLeaves(nullptr, 0);
 				}
 				::Render::Backend::SetGatePassage(0.0f);
 			}
@@ -4269,19 +4318,17 @@ namespace Portal::Manager
 					MergeRoomCollision(a_portal, here->GetbhkWorld());
 				}
 			}
-			// Both door panels out of the way: the doorway is open in the picture. Of the two doors
-			// standing in the same place, the one in the space the door opens into (outwards by
-			// default, Doors::SwingingDoor) swings open into it; the other one goes. The same from
-			// either side, and from before the space behind was there (the stand-in's door).
+			// Of the two doors standing in the same place, only the player's side's is drawn, swung into
+			// the space the pair opens into (outwards by default, Doors::SwingingDoor), across the
+			// doorway's plane when that is the merged space: its leaves aren't masked there
+			// (IsUnmaskedShape). The other one is hidden, shut. With the door of the space it opens
+			// into swung instead, the doorway's door changed to the other one, as lit there, at the
+			// first and last frame of every swing (from inside Belethor's: dark wood, then the
+			// street's sunlit blue), and its leaves were cut at the doorway's plane.
 			const bool street = primary && MergedOutdoors();
-			auto*      room = street ? source : linked;
-			const auto intoRoom = street ? RE::NiPoint3{ -mapping.inward.x, -mapping.inward.y, 0.0f } : mapping.inward;
-			auto*      swung = SwingingDoorOf(source, linked) == source->GetFormID() ? source : linked;
+			auto*      swung = source;
+			const auto swingInto = OpensAway(source, linked) ? mapping.inward : mapping.inward * -1.0f;
 			const auto settings = Doors::CorrectionDoor(source, linked)->GetFormID();
-			if (a_room.swungDoor && a_room.swungDoor != swung->GetFormID()) {
-				Doors::Unswing(a_room.swungDoor);  // turned round in the menu
-			}
-			a_room.swungDoor = swung->GetFormID();
 			if (a_room.swing == 0.0f) {
 				const auto taken = TakeOverDoor(swung->GetFormID());
 				a_room.swing = taken.amount;
@@ -4293,15 +4340,19 @@ namespace Portal::Manager
 			if (a_wanted && wasShut && OpenFromAfar(source, linked)) {
 				a_room.swing = 1.0f;  // stands open: never seen opening
 			}
-			// Shut, the doorway is a door again: solid, nothing to walk into, and the door standing in it
-			// is the player's space's. The merged space is drawn only beyond the doorway's plane, and its
-			// door shut on that plane wasn't drawn at all: from inside Belethor's, the street door
-			// (the one that swings) left the doorway open on the street. Shut, both stand in one place.
+			// Shut, the doorway is a door again: solid, nothing to walk into.
 			const bool shut = a_room.swing <= 0.0f;
-			auto*      shown = shut ? source : swung;
-			Doors::Open(source, a_room.sourceDoor, shown != source, false, shut);
-			Doors::Open(linked, a_room.linkedDoor, shown != linked, false, shut);
-			Doors::Swing(swung, swung == room ? intoRoom : intoRoom * -1.0f, SwingEase(swung, a_room.swing, a_room.opening), settings);
+			Doors::Open(source, a_room.sourceDoor, false, false, shut);
+			Doors::Open(linked, a_room.linkedDoor, true, false, shut);
+			Doors::Swing(swung, RE::NiPoint3{ swingInto.x, swingInto.y, 0.0f }, SwingEase(swung, a_room.swing, a_room.opening), settings);
+			Doors::LeafShapes(source, a_room.doorShapes);
+			if (primary) {
+				std::vector<float> leaves;
+				for (const auto& leaf : Doors::SwungLeaves(source->GetFormID())) {
+					leaves.insert(leaves.end(), { leaf.center.x, leaf.center.y, leaf.center.z, leaf.across.x, leaf.across.y, leaf.halfWidth, leaf.halfThickness, leaf.halfHeight });
+				}
+				::Render::Backend::SetDoorLeaves(leaves.data(), static_cast<int>(leaves.size() / 8));
+			}
 			if (!std::exchange(a_room.extraScanned, true)) {
 				HideDoorsInDoorway(a_room, source, mapping.sourceCenter);
 			}
@@ -4363,16 +4414,13 @@ namespace Portal::Manager
 			// The mask's plane lies a little beyond the door's middle (Render::Doorway::kMargin): a panel
 			// shut on it was drawn neither as the player's space nor as the merged one. Shut, the doorway
 			// is masked from just behind the panel (the player's door stands in it), or the shut panel was
-			// cut away with the space behind it, the sky showing. Just opening or about to shut, from
-			// just in front of it when the merged space's door is the one swinging, or it showed the
-			// street through itself for a tenth of a second (from inside Belethor's). Not further open:
-			// the camera, walking through, came to stand beyond the plane before the crossing, and the
-			// room wasn't masked at all. (Not masked at all while shut, the renderer took the room for
-			// the world's: drawn through the house's walls once the door opened again.)
-			constexpr float kNearlyShut = 0.3f;
-			const float     clear = mapping.halfDepth + static_cast<float>(::Render::Doorway::kMargin) + 1.0f;
-			const float     shift = a_room.swing <= 0.0f ? clear : swung == linked && a_room.swing < kNearlyShut ? -clear : 0.0f;
-			const auto      center = mapping.sourceCenter + mapping.inward * shift;
+			// cut away with the space behind it, the sky showing. Not while open: the camera, walking
+			// through, came to stand beyond the plane before the crossing, and the room wasn't masked at
+			// all. (Not masked at all while shut, the renderer took the room for the world's: drawn
+			// through the house's walls once the door opened again.)
+			const float clear = mapping.halfDepth + static_cast<float>(::Render::Doorway::kMargin) + 1.0f;
+			const float shift = a_room.swing <= 0.0f ? clear : 0.0f;
+			const auto  center = mapping.sourceCenter + mapping.inward * shift;
 			const float door[12] = { center.x, center.y, center.z, mapping.inward.x, mapping.inward.y, 0.0f, mapping.inward.y, -mapping.inward.x, 0.0f, mapping.halfWidth,
 				mapping.halfHeight, cameraInside ? 1.0f : 0.0f };
 			SendMergedDoor(a_slot, door);
@@ -4381,11 +4429,6 @@ namespace Portal::Manager
 				std::ranges::copy(door, cull.door);
 				cull.sourceDoor = a_portal.sourceDoor;
 				cull.cells = a_space.Cells();
-				// The merged space's door stands where the player's space's does: from outside it is
-				// the door seen, shut or swinging, through the doorway or not.
-				if (auto* roomDoor = linked->Get3D()) {
-					cull.keep.emplace_back(roomDoor);
-				}
 				cull.doorShut = a_room.swing <= 0.0f;
 				cull.street = street;
 				if (cull.street && mergedLOD) {
@@ -4556,6 +4599,7 @@ namespace Portal::Manager
 			a_room.actors.clear();
 			if (a_slot == 0) {
 				UnmergeLOD();
+				::Render::Backend::SetDoorLeaves(nullptr, 0);
 				SendInteriorSun(false);
 				SendStreetSky(nullptr, {});
 				::Render::Backend::SetFrontFog(nullptr);
@@ -4582,7 +4626,7 @@ namespace Portal::Manager
 				}
 			}
 			a_room.swing = 0.0f;
-			a_room.swungDoor = 0;
+			a_room.doorShapes.clear();
 			Doors::Close(a_room.sourceDoor);
 			Doors::Close(a_room.linkedDoor);
 			for (auto& open : a_room.extraDoors) {
@@ -4938,6 +4982,12 @@ namespace Portal::Manager
 	bool IsPlayerShape(const RE::BSGeometry* a_shape)
 	{
 		return playerShapes.contains(a_shape);
+	}
+
+	bool IsUnmaskedShape(const RE::BSGeometry* a_shape)
+	{
+		return playerShapes.contains(a_shape) || std::ranges::contains(openDoorShapes, a_shape) ||
+		       std::ranges::any_of(roomsBySlot, [&](const MergedRoom* a_room) { return a_room && std::ranges::contains(a_room->doorShapes, a_shape); });
 	}
 
 	bool IsShownRemoteCell(const RE::TESObjectCELL* a_cell)
@@ -5325,8 +5375,8 @@ extern "C" __declspec(dllexport) std::uint32_t SeamlessPortal_ShapeTag(RE::BSRen
 		tag |= Tag::kRemote | (static_cast<std::uint32_t>(room) << Tag::kRoomShift);
 	}
 	// The player walking through the doorway belongs to neither side: cut at the door plane, half
-	// of them vanished on the way in.
-	if (Portal::Manager::IsPlayerShape(a_pass->geometry)) {
+	// of them vanished on the way in. Nor does the doorway's door swung across it.
+	if (Portal::Manager::IsUnmaskedShape(a_pass->geometry)) {
 		tag |= Tag::kUnmasked;
 	}
 	return tag;

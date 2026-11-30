@@ -35,6 +35,19 @@ depth, it never looked like the street behind (the room door's camera gave the c
 one 1000 units back smeared the gatehouse from close by). A doorway's picture has the doorway's
 own shape when it is wider than three quarters of its height.
 
+Of a pair's two doors only the player's side's is drawn, swung into the space the pair opens into
+(`OpensAway`); the other stays hidden, also while shut. Across the doorway its leaves aren't masked
+(`IsUnmaskedShape`) and the composites count their boxes as the player's space (`SetDoorLeaves`,
+`SeamlessPixelSpace`); the portal's picture is put behind them (`DrawDoorQuad`, the doorway masked
+as a gate's, `UpdateGateMask`). Walking through, the other door takes the swing over
+(`TakeOver`). Dropped: the door of the space it opens into swung, the other hidden: from inside
+Belethor's the doorway's door changed from the room's to the street's sunlit one at the first and
+last frame of every swing, its leaves cut at the door plane. City gates keep that rule (two gates
+20 units apart, at two sizes, always open). Who holds a door's swing, in hand-over order: its
+stand-in (`UpdateStandIns`), the portal (`OpenDoor`), the merged room (`UpdateMerged`); let go,
+`LetGoOf` keeps it 3 s for the next. The door walked out of is hidden until its portal is ready
+(`Travel`'s `SetArrivalDoorOpen`).
+
 ## Overview
 
 | # | Approach | Status | Where it fell short |
@@ -288,8 +301,8 @@ The game's own renderer draws the view out at full quality.
   merged (`PrecipitationUpdateHook`); the fork's particle shader keeps the rain to the street's
   side of the doorway and lights it with the street's light. Without Community Shaders the native
   mask cuts it at the doorway.
-- **Doors:** both door panels are hidden. What closes the doorway behind the door (Belethor's
-  backing panel) is left to the mask (ENGINE.md, Doors).
+- **Doors:** the room's door is drawn, by default swung out into the street (above). What closes the doorway
+  behind the door (Belethor's backing panel) is left to the mask (ENGINE.md, Doors).
 - **Doorway pictures** of other doors standing open are drawn by neither backend, after the
   opaque world and before its blended shapes (`BlendedWorldHook`; after the whole world they
   covered the mist in front of them): their pixel shader masks them at the merged doorways as the shapes of their door's

@@ -346,8 +346,15 @@ Changes by file:
 ## Shaders
 
 - `Common/Permutation.hlsli`: `ExtraFlags::SeamlessShift`. The `discard` in `Lighting.hlsl` and
-  `Utility.hlsl` is skipped for the player's shapes (`SeamlessShapeUnmasked`): the player walking
-  through a doorway is drawn whole instead of being cut at the door plane.
+  `Utility.hlsl` is skipped for the player's shapes and the doorway's own door's leaves
+  (`SeamlessShapeUnmasked`): the player walking through a doorway is drawn whole instead of being
+  cut at the door plane, and so is the door swung across it.
+- Room 0's door leaves (`SeamlessLeafCenter`/`Axis`, `SeamlessOnDoorLeaf`): the composites
+  (`SeamlessPixelSpace`: `SeamlessStreetPixel`, `SeamlessOwnAmbientPixel`, `SeamlessPixelFog`)
+  take a point in a leaf's box for the player's space. They tell spaces apart by position only,
+  and gave a leaf beyond the door plane the street's ambient (Screen Space GI's deferred
+  composite) and fog, in rectangles that moved with the swing. Not the mask: a box isn't a door,
+  and inside it the floor at a leaf's foot was cut away (Arcanaeum's door, a hole onto nothing).
 - `Common/SharedData.hlsli`: `SeamlessData` at the end of the cbuffer and the include. In
   `Common/Seamless.hlsli`:
   `SeamlessSeenRoom(position)` and `SeamlessDoorClips(position, mergedSpace, room = 0)`: the

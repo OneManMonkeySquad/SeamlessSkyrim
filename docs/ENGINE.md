@@ -140,9 +140,8 @@ the end. These were expensive to find. Add new ones in the same change that need
   door plane and seen through the doorway, the doorway mask already leaves them out per pixel.
 - **The doorway mask's plane** lies `Render::Doorway::kMargin` (5 units) beyond the door's
   middle, so the two spaces' frames don't z-fight. A panel shut on the plane is drawn by
-  neither space: the world's shut door was cut away (the sky showed), the merged space's door
-  near shut vanished. Shut, the mask is sent from behind the panel; nearly shut with the merged
-  space's door swinging, from in front of it (`UpdateMerged`).
+  neither space: the world's shut door was cut away (the sky showed). Shut, the mask is sent from
+  behind the panel (`UpdateMerged`); open, the player's door is drawn unmasked.
 - **City gates are animated doors.** Their meshes have two leaves turned by a
   `NiMultiTargetTransformController`, like a house door: Whiterun's `WRDoorMainGate01.nif`
   (`FrontGateDoor06`/`08`), Riften's `RTMainGate01.nif` (`DoorL`/`DoorR`), Solitude's
