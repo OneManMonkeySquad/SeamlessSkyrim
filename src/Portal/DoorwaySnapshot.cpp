@@ -1,6 +1,7 @@
 #include "Portal/DoorwaySnapshot.h"
 
 #include "Paths.h"
+#include "Render/Backend.h"
 #include "Render/SceneDepth.h"
 
 #include <DirectXPackedVector.h>
@@ -985,6 +986,45 @@ namespace
 		return clip;
 	}
 
+	// A doorway's box on screen, in pixels, of its part in front of the camera: a doorway beside the
+	// camera reaches the edge of the screen. None with all of it behind.
+	std::optional<std::array<float, 4>> ScreenBox(const Portal::Snapshot::View& a_view, const Portal::Snapshot::Corners& a_corners)
+	{
+		constexpr float kNear = 1.0f;
+		// Corners holds bottom, bottom, top, top: round the doorway's edge in this order.
+		const std::array<std::array<float, 4>, 4> ring{ ToClip(a_view, a_corners[0]), ToClip(a_view, a_corners[1]), ToClip(a_view, a_corners[3]),
+			ToClip(a_view, a_corners[2]) };
+		float      minX = FLT_MAX, minY = FLT_MAX, maxX = -FLT_MAX, maxY = -FLT_MAX;
+		const auto add = [&](const std::array<float, 4>& a_clip) {
+			const float x = (a_clip[0] / a_clip[3] * 0.5f + 0.5f) * a_view.width;
+			const float y = (0.5f - a_clip[1] / a_clip[3] * 0.5f) * a_view.height;
+			minX = std::min(minX, x);
+			maxX = std::max(maxX, x);
+			minY = std::min(minY, y);
+			maxY = std::max(maxY, y);
+		};
+		for (std::size_t i = 0; i < ring.size(); ++i) {
+			const auto& from = ring[i];
+			const auto& to = ring[(i + 1) % ring.size()];
+			if (from[3] > kNear) {
+				add(from);
+			}
+			if ((from[3] > kNear) != (to[3] > kNear)) {
+				const float          t = (kNear - from[3]) / (to[3] - from[3]);
+				std::array<float, 4> cut{};
+				for (int k = 0; k < 4; ++k) {
+					cut[k] = from[k] + (to[k] - from[k]) * t;
+				}
+				add(cut);
+			}
+		}
+		if (minX > maxX) {
+			return std::nullopt;
+		}
+		return std::array{ std::clamp(minX, 0.0f, a_view.width), std::clamp(minY, 0.0f, a_view.height), std::clamp(maxX, 0.0f, a_view.width),
+			std::clamp(maxY, 0.0f, a_view.height) };
+	}
+
 	// Pictures taken a few frames ago, read back and written to disk (the copy is done by then;
 	// asked for at once, the read would wait for the GPU).
 	void WriteReadbacks(ID3D11DeviceContext* a_context)
@@ -1109,7 +1149,16 @@ namespace
 	}
 
 	// MeasureSpaces: one group of 16x16 threads; each takes 4x4 points of a 64x64 grid over the
-	// doorway's box on screen, and 4x4 of one over the viewport, the latter only outside the box.
+	// doorway's box on screen, and 4x4 of one over the viewport, the latter only outside every merged
+	// doorway's box.
+	struct SpaceMeterConstants
+	{
+		float size[4]{};  // viewport width, height; how many doorways
+		float box[4]{};
+		float doorways[::Render::Backend::kMaxMergedRooms][4]{};
+	};
+	static_assert(sizeof(SpaceMeterConstants) % 16 == 0);
+
 	struct SpaceMeter
 	{
 		struct Pending
@@ -1138,7 +1187,9 @@ namespace
 		static const char source[] = R"(
 			Texture2D<float4>    Scene : register(t0);
 			RWTexture2D<float4>  Out : register(u0);
-			cbuffer Meter : register(b0) { float4 Size; float4 Box; float4 Doorway; };  // Size.xy: viewport; Box: inside the doorway's frame, Doorway: all of it, in pixels
+			// Size.xy: viewport, Size.z: how many Doorways; Box: inside the measured doorway's frame;
+			// Doorways: all of that doorway, then the other merged doorways; in pixels.
+			cbuffer Meter : register(b0) { float4 Size; float4 Box; float4 Doorways[4]; };
 			groupshared float4 through[256];
 			groupshared float4 around[256];
 			[numthreads(16, 16, 1)]
@@ -1152,7 +1203,10 @@ namespace
 						if (Box.z > Box.x)
 							inside += float4(Scene.Load(int3(lerp(Box.xy, Box.zw, cell), 0)).rgb, 1);
 						float2 at = cell * Size.xy;
-						if (any(at < Doorway.xy) || any(at > Doorway.zw))
+						bool rest = true;
+						for (uint i = 0; i < (uint)Size.z; ++i)
+							rest = rest && (any(at < Doorways[i].xy) || any(at > Doorways[i].zw));
+						if (rest)
 							outside += float4(Scene.Load(int3(at, 0)).rgb, 1);
 					}
 				}
@@ -1180,7 +1234,7 @@ namespace
 			errors->Release();
 		}
 		if (!spaceMeter.failed) {
-			D3D11_BUFFER_DESC    constants{ sizeof(float) * 12, D3D11_USAGE_DYNAMIC, D3D11_BIND_CONSTANT_BUFFER, D3D11_CPU_ACCESS_WRITE, 0, 0 };
+			D3D11_BUFFER_DESC    constants{ sizeof(SpaceMeterConstants), D3D11_USAGE_DYNAMIC, D3D11_BIND_CONSTANT_BUFFER, D3D11_CPU_ACCESS_WRITE, 0, 0 };
 			D3D11_TEXTURE2D_DESC result{ 2, 1, 1, 1, DXGI_FORMAT_R32G32B32A32_FLOAT, { 1, 0 }, D3D11_USAGE_DEFAULT, D3D11_BIND_UNORDERED_ACCESS, 0, 0 };
 			D3D11_TEXTURE2D_DESC staging{ 2, 1, 1, 1, DXGI_FORMAT_R32G32B32A32_FLOAT, { 1, 0 }, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ, 0 };
 			spaceMeter.failed = FAILED(a_device->CreateComputeShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, &spaceMeter.shader)) ||
@@ -1293,7 +1347,7 @@ namespace Portal::Snapshot
 		meter.next = (meter.next + 1) % meter.staging.size();
 	}
 
-	void MeasureSpaces(void* a_scene, const View& a_view, const Corners& a_doorway, RE::FormID a_through, RE::FormID a_around)
+	void MeasureSpaces(void* a_scene, const View& a_view, const Corners& a_doorway, const std::vector<Corners>& a_others, RE::FormID a_through, RE::FormID a_around)
 	{
 		auto* context = Context();
 		auto* device = Device();
@@ -1357,10 +1411,22 @@ namespace Portal::Snapshot
 		}
 		// The rest of the view leaves out the whole doorway, not only what is measured inside it: the
 		// rim of the room beyond, lit by the street's light, counted as the street, and the street's
-		// light crept up without end (the Drunken Huntsman's door at night, red 8 to 24 in 20 s).
-		const float constants[12] = { a_view.width, a_view.height, 0.0f, 0.0f, box[0], box[1], box[2], box[3], std::clamp(minX, 0.0f, a_view.width),
-			std::clamp(minY, 0.0f, a_view.height), std::clamp(maxX, 0.0f, a_view.width), std::clamp(maxY, 0.0f, a_view.height) };
-		Upload(context, spaceMeter.constants, constants, sizeof(constants));
+		// light crept up without end (the Drunken Huntsman's door at night, red 8 to 24 in 20 s). Nor
+		// the other merged doorways: each shows its own room (a doorway beside the camera, cut where it
+		// passes it, reaches the screen's edge).
+		SEAMLESS_ASSERT(a_others.size() < std::size(SpaceMeterConstants{}.doorways));
+		SpaceMeterConstants constants{ {}, { box[0], box[1], box[2], box[3] },
+			{ { std::clamp(minX, 0.0f, a_view.width), std::clamp(minY, 0.0f, a_view.height), std::clamp(maxX, 0.0f, a_view.width), std::clamp(maxY, 0.0f, a_view.height) } } };
+		int doorways = 1;
+		for (const auto& other : a_others) {
+			if (const auto shown = ScreenBox(a_view, other)) {
+				std::ranges::copy(*shown, constants.doorways[doorways++]);
+			}
+		}
+		constants.size[0] = a_view.width;
+		constants.size[1] = a_view.height;
+		constants.size[2] = static_cast<float>(doorways);
+		Upload(context, spaceMeter.constants, &constants, sizeof(constants));
 		const SavedState        saved(context);
 		ID3D11RenderTargetView* noTargets[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};
 		context->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, noTargets, nullptr);

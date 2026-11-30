@@ -55,7 +55,8 @@ Where 2.0 differs from 1.9.1, and what the port does about it:
   colours through `SeamlessPortal_ColorToWorking(float[3])` before sending them (`Working` in
   `Render/Backend.cpp`); the shaders use them as they are. Not the light through a doorway
   (`SeamlessRoomDaylight`, `SeamlessHostDaylight`): it is measured off the drawn scene, already in
-  the working space. Converted again, values over 1 grew faster than linearly, and what of the lit
+  the working space; what goes into it from the game's colours (the street eye's tint, the street's
+  ground light before it is measured) is converted where it is made (`Render::Backend::ToWorking`). Converted again, values over 1 grew faster than linearly, and what of the lit
   room the street's measurement took in ran away (Bottled Shaders, the screen white in seconds). The merged
   ambient (`SeamlessRemoteAmbientFor`) is converted in the shader after the directional blend, where
   the engine converts each axis' colour before it: close, not equal, between the axes. The portal

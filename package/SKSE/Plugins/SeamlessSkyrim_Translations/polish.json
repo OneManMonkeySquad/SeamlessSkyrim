@@ -45,5 +45,9 @@
 	"door.up": "W górę",
 	"door.shift_reset": "Resetuj pozycję",
 	"door.swing": "Jak szeroko się otwierają (stopnie)",
-	"door.swing_reset": "Resetuj"
+	"door.swing_reset": "Resetuj",
+	"door.leaves_help": "Gdzie stoją otwarte drzwi, jeśli wchodzą w futrynę (jednostki gry; przesuwają się tam podczas otwierania):",
+	"door.leaves_middle": "W stronę środka przejścia",
+	"door.leaves_further": "Dalej w stronę, w którą się otwierają",
+	"door.leaves_reset": "Resetuj pozycję drzwi"
 }

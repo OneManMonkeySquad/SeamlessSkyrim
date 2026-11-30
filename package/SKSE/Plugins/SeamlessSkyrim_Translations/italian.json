@@ -45,5 +45,9 @@
 	"door.up": "Su",
 	"door.shift_reset": "Ripristina posizione",
 	"door.swing": "Quanto si apre (gradi)",
-	"door.swing_reset": "Ripristina"
+	"door.swing_reset": "Ripristina",
+	"door.leaves_help": "Dove sta la porta aperta, se entra nello stipite (unità di gioco; si sposta lì mentre si apre):",
+	"door.leaves_middle": "Verso il centro del vano",
+	"door.leaves_further": "Più verso il lato in cui si apre",
+	"door.leaves_reset": "Ripristina posizione della porta"
 }

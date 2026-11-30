@@ -45,5 +45,9 @@
 	"door.up": "Haut",
 	"door.shift_reset": "Réinitialiser la position",
 	"door.swing": "Angle d'ouverture (degrés)",
-	"door.swing_reset": "Réinitialiser"
+	"door.swing_reset": "Réinitialiser",
+	"door.leaves_help": "Où se tient la porte ouverte, si elle rentre dans l'encadrement (unités du jeu ; elle s'y place en s'ouvrant) :",
+	"door.leaves_middle": "Vers le milieu de l'embrasure",
+	"door.leaves_further": "Plus loin du côté où elle s'ouvre",
+	"door.leaves_reset": "Réinitialiser la position de la porte"
 }

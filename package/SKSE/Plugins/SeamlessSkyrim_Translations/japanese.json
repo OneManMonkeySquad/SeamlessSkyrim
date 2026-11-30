@@ -45,5 +45,9 @@
 	"door.up": "上",
 	"door.shift_reset": "位置をリセット",
 	"door.swing": "開く角度（度）",
-	"door.swing_reset": "リセット"
+	"door.swing_reset": "リセット",
+	"door.leaves_help": "開いたドアの位置。ドア枠にめり込む場合に調整します（ゲーム単位。開くにつれてそこへ動きます）:",
+	"door.leaves_middle": "戸口の中央へ",
+	"door.leaves_further": "開く側の奥へ",
+	"door.leaves_reset": "ドアの位置をリセット"
 }

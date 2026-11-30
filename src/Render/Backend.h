@@ -116,6 +116,10 @@ namespace Render::Backend
 	// A light's colour as the game's: Community Shaders 2.0 gives the world's sun one already in
 	// Linear Lighting's working space, which a copy onto another light must not carry.
 	RE::NiColor GameLightColor(const RE::NiLight* a_light);
+	// A colour of the game's in the shaders' working space (Community Shaders 2.0's Linear Lighting
+	// converts the engine's own so); unchanged without it. For a value sent to the shaders alongside
+	// ones measured off the drawn scene (SetMergedDaylight, SetHostDaylight), which are in it already.
+	[[nodiscard]] RE::NiColor ToWorking(const RE::NiColor& a_color);
 
 	// Whether shapes drawn with these shaders are cut at the far door in the portal pass. Community
 	// Shaders cuts only in its Lighting and Utility shaders; the native mask in every shader it hooks.

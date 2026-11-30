@@ -2781,7 +2781,7 @@ namespace Portal
 		}
 		// Read off AE 1.7.104 only: elsewhere the sites aren't checked out, and a gate's side is purged
 		// and loaded again after the trip, as before.
-		if (REL::Module::IsAE()) {
+		if (REL::Module::IsAE() && REL::Module::get().version() >= SKSE::RUNTIME_SSE_1_7_99) {
 			REL::Relocation<std::uintptr_t> gateDetach{ REL::ID(15955), 0x3F };
 			REL::Relocation<std::uintptr_t> gatePersistent{ REL::ID(18233), 0x201 };
 			if (Hooks::CallsTo(gateDetach.address(), REL::RelocationID(18655, 19130), "portal: grid detach on a change of worldspace") &&

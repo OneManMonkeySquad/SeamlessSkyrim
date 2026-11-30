@@ -2653,10 +2653,10 @@ namespace
 				// street at night six times as bright as the eye found it, and the rooms and the
 				// ground at their doors glowed orange.
 				if (!beyond) {
-					Portal::Snapshot::MeasureSpaces(scene, view, doorway->corners, 0, doorway->here);
+					Portal::Snapshot::MeasureSpaces(scene, view, doorway->corners, doorway->others, 0, doorway->here);
 				}
 			} else {
-				Portal::Snapshot::MeasureSpaces(scene, view, doorway->corners, beyond ? doorway->here : doorway->behind, beyond ? doorway->behind : doorway->here);
+				Portal::Snapshot::MeasureSpaces(scene, view, doorway->corners, doorway->others, beyond ? doorway->here : doorway->behind, beyond ? doorway->behind : doorway->here);
 			}
 		}
 		const auto chance = Portal::Manager::SnapshotChance();

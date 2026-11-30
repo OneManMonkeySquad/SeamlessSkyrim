@@ -45,5 +45,9 @@
 	"door.up": "向上",
 	"door.shift_reset": "重置位置",
 	"door.swing": "打开角度（度）",
-	"door.swing_reset": "重置"
+	"door.swing_reset": "重置",
+	"door.leaves_help": "打开的门所在的位置，如果它插进了门框（游戏单位；门打开时会移到那里）：",
+	"door.leaves_middle": "向门洞中间",
+	"door.leaves_further": "向它打开的那一侧更深处",
+	"door.leaves_reset": "重置门的位置"
 }

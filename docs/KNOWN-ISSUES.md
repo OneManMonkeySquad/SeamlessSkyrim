@@ -3,3 +3,5 @@
 - Rain direction and strength not the same inside vs. outside
 - Could play rain audio from the portal inside
 - Open Shaders: No fog in Whiterun gate portal
+- Stand-in pictures in unmerged doorways count as the player's space when the light is measured
+- kGroundToView (0.2) not checked with Linear Lighting: the street's light through a door before the street is first measured

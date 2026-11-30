@@ -551,6 +551,12 @@ namespace Render::Backend
 		return a_light->GetLightRuntimeData().diffuse;
 	}
 
+	RE::NiColor ToWorking(const RE::NiColor& a_color)
+	{
+		const auto working = Working(&a_color.red, 0.0f);
+		return { working.x, working.y, working.z };
+	}
+
 	bool CutsPortalShader(RE::BSShader::Type a_type)
 	{
 		switch (kind) {

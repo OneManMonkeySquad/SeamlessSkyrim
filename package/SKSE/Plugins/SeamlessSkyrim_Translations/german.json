@@ -45,5 +45,9 @@
 	"door.up": "Hoch",
 	"door.shift_reset": "Position zurücksetzen",
 	"door.swing": "Wie weit sie aufgeht (Grad)",
-	"door.swing_reset": "Zurücksetzen"
+	"door.swing_reset": "Zurücksetzen",
+	"door.leaves_help": "Wo die offene Tür steht, falls sie in den Türrahmen ragt (Spieleinheiten; sie wandert beim Öffnen dorthin):",
+	"door.leaves_middle": "Zur Mitte des Durchgangs",
+	"door.leaves_further": "Weiter zu der Seite, zu der sie aufgeht",
+	"door.leaves_reset": "Türposition zurücksetzen"
 }

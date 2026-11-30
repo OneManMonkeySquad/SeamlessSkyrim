@@ -2456,7 +2456,6 @@ namespace
 		static bool Thunk(RE::BSAudioManager* a_manager, RE::BSSoundHandle& a_handle, RE::BSISoundDescriptor* a_descriptor, std::uint32_t a_flags)
 		{
 			if (silentDoor) {
-				logger::info("portal: door {:08X} used by an NPC: no sound, it is open", silentDoor);
 				return false;
 			}
 			return func(a_manager, a_handle, a_descriptor, a_flags);
@@ -3807,19 +3806,33 @@ namespace Portal::Manager
 		if (rooms.empty()) {
 			return std::nullopt;
 		}
+		const auto cornersOf = [](const Doors::Mapping& a_mapping) {
+			const RE::NiPoint3 right{ a_mapping.inward.y, -a_mapping.inward.x, 0.0f };
+			const RE::NiPoint3 up{ 0.0f, 0.0f, a_mapping.halfHeight };
+			const auto         across = right * a_mapping.halfWidth;
+			const auto&        center = a_mapping.sourceCenter;
+			return std::array{ center - across - up, center + across - up, center - across + up, center + across + up };
+		};
 		// One doorway a frame, in turn: each room's light is measured through its own.
 		static std::size_t turn = 0;
-		const auto&        room = rooms[turn++ % rooms.size()];
+		const auto         measured = turn++ % rooms.size();
+		const auto&        room = rooms[measured];
 		const auto         mapping = Doors::TryCompute(room);
 		if (!mapping) {
 			return std::nullopt;
 		}
-		const RE::NiPoint3 right{ mapping->inward.y, -mapping->inward.x, 0.0f };
-		const RE::NiPoint3 up{ 0.0f, 0.0f, mapping->halfHeight };
-		const auto         across = right * mapping->halfWidth;
-		const auto&        center = mapping->sourceCenter;
-		return MeasuredDoorway{ { center - across - up, center + across - up, center - across + up, center + across + up }, center, mapping->inward,
-			SpaceOf(here), SpaceOf(room.cell), !here->IsInteriorCell() };
+		MeasuredDoorway doorway{ cornersOf(*mapping), mapping->sourceCenter, mapping->inward, SpaceOf(here), SpaceOf(room.cell), !here->IsInteriorCell() };
+		// Not the rest of the view: counted in it, another room's doorway is measured as the player's
+		// space. From the street a room beside, lit by the street's light, as the street, which then
+		// lights it the more (as the measured doorway's own rim did); indoors the bright street
+		// through its doorway as the interior.
+		for (std::size_t i = 0; i < rooms.size(); ++i) {
+			const auto other = i != measured ? Doors::TryCompute(rooms[i]) : std::nullopt;
+			if (other) {
+				doorway.others.push_back(cornersOf(*other));
+			}
+		}
+		return doorway;
 	}
 
 	RE::FormID PictureWanted()
@@ -4536,9 +4549,12 @@ namespace Portal::Manager
 				a_room.daylight = away;
 				{
 					// What comes in is the street as seen through the doorway: as bright as the eye
-					// finds the view, tinted as the outdoors' light on a surface facing out of it.
+					// finds the view, tinted as the outdoors' light on a surface facing out of it. The tint
+					// is the game's colour, the view measured off the drawn scene: taken into the shaders'
+					// working space before its luminance, so that with Linear Lighting the light comes in
+					// at the view's brightness with the hue it is drawn with.
 					std::array<float, 3> daylight{};
-					const auto           tint = away > 0.0f ? Render::OutdoorAmbient(mapping.inward * -1.0f) : std::nullopt;
+					const auto           tint = away > 0.0f ? Render::OutdoorAmbient(mapping.inward * -1.0f).transform(::Render::Backend::ToWorking) : std::nullopt;
 					const auto           view = Portal::Snapshot::SceneBrightness();
 					const float          luminance = tint ? 0.2126f * tint->red + 0.7152f * tint->green + 0.0722f * tint->blue : 0.0f;
 					if (view && luminance > 0.0f) {
@@ -4568,9 +4584,10 @@ namespace Portal::Manager
 						if (measured) {
 							light = *measured;
 						} else {
-							// Not yet measured (indoors, the doorway not yet seen).
+							// Not yet measured (indoors, the doorway not yet seen). Worked out from the game's
+							// colours: into the working space the measured light is in.
 							const auto* outdoors = OutdoorImageSpace();
-							if (const auto ground = Render::StreetGroundLight(streetCell, outdoors ? outdoors->hdr.sunlightScale : 1.0f)) {
+							if (const auto ground = Render::StreetGroundLight(streetCell, outdoors ? outdoors->hdr.sunlightScale : 1.0f).transform(::Render::Backend::ToWorking)) {
 								light = { ground->red * kGroundToView, ground->green * kGroundToView, ground->blue * kGroundToView };
 							}
 						}
@@ -4637,6 +4654,22 @@ namespace Portal::Manager
 			}
 		}
 
+		// Everything the renderer keeps for a slot. Room 0 is also a gate's or an unmerged door's
+		// (UpdateGateMask), which sets only its doorway and leaves: with the light and fog of the room
+		// shown there before left behind, the next doorway masked there would be lit and fogged as
+		// that room.
+		void ClearSlot(int a_slot)
+		{
+			SendMergedDoor(a_slot, nullptr);
+			SendMergedLighting(a_slot, nullptr);
+			SendMergedFog(a_slot, nullptr);
+			::Render::Backend::SetMergedDaylight(a_slot, nullptr);
+			::Render::Backend::SetHostDaylight(a_slot, nullptr);
+			if (a_slot == 0) {
+				::Render::Backend::SetDoorLeaves(nullptr, 0);
+			}
+		}
+
 		// A merged room no longer drawn (let go, or no longer among those shown): everything its
 		// drawing changed goes back. Its cells stay merged until released (RemoteCell::Release).
 		void EndMerged(MergedRoom& a_room, int a_slot)
@@ -4651,7 +4684,6 @@ namespace Portal::Manager
 			a_room.actors.clear();
 			if (a_slot == 0) {
 				UnmergeLOD();
-				::Render::Backend::SetDoorLeaves(nullptr, 0);
 				SendInteriorSun(false);
 				SendStreetSky(nullptr, {});
 				::Render::Backend::SetFrontFog(nullptr);
@@ -4659,11 +4691,7 @@ namespace Portal::Manager
 			}
 			// Set again by the next update for the rooms still merged.
 			MergedCull::Set({});
-			SendMergedDoor(a_slot, nullptr);
-			SendMergedLighting(a_slot, nullptr);
-			SendMergedFog(a_slot, nullptr);
-			::Render::Backend::SetMergedDaylight(a_slot, nullptr);
-			::Render::Backend::SetHostDaylight(a_slot, nullptr);
+			ClearSlot(a_slot);
 			a_room.door = 0;
 			a_room.daylight = 0.0f;
 			a_room.lightIn = {};
@@ -4775,8 +4803,7 @@ namespace Portal::Manager
 			if (it == besideRooms.end()) {
 				return;
 			}
-			SendMergedDoor(it->slot, nullptr);
-			SendMergedLighting(it->slot, nullptr);
+			ClearSlot(it->slot);
 			auto* cell = it->cell;
 			auto  previous = std::exchange(primaryRoom, std::move(it->state));
 			besideRooms.erase(it);
@@ -4808,8 +4835,7 @@ namespace Portal::Manager
 			CloseDoor();
 			ClosePassage();
 			SetActive(std::nullopt);
-			SendMergedDoor(0, nullptr);
-			SendMergedLighting(0, nullptr);
+			ClearSlot(0);
 			Portal::RemoteCell space;
 			std::swap(space, remote);
 			space.keptBehind = SpaceOf(a_here);

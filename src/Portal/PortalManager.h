@@ -134,6 +134,8 @@ namespace Portal::Manager
 		RE::FormID                  here = 0;
 		RE::FormID                  behind = 0;
 		bool                        outdoors = false;  // the player in the street, the room merged into it
+		// The other merged rooms' doorways: what they show is their rooms', not the player's space.
+		std::vector<std::array<RE::NiPoint3, 4>> others;
 	};
 	[[nodiscard]] std::optional<MeasuredDoorway> MergedDoorway();
 	// Render: the door whose room waits to be merged until the portal pass has drawn its doorway

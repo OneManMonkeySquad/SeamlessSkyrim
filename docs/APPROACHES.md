@@ -173,7 +173,7 @@ Across the doorway:
   falls into a room (`SetMergedDaylight`, and `SetHostDaylight` for the player's room, per merged
   room; several doorways' light is added as one mean colour). Each room's
   light is measured from the frame (`Snapshot::MeasureSpaces`: what the doorway shows, and the
-  rest of the view) and kept by room, not by side. Estimated from the cells' light records it
+  rest of the view outside every merged doorway) and kept by room, not by side. Estimated from the cells' light records it
   matched nothing: inverse-square lights (Lux) keep 1 in `radius.x` and their real reach in the
   fork. 1 (the light as measured) left the doorway's sides black next to a bright hall through
   the tone map; `[Portals] fDoorwayLight` is 4. Each measurement includes the light the other

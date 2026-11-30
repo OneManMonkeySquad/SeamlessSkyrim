@@ -166,8 +166,9 @@ namespace Portal::Snapshot
 	// estimate from its light records matched (inverse-square lights keep their radius elsewhere).
 	// Render, after the world is drawn: the mean colour (linear, before tone mapping) of what is
 	// seen through a_doorway and of the rest of the view, read back a few frames later and kept per
-	// space: a_through's and a_around's. a_doorway: the doorway's corners (Corners).
-	void MeasureSpaces(void* a_scene, const View& a_view, const Corners& a_doorway, RE::FormID a_through, RE::FormID a_around);
+	// space: a_through's and a_around's. a_doorway: the doorway's corners (Corners); a_others: the
+	// other merged doorways, left out of the rest of the view (up to three).
+	void MeasureSpaces(void* a_scene, const View& a_view, const Corners& a_doorway, const std::vector<Corners>& a_others, RE::FormID a_through, RE::FormID a_around);
 	// A space's light as last measured, eased over a second or so (the eye follows a room's light as
 	// it turns); none before the first reading.
 	std::optional<std::array<float, 3>> SpaceLight(RE::FormID a_cell);

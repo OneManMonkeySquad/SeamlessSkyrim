@@ -45,5 +45,9 @@
 	"door.up": "Arriba",
 	"door.shift_reset": "Restablecer posición",
 	"door.swing": "Cuánto se abre (grados)",
-	"door.swing_reset": "Restablecer"
+	"door.swing_reset": "Restablecer",
+	"door.leaves_help": "Dónde queda la puerta abierta, si se mete en el marco (unidades del juego; se mueve ahí al abrirse):",
+	"door.leaves_middle": "Hacia el centro del vano",
+	"door.leaves_further": "Más hacia el lado al que se abre",
+	"door.leaves_reset": "Restablecer posición de la puerta"
 }
