@@ -2645,7 +2645,19 @@ namespace
 			// player's space is what the doorway shows.
 			const auto offset = view.eye - doorway->center;
 			const bool beyond = offset.x * doorway->inward.x + offset.y * doorway->inward.y > 0.0f;
-			Portal::Snapshot::MeasureSpaces(scene, view, doorway->corners, beyond ? doorway->here : doorway->behind, beyond ? doorway->behind : doorway->here);
+			if (doorway->outdoors) {
+				// From the street only the street is measured, all round, and only from in front of
+				// the doorway: behind its plane is the rest of the street beside and behind the house,
+				// and the room seen from the street is drawn for the street's eye, with whatever
+				// stands in front of its doorway. Measured so, a brazier and lit windows made Whiterun's
+				// street at night six times as bright as the eye found it, and the rooms and the
+				// ground at their doors glowed orange.
+				if (!beyond) {
+					Portal::Snapshot::MeasureSpaces(scene, view, doorway->corners, 0, doorway->here);
+				}
+			} else {
+				Portal::Snapshot::MeasureSpaces(scene, view, doorway->corners, beyond ? doorway->here : doorway->behind, beyond ? doorway->behind : doorway->here);
+			}
 		}
 		const auto chance = Portal::Manager::SnapshotChance();
 		const auto standIns = Portal::Manager::StandIns();

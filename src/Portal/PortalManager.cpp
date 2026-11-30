@@ -3667,10 +3667,9 @@ namespace Portal::Manager
 	namespace
 	{
 		bool streetEye = true;  // diagnostics: false = rooms seen from the street drawn as from inside
-		// How strongly a room lights the space behind its open doorway, another room or the street
-		// ([Portals] fDoorwayLight; 0: not at all). 1 is the light as measured, which the tone map
-		// leaves all but black where a dim room meets a bright one: the doorway's sides stayed dark
-		// against the bright hall in it.
+		// How strongly two interiors light each other through their doorway ([Portals] fDoorwayLight; 0:
+		// not at all). 1 is the light as measured, which the tone map leaves all but black where a dim
+		// room meets a bright one: the doorway's sides stayed dark against the bright hall in it.
 		float doorwayLight = 4.0f;
 		// How strongly the street lights a room through its open doorway ([Portals] fStreetDoorwayLight;
 		// 0: not at all), against the street as drawn. 1, the light as measured, left the floor inside
@@ -3798,7 +3797,7 @@ namespace Portal::Manager
 		const auto         across = right * mapping->halfWidth;
 		const auto&        center = mapping->sourceCenter;
 		return MeasuredDoorway{ { center - across - up, center + across - up, center - across + up, center + across + up }, center, mapping->inward,
-			SpaceOf(here), SpaceOf(room.cell) };
+			SpaceOf(here), SpaceOf(room.cell), !here->IsInteriorCell() };
 	}
 
 	RE::FormID PictureWanted()
@@ -4553,31 +4552,16 @@ namespace Portal::Manager
 								light = { ground->red * kGroundToView, ground->green * kGroundToView, ground->blue * kGroundToView };
 							}
 						}
-						// The same light falls on the street's side of the doorway: boosted for the room,
-						// which has no light bouncing off its lit floor, it left the floor just inside
-						// brighter than the street's ground just outside where that lies in the
-						// building's shadow (the College of Winterhold's Hall of the Elements at night),
-						// a step at the threshold. A workaround: the street lit with its own light. Not
-						// faded out across the street as the room's is: faded, the ground at the door
-						// would brighten as the player walked up to it.
-						const float open = SwingEase(swung, a_room.swing, a_room.opening) * streetDoorwayLight;
-						auto&       room = street ? host : daylight;
-						auto&       outside = street ? daylight : host;
+						// Only into the room. Not on the street's side as well, though the room's light,
+						// boosted, left the floor inside brighter than the ground outside where that lies
+						// in the building's shadow (the College of Winterhold's Hall of the Elements at
+						// night): there it lit what the street is measured by, and ran away (Whiterun's
+						// street at night measured 100000 within seconds, the screen white). Nor the room's
+						// own light out onto the street, which barely showed.
+						const float strength = SwingEase(swung, a_room.swing, a_room.opening) * streetDoorwayLight * (1.0f - away);
+						auto&       into = street ? host : daylight;
 						for (int i = 0; i < 3; ++i) {
-							room[i] += light[i] * open * (1.0f - away);
-							outside[i] += light[i] * open;
-						}
-					}
-					// And the room's light falls out onto the street, as between two rooms. Measured all
-					// round from inside and through the doorway from the steps.
-					if (!indoors && doorwayLight > 0.0f) {
-						auto* roomCell = street ? here : a_portal.cell;
-						if (const auto light = Portal::Snapshot::SpaceLight(roomCell->GetFormID())) {
-							const float strength = SwingEase(swung, a_room.swing, a_room.opening) * doorwayLight * (1.0f - away);
-							auto&       into = street ? daylight : host;
-							for (int i = 0; i < 3; ++i) {
-								into[i] += (*light)[i] * strength;
-							}
+							into[i] += light[i] * strength;
 						}
 					}
 					if (indoors && doorwayLight > 0.0f) {
@@ -4592,7 +4576,7 @@ namespace Portal::Manager
 					a_room.lightIn = daylight;
 					a_room.lightOut = host;
 					::Render::Backend::SetMergedDaylight(a_slot, daylight.data());
-					::Render::Backend::SetHostDaylight(a_slot, host.data());
+					::Render::Backend::SetHostDaylight(a_slot, indoors || street ? host.data() : nullptr);
 				}
 				auto lighting = a_room.lighting;
 				if (lighting) {

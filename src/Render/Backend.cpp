@@ -136,9 +136,14 @@ namespace
 					data.remoteAmbient[slot * 3 + row] = { light[6 + row * 4], light[7 + row * 4], light[8 + row * 4], light[9 + row * 4] };
 				}
 			}
+			// Not converted as the game's colours are: the light through a doorway is measured off the
+			// drawn scene (Snapshot::SpaceLight), already in the shaders' working space. Converted
+			// again by Linear Lighting, a value over 1 grew faster than linearly, and what of the lit
+			// room the street's measurement took in ran away (Bottled Shaders, Whiterun at night:
+			// 100000 within seconds, the screen white).
 			if (room.enabled) {
-				data.roomDaylight[slot] = Working(room.daylight, 0.0f);
-				data.hostDaylight[slot] = Working(room.hostDaylight, 0.0f);
+				data.roomDaylight[slot] = { room.daylight[0], room.daylight[1], room.daylight[2], 0.0f };
+				data.hostDaylight[slot] = { room.hostDaylight[0], room.hostDaylight[1], room.hostDaylight[2], 0.0f };
 			}
 			if (room.enabled && room.hasFog) {
 				auto& fog = data.remoteFog[slot];

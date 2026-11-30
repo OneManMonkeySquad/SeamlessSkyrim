@@ -291,13 +291,11 @@ The game's own renderer draws the view out at full quality.
   through the doorway from inside, all round from the steps, eased between the two), times
   `[Portals] fStreetDoorwayLight` (8), as an area light the doorway's shape, unoccluded and
   unshadowed. Seen from the street within a few steps of the doorway the room gets the same
-  (`SetMergedDaylight`), so walking through changes nothing. The same light also falls on the
-  street's side of the doorway (a workaround): boosted for the room, it left the floor just inside
-  brighter than the street's ground outside where that lies in the building's shadow, a dark band
-  past the threshold (the College of Winterhold's Hall of the Elements at night). The room's own
-  light falls out onto the street as between two rooms (`[Portals] fDoorwayLight`; barely shows
-  where the room is as dim as the street). Until the street is measured, the light on its ground
-  worked out from the weather (`StreetGroundLight`) stands in. Tried and dropped:
+  (`SetMergedDaylight`), so walking through changes nothing. From the street only the street is
+  measured, from in front of the doorway: behind its plane, beside and behind the house, the
+  street had been measured as the room and the doorway's box (the house) as the street. Until the
+  street is measured, the light on its ground worked out from the weather (`StreetGroundLight`)
+  stands in. Tried and dropped:
   - The outdoor ambient on a wall facing the street, times 8: right at noon in the sun, but the
     ambient is as high on a foggy day as on a clear one, and at night the threshold stood bright
     against the dark street.
@@ -306,7 +304,12 @@ The game's own renderer draws the view out at full quality.
   - The area light a doorway's height or two out in the street, for a softer falloff: the
     doorway's sides and the floor just inside stayed dark and the far walls took the light.
   - 1 (the light as measured): the entrance all but black next to the market at noon, the room
-    having no light bounced off its lit floor. Fork only.
+    having no light bounced off its lit floor.
+  - The same light on the street's side of the doorway too, for the floor inside stood brighter
+    than the ground outside where that lies in the building's shadow (the College of Winterhold's
+    Hall of the Elements at night): it lit what the street is measured by and ran away (Whiterun's
+    street at night measured 100000 within seconds, the screen white). Any light on the street must
+    stay out of the street's measurement. Fork only.
 - **Rain and snow:** the engine's precipitation update runs as outdoors while the street is
   merged (`PrecipitationUpdateHook`); the fork's particle shader keeps the rain to the street's
   side of the doorway and lights it with the street's light. Without Community Shaders the native

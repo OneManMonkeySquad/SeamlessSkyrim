@@ -1138,7 +1138,7 @@ namespace
 		static const char source[] = R"(
 			Texture2D<float4>    Scene : register(t0);
 			RWTexture2D<float4>  Out : register(u0);
-			cbuffer Meter : register(b0) { float4 Size; float4 Box; };  // Size.xy: viewport; Box: the doorway's, in pixels
+			cbuffer Meter : register(b0) { float4 Size; float4 Box; float4 Doorway; };  // Size.xy: viewport; Box: inside the doorway's frame, Doorway: all of it, in pixels
 			groupshared float4 through[256];
 			groupshared float4 around[256];
 			[numthreads(16, 16, 1)]
@@ -1152,7 +1152,7 @@ namespace
 						if (Box.z > Box.x)
 							inside += float4(Scene.Load(int3(lerp(Box.xy, Box.zw, cell), 0)).rgb, 1);
 						float2 at = cell * Size.xy;
-						if (any(at < Box.xy) || any(at > Box.zw))
+						if (any(at < Doorway.xy) || any(at > Doorway.zw))
 							outside += float4(Scene.Load(int3(at, 0)).rgb, 1);
 					}
 				}
@@ -1180,7 +1180,7 @@ namespace
 			errors->Release();
 		}
 		if (!spaceMeter.failed) {
-			D3D11_BUFFER_DESC    constants{ sizeof(float) * 8, D3D11_USAGE_DYNAMIC, D3D11_BIND_CONSTANT_BUFFER, D3D11_CPU_ACCESS_WRITE, 0, 0 };
+			D3D11_BUFFER_DESC    constants{ sizeof(float) * 12, D3D11_USAGE_DYNAMIC, D3D11_BIND_CONSTANT_BUFFER, D3D11_CPU_ACCESS_WRITE, 0, 0 };
 			D3D11_TEXTURE2D_DESC result{ 2, 1, 1, 1, DXGI_FORMAT_R32G32B32A32_FLOAT, { 1, 0 }, D3D11_USAGE_DEFAULT, D3D11_BIND_UNORDERED_ACCESS, 0, 0 };
 			D3D11_TEXTURE2D_DESC staging{ 2, 1, 1, 1, DXGI_FORMAT_R32G32B32A32_FLOAT, { 1, 0 }, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ, 0 };
 			spaceMeter.failed = FAILED(a_device->CreateComputeShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, &spaceMeter.shader)) ||
@@ -1355,7 +1355,11 @@ namespace Portal::Snapshot
 			box[2] = std::clamp(maxX, 0.0f, a_view.width);
 			box[3] = std::clamp(maxY, 0.0f, a_view.height);
 		}
-		const float constants[8] = { a_view.width, a_view.height, 0.0f, 0.0f, box[0], box[1], box[2], box[3] };
+		// The rest of the view leaves out the whole doorway, not only what is measured inside it: the
+		// rim of the room beyond, lit by the street's light, counted as the street, and the street's
+		// light crept up without end (the Drunken Huntsman's door at night, red 8 to 24 in 20 s).
+		const float constants[12] = { a_view.width, a_view.height, 0.0f, 0.0f, box[0], box[1], box[2], box[3], std::clamp(minX, 0.0f, a_view.width),
+			std::clamp(minY, 0.0f, a_view.height), std::clamp(maxX, 0.0f, a_view.width), std::clamp(maxY, 0.0f, a_view.height) };
 		Upload(context, spaceMeter.constants, constants, sizeof(constants));
 		const SavedState        saved(context);
 		ID3D11RenderTargetView* noTargets[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};
