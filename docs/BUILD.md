@@ -416,7 +416,8 @@ copied from the AE game's plugins folder, trainwreck, no Community Shaders). It 
 - A new game asks about Survival Mode after a minute and the prompt holds the player. With OS
   input `press_key` didn't reach it in background mode (`game_window_mode("show")`, `right`,
   `enter`, then back); the bridge's keys (`right`, then `e`) not tried on it yet.
-- Doors start locked in a new game (the Smelter Overseer's House): a locked door gets no portal.
+- Doors start locked in a new game (the Smelter Overseer's House): a locked door gets no portal
+  from outside.
 - The user's mod list runs it through Mod Organizer 2 (`C:\Modding\MO2`, shortcut
   `moshortcut://Skyrim Special Edition 1.5.97:SKSE`). MO2 must be started with `SEAMLESS_AGENT=1`
   in its environment, or the game it launches has no bridge: an MO2 the user started has to be

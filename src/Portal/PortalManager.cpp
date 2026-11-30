@@ -361,13 +361,23 @@ namespace
 	// worldspace aren't portals: both ends are in the scene already.
 	// The door at the other end of a_ref when a_ref leads into another space this way, whether or
 	// not its pair lies flat (PortalLink).
+	// A locked door stays a door: closed, solid, to be picked or opened with its key. Unless every
+	// door is to stand open (DoorUse's force), or the engine lets the player through without key or
+	// pick (from inside a house, ENGINE.md, Doors): that one opens like any other, but only when
+	// used (StandsOpen). Opened, it stays a portal door until it shuts: walked out through it, the
+	// player meets the street side's lock, and the open door would have been taken from under them.
+	bool LockedForPlayer(RE::TESObjectREFR* a_door)
+	{
+		using Unlocks_t = bool(RE::TESObjectREFR*, RE::TESObjectREFR*, bool, bool);
+		static REL::Relocation<Unlocks_t> passesLock{ REL::RelocationID(17529, 17930) };
+		return a_door->IsLocked() && Portal::DoorUse::GetForce() != Portal::DoorUse::Force::kAllOpen && !Portal::DoorUse::Used(a_door->GetFormID()) &&
+		       !passesLock(a_door, RE::PlayerCharacter::GetSingleton(), true, true);
+	}
+
 	RE::NiPointer<RE::TESObjectREFR> SpaceLink(RE::TESObjectREFR* a_ref, RE::TESObjectCELL* a_here)
 	{
 		auto* base = a_ref ? a_ref->GetBaseObject() : nullptr;
-		// A locked door stays a door: closed, solid, to be picked or opened with its key. Unless
-		// every door is to stand open (DoorUse's force).
-		const bool locked = a_ref && a_ref->IsLocked() && Portal::DoorUse::GetForce() != Portal::DoorUse::Force::kAllOpen;
-		if (!base || !base->Is(RE::FormType::Door) || a_ref->IsDisabled() || !a_ref->Get3D() || locked) {
+		if (!base || !base->Is(RE::FormType::Door) || a_ref->IsDisabled() || !a_ref->Get3D() || LockedForPlayer(a_ref)) {
 			return nullptr;
 		}
 		// A marker door is no doorway: unseen, used by scripts (Riften's prison marker, which takes
@@ -765,6 +775,15 @@ namespace
 	// The pair stands open whoever uses it (it can't be shut), and already before the space behind
 	// it is there: it is never seen shut, so never seen opening either. a_door: the one in the
 	// player's space; its linked door needn't be loaded.
+	// Either door of the pair is locked. Such a pair is a portal only where the player gets through
+	// all the same (LockedForPlayer), and opens only when they use it: standing open by itself, a
+	// locked house's door was open from inside and shut from the street.
+	bool PairLocked(RE::TESObjectREFR* a_door, RE::FormID a_linked)
+	{
+		auto* linked = Lookup(a_linked);
+		return a_door->IsLocked() || (linked && linked->IsLocked());
+	}
+
 	bool OpenFromAfar(RE::TESObjectREFR* a_door, RE::FormID a_linked, bool a_linkedOutdoors)
 	{
 		using Portal::DoorUse::Force;
@@ -775,6 +794,9 @@ namespace
 			return false;
 		case Force::kNone:
 			break;
+		}
+		if (PairLocked(a_door, a_linked)) {
+			return false;
 		}
 		const bool outdoors = Outdoors(a_door);
 		const auto key = Portal::Doors::CorrectionDoor(a_door->GetFormID(), outdoors, a_linked, a_linkedOutdoors);
@@ -797,7 +819,7 @@ namespace
 		}
 		const bool outdoors = Outdoors(a_door);
 		const auto key = Portal::Doors::CorrectionDoor(a_door->GetFormID(), outdoors, a_linked, a_linkedOutdoors);
-		return Portal::DoorUse::GetForce() == Portal::DoorUse::Force::kNone && Portal::Doors::AlwaysOpen(key) && SpaceShown(a_door->GetFormID());
+		return Portal::DoorUse::GetForce() == Portal::DoorUse::Force::kNone && !PairLocked(a_door, a_linked) && Portal::Doors::AlwaysOpen(key) && SpaceShown(a_door->GetFormID());
 	}
 
 	bool StandsOpen(RE::TESObjectREFR* a_door, RE::TESObjectREFR* a_linked)
@@ -2554,7 +2576,7 @@ namespace
 		const auto  position = a_player->GetPosition();
 		for (const auto& [id, standIn] : standIns) {
 			auto* ref = Lookup(id);
-			if (standIn.handedOver || standIn.swing < 0.5f || !ref || !ref->Get3D() || !InPlayerSpace(ref, a_here) || ref->IsLocked()) {
+			if (standIn.handedOver || standIn.swing < 0.5f || !ref || !ref->Get3D() || !InPlayerSpace(ref, a_here) || LockedForPlayer(ref)) {
 				continue;
 			}
 			const auto  center = Portal::Doors::Center(ref);
@@ -3215,7 +3237,7 @@ namespace Portal::Manager
 			                     candidate->rank + kSwitchMargin < (door && linkedDoor ? Rank(player->GetPosition(), door, linkedDoor) : FLT_MAX);
 			// A shop closing for the night locks its door.
 			const bool  off = Portal::Doors::PortalOff(portal->sourceDoor) || Portal::Doors::PortalOff(portal->linkedDoor);
-			const bool  locked = door && door->IsLocked() && Portal::DoorUse::GetForce() != Portal::DoorUse::Force::kAllOpen;
+			const bool  locked = door && LockedForPlayer(door);
 			const char* end = reach > ReleaseRadius() ? "player walked away" : better ? "a closer door" : locked ? "door locked" :
 			                  off                         ? "portal switched off for this door" :
 			                                                nullptr;
@@ -4820,7 +4842,7 @@ namespace Portal::Manager
 				const auto target = std::ranges::find(warmTargets, cell->GetFormID(), &WarmTarget::cell);
 				auto*      door = target != warmTargets.end() ? Lookup(target->door) : nullptr;
 				auto*      linked = target != warmTargets.end() ? Lookup(target->linked) : nullptr;
-				if (!door || !linked || !door->Get3D() || !linked->Get3D() || (door->IsLocked() && DoorUse::GetForce() != DoorUse::Force::kAllOpen)) {
+				if (!door || !linked || !door->Get3D() || !linked->Get3D() || LockedForPlayer(door)) {
 					continue;
 				}
 				// Drawn while its door is to be open (Wanted), and on while it swings shut.

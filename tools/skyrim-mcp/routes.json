@@ -903,6 +903,56 @@
       }
     ]
   },
+  "markarth-smelter-house-locked-walk-out": {
+    "note": "Smelter Overseer's House, its door set to stand open, locked on both sides (the save). From inside the engine lets the player through, so it is a portal door that stays shut until used; used, it opens and is walked out of; outside it swings shut 5 s later and is let go (log: 'released: door locked'). From outside, using it opens the lockpicking menu (not in the route).",
+    "steps": [
+      {
+        "load": "SeamlessTestSmelterLocked"
+      },
+      {
+        "wait": 6
+      },
+      {
+        "check": {
+          "active": "00016F18",
+          "merged": true,
+          "name": "locked-shut"
+        }
+      },
+      {
+        "activate": "00016F18"
+      },
+      {
+        "walk": {
+          "pos": [
+            -1936,
+            -950
+          ],
+          "stop_distance": 30,
+          "timeout_seconds": 8
+        }
+      },
+      {
+        "check": {
+          "cell": "MarkarthMines",
+          "name": "walked-out"
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            -173230,
+            1900
+          ],
+          "stop_distance": 30,
+          "timeout_seconds": 6
+        }
+      },
+      {
+        "wait": 8
+      }
+    ]
+  },
   "markarth-smelter-house-out-and-in": {
     "note": "Smelter Overseer's House (Markarth mines): load (a reload if the game ran already), walk out, walk back in, look out the door, walk out again. Was: the street's ground and rocks missing through the doorway after walking in; after a reload, missing outside after walking out (player in the water).",
     "steps": [

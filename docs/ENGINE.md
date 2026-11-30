@@ -167,6 +167,13 @@ the end. These were expensive to find. Add new ones in the same change that need
   destination's for a load door, the reference's display name for any other. The HUD asks again
   only when the crosshair update (ID 40620) sees the target change and sets
   `playerFlags.shouldUpdateCrosshair`; setting that flag yourself makes it ask the next frame.
+- **Locked doors the player passes anyway:** `TESObjectDOOR::Activate` asks ID 17930 (SE 17529;
+  door, actor, bool, bool, Activate passes true, true) whether the actor gets through a locked
+  door without key or pick; then it takes them through and leaves both doors locked. For the
+  player it is true where the door leads outdoors or into a public interior (cell flag 0x20; the
+  lock data ID 17208 builds has the destination cell at +0x28): out of a locked house, not in.
+  Measured: Smelter Overseer's House, both doors locked, true for 00016F18 inside, false for
+  00016E40 outside. The console's `lock` didn't lock a door (`unlock` works).
 - **Automatic load doors** (base door flag 2, `AutoLoadDoor01` 00031897: cave mouths, 307 of the
   2052 load doors in Skyrim.esm and the DLCs): nobody uses them. Loading the door's 3D (ID 17934)
   puts a `BSPlayerDistanceCheckController` on it with the callback ID 17933: with the player
