@@ -28,6 +28,8 @@ building when the game is running and the copy would fail. It doesn't run from t
 (execution policy); use the PowerShell tool.
 
 - Output: `build/RelWithDebInfo/SeamlessSkyrim.dll` and `.pdb`.
+- The sources are LF. A file rewritten by the Windows Python on `PATH` (`open(p, 'w')`) comes out
+  CRLF, and `git diff` shows every line changed: write with `newline=""`.
 - A source file put back with `Copy-Item` keeps its old time, and the build skips it ("built",
   with the old code). Touch it (`(Get-Item f).LastWriteTime = Get-Date`) after copying.
 - The post-build step copies both into `<game>\Data\SKSE\Plugins` (`SKYRIM_PLUGINS_DIR` in
@@ -249,8 +251,9 @@ Test suite (`run_suite`):
 
 Every frame of a moment (a flash on crossing, a door drawn closed once, low detail over the real
 town falls between screenshots):
-- `run_route(name, capture=true)` saves the frames of each crossing and of the merge that follows
-  it (40 frames, about a second) and lists them under `bursts`, each with its `oddFrames`: frames
+- `run_route(name, capture=true)` saves the frames of each crossing and of each merge (the one
+  that follows a crossing, and a room's beside the nearest door: 40 frames, about a second) and
+  lists them under `bursts`, each with its `oddFrames`: frames
   that differ from the one before and the one after, which resemble each other. A route step
   `{"frames": n}` starts a burst at that point of the route. An NPC carried through the portal's
   door starts an `npc` burst (60 frames).
@@ -295,13 +298,14 @@ Diagnostics:
 - `scene_shapes`: the shapes hanging in the world's scene per cell, with each cell's state and
   chain of parents, and how many aren't hidden. Compared between two ways of getting to the same
   place it shows a cell drawn that shouldn't be, or one that lost its things.
-- `travel_options {keepStreet: true}`: walking in, the street's cells stay attached (off by
-  default, KNOWN-ISSUES.md); for timing both ways in one session (two launches differ by more than
-  the change does). `{moveLights: false}`: lights are made anew at each crossing. `{keepInterior: false}`: the
+- `travel_options {keepStreet: false}`: walking in, the street's cells are detached by the engine
+  and attached again, as before; `{keepGate: false}`: through a city gate the side left is detached
+  and purged, as before (also `[Portals] bKeepStreetOnEntry=0`, `bKeepGateSide=0` in the ini, not
+  listed in the shipped one); for timing both ways in one session (two launches differ by more
+  than the change does). `{moveLights: false}`: lights are made anew at each crossing. `{keepInterior: false}`: the
   interior is detached and attached again at each crossing. `{moveBodies: true}`: the move of a
   street or room updates its people's bone bodies as before. `{skipAttached: false}`: on the first
   walk out after a load the grid attaches the street's cells a second time, as before.
-  `{guardFrames: 60}`: the flash guard reads back that many frames after a crossing, as before.
 - The first walk out after a load: alternate a switch between reloads of the save in one session
   (load, wait 14 s for the street and its prewarm, walk out). A fresh launch reads more from disk
   and varies by tens of ms from run to run.
@@ -343,6 +347,15 @@ Frame rate:
 - `profile {file, seconds}` samples the main thread now; `travel_profile {file}` for 1.5 s from
   the next crossing. The first second or two after a merge is the light-occlusion rays catching up
   (`lightOcclusion.raysTotal` in `portal_status`).
+- Time the main thread spends waiting for the frame's jobs (ID 35409 under `EndOfFrameHook`) is
+  spent in the job threads: `{allThreads: true}` on either samples every thread that ran since
+  the last look, each sample ending in a frame `thread+<id>` (`--under "thread 56C4"`). Every
+  thread is suspended once a sample round (~6 ms a round, the first ~30 ms after the start
+  missed): the frames grow, so compare where the time goes, not how much. Threads sitting in a
+  wait (ntdll under KERNELBASE, win32u) are sampled too; drop them before pooling.
+- Bridge `actors`: every actor in the high process with its cell and position, also the street's
+  seen from indoors (`refs_near` sees the player's cell only). Polled at 10 Hz it shows people
+  walking or standing still (people moving in jumps showed up as still between steps of 100+ units).
 - What the merged room costs: a profile with `merged_cull {"mode": 3}` and one without, compared
   function by function (the sampler takes the same number of samples per second either way).
 - `sampler_report.py file --own` counts the samples by the path through our own functions they

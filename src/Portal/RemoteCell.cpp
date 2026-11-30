@@ -219,24 +219,58 @@ namespace Portal
 		logger::warn("portal: {} handed over attached wasn't taken by the engine; detached", Probe::DescribeCell(cell));
 	}
 
+	namespace
+	{
+		// One of the nine cells round the gate walked through (RemoteCell::keepGateSide).
+		bool OnGateSide(const RE::TESWorldSpace* a_world, std::int32_t a_x, std::int32_t a_y)
+		{
+			auto* gate = RemoteCell::keepGateSide;
+			const auto* at = gate ? gate->GetCoordinates() : nullptr;
+			return at && a_world == gate->GetRuntimeData().worldSpace && std::abs(a_x - at->cellX) <= RemoteCell::kNeighbourRadius &&
+			       std::abs(a_y - at->cellY) <= RemoteCell::kNeighbourRadius;
+		}
+
+		bool OnGateSide(RE::TESObjectCELL* a_cell)
+		{
+			const auto* at = a_cell->IsExteriorCell() ? a_cell->GetCoordinates() : nullptr;
+			return at && OnGateSide(a_cell->GetRuntimeData().worldSpace, at->cellX, at->cellY);
+		}
+
+		// The grid's lights under the cells a_which picks, out of the world scene. Not the player's
+		// own (a torch, a spell in hand): those go where the player goes.
+		template <class F>
+		std::vector<RE::NiPointer<RE::BSLight>> TakeGridLights(F&& a_which)
+		{
+			auto* world = RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0];
+			auto* player = RE::PlayerCharacter::GetSingleton();
+			auto* grid = RE::TES::GetSingleton()->gridCells;
+			std::vector<const RE::NiAVObject*> cells;
+			for (std::uint32_t i = 0; grid && i < grid->length * grid->length; ++i) {
+				auto* cell = grid->cells[i];
+				auto* loaded = cell && a_which(cell) ? cell->GetRuntimeData().loadedData : nullptr;
+				if (auto* cell3D = loaded ? loaded->cell3D.get() : nullptr) {
+					cells.push_back(cell3D);
+				}
+			}
+			return LightScene::Take(world, [&](const RE::BSLight* a_light) {
+				return !LightScene::LightUnder(a_light, player->Get3D(false)) && !LightScene::LightUnder(a_light, player->Get3D(true)) &&
+				       std::ranges::any_of(cells, [&](const RE::NiAVObject* a_cell3D) { return LightScene::LightUnder(a_light, a_cell3D); });
+			});
+		}
+	}
+
 	void RemoteCell::TakeStreetLights()
 	{
 		LightScene::Dispose(handedLights);
 		lightsToRefresh.clear();
-		auto* world = RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0];
-		auto* player = RE::PlayerCharacter::GetSingleton();
-		auto* grid = RE::TES::GetSingleton()->gridCells;
-		std::vector<const RE::NiAVObject*> cells;
-		for (std::uint32_t i = 0; grid && i < grid->length * grid->length; ++i) {
-			if (auto* cell3D = Cell3D(grid->cells[i])) {
-				cells.push_back(cell3D);
-			}
-		}
-		// Not the player's own (a torch, a spell in hand): those go where the player goes.
-		handedLights = LightScene::Take(world, [&](const RE::BSLight* a_light) {
-			return !LightScene::LightUnder(a_light, player->Get3D(false)) && !LightScene::LightUnder(a_light, player->Get3D(true)) &&
-			       std::ranges::any_of(cells, [&](const RE::NiAVObject* a_cell3D) { return LightScene::LightUnder(a_light, a_cell3D); });
-		});
+		handedLights = TakeGridLights([](RE::TESObjectCELL*) { return true; });
+	}
+
+	void RemoteCell::TakeGateSideLights()
+	{
+		LightScene::Dispose(handedLights);
+		lightsToRefresh.clear();
+		handedLights = TakeGridLights([](RE::TESObjectCELL* a_cell) { return OnGateSide(a_cell); });
 	}
 
 	void RemoteCell::GiveStreetLights()
@@ -455,6 +489,11 @@ namespace Portal
 			RE::NiPointer<RE::NiAVObject> cell3D(Cell3D(a_cell));
 			cell3D->parent->DetachChild(cell3D.get());
 			scene->AttachChild(cell3D.get(), true);
+			// Going indoors leaves the street's Havok world inactive. Detached and attached again by the
+			// engine's calls it came back active; kept attached it stayed inactive: stepped, it moved
+			// nothing, and the street's people stood still or jumped along their paths now and then.
+			static REL::Relocation<std::uint8_t*> collisionOff{ REL::RelocationID(514184, 400334) };  // the console's tcl
+			*(reinterpret_cast<std::uint8_t*>(a_cell->GetbhkWorld()) + 0xC701) = *collisionOff == 0;
 			const auto ofCell = [&](const RE::BSLight* a_light) { return LightScene::LightUnder(a_light, cell3D.get()); };
 			adoptedLights += LightScene::Give(scene.get(), handedLights, ofCell);
 			adoptedLights += LightScene::Give(scene.get(), handedRoomLights, ofCell);
@@ -626,7 +665,9 @@ namespace Portal
 		prewarmLand = nullptr;
 		worldMapClouds.reset();
 		handedWorldMapClouds.reset();
-		prewarmModel = a_toMerge && !a_cell->IsInteriorCell();
+		// Also a city's streets behind its gate: the trip through it set the grid up there in a frame
+		// of 150-180 ms, a fifth of it reading the cells beyond the nine shown from the files.
+		prewarmModel = !a_cell->IsInteriorCell();
 		if (prewarmModel) {
 			const auto* coordinates = a_cell->GetCoordinates();
 			const int   radius = static_cast<int>(RE::GetINISetting("uGridsToLoad:General")->data.u) / 2;
@@ -734,6 +775,21 @@ namespace Portal
 			return RE::BSVisit::BSVisitControl::kContinue;
 		});
 		logger::info("portal: {} object(s) had a previous transform from before the move", stale);
+	}
+
+	void ShowFadedIn(RE::NiAVObject* a_root)
+	{
+		if (auto* fade = a_root->AsFadeNode()) {
+			fade->GetRuntimeData().currentFade = 1.0f;
+			return;
+		}
+		if (auto* node = a_root->AsNode()) {
+			for (auto& child : node->GetChildren()) {
+				if (child) {
+					ShowFadedIn(child.get());
+				}
+			}
+		}
 	}
 
 	bool RemoteCell::Healthy() const
@@ -1252,12 +1308,7 @@ namespace Portal
 					HangAlwaysRender(cell);
 				}
 				if (auto* cell3D = Cell3D(cell)) {
-					RE::BSVisit::TraverseScenegraphObjects(cell3D, [](RE::NiAVObject* a_object) {
-						if (auto* fade = a_object->AsFadeNode()) {
-							fade->GetRuntimeData().currentFade = 1.0f;
-						}
-						return RE::BSVisit::BSVisitControl::kContinue;
-					});
+					ShowFadedIn(cell3D);
 				}
 				if (!cell->IsInteriorCell()) {
 					StillLooseObjects(cell);
@@ -2333,23 +2384,33 @@ namespace Portal
 			{ "adoptedLights", adoptedLights },
 			{ "fade", [this] {
 				 // Diagnostics: BSFadeNodes by current fade (0 = invisible, 1 = fully shown).
+				 // Nested: below another BSFadeNode (a model inside a model), which ShowFadedIn leaves alone.
 				 std::uint32_t hidden = 0, partial = 0, shown = 0;
-				 std::function<void(RE::NiAVObject*)> visit = [&](RE::NiAVObject* a_object) {
+				 std::uint32_t nestedHidden = 0, nestedPartial = 0, nestedShown = 0;
+				 std::function<void(RE::NiAVObject*, bool)> visit = [&](RE::NiAVObject* a_object, bool a_inFade) {
 					 if (!a_object) {
 						 return;
 					 }
-					 if (auto* fade = a_object->AsFadeNode()) {
+					 auto* fade = a_object->AsFadeNode();
+					 if (fade) {
 						 const float value = fade->GetRuntimeData().currentFade;
-						 (value <= 0.0f ? hidden : value >= 1.0f ? shown : partial)++;
+						 if (a_inFade) {
+							 (value <= 0.0f ? nestedHidden : value >= 1.0f ? nestedShown : nestedPartial)++;
+						 } else {
+							 (value <= 0.0f ? hidden : value >= 1.0f ? shown : partial)++;
+						 }
 					 }
 					 if (auto* node = a_object->AsNode()) {
 						 for (auto& child : node->GetChildren()) {
-							 visit(child.get());
+							 visit(child.get(), a_inFade || fade);
 						 }
 					 }
 				 };
-				 visit(Cell3D());
-				 return json{ { "hidden", hidden }, { "partial", partial }, { "shown", shown } };
+				 for (auto* cell : cells) {
+					 visit(Cell3D(cell), false);
+				 }
+				 return json{ { "hidden", hidden }, { "partial", partial }, { "shown", shown },
+					 { "nested", { { "hidden", nestedHidden }, { "partial", nestedPartial }, { "shown", nestedShown } } } };
 			 }() },
 			{ "steppedFrames", steppedFrames.load() },
 			{ "actors", actors },
@@ -2403,6 +2464,42 @@ namespace Portal
 			}
 			func(a_cell, a_unload);
 		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+
+	// TES::SetWorldSpace (ID 13315) + 0x22E -> ID 15939 -> ID 15955 + 0x3F: through a city gate, each
+	// cell of the grid left is detached and its 3D let go (ID 19130 (cell, true)). The nine round the
+	// gate walked through stay attached for the view back (RemoteCell::keepGateSide).
+	struct GateSideDetachHook
+	{
+		static void Thunk(RE::TESObjectCELL* a_cell, bool a_unload)
+		{
+			if (a_cell && OnGateSide(a_cell)) {
+				RE::NiPointer<RE::NiAVObject> cell3D(a_cell->GetRuntimeData().loadedData->cell3D);
+				cell3D->parent->DetachChild(cell3D.get());
+				RemoteCell::KeptRoot()->AttachChild(cell3D.get(), true);
+				RemoteCell::keptGrid.push_back(a_cell);
+				return;
+			}
+			func(a_cell, a_unload);
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+
+	// + 0x162 -> ID 18233 + 0x201: before that, the worldspace's persistent references standing in
+	// each cell of its (11 by 11 round Whiterun's gate) let go of their 3D and leave it (ID 18237
+	// (worldspace + 0x250, x, y)): the city's road and houses gone from the cells kept, the player
+	// walking back in fell through the road. Not in those nine.
+	struct GateSidePersistentHook
+	{
+		static void Thunk(std::byte* a_persistent, std::int16_t a_x, std::int16_t a_y)
+		{
+			if (OnGateSide(reinterpret_cast<RE::TESWorldSpace*>(a_persistent - kWorldPersistentOffset), a_x, a_y)) {
+				return;
+			}
+			func(a_persistent, a_x, a_y);
+		}
+		static constexpr std::ptrdiff_t                 kWorldPersistentOffset = 0x250;  // TES::SetWorldSpace + 0x156
 		static inline REL::Relocation<decltype(Thunk)> func;
 	};
 
@@ -2681,6 +2778,18 @@ namespace Portal
 		REL::Relocation<std::uintptr_t> clearedSite{ REL::RelocationID(13172, 13317), REL::Relocate(0x29F, 0x34C) };
 		if (Hooks::CallsTo(clearedSite.address(), REL::RelocationID(99704, 106338), "portal: world lights cleared on walking out")) {
 			WorldLightsClearedHook::func = SKSE::GetTrampoline().write_call<5>(clearedSite.address(), WorldLightsClearedHook::Thunk);
+		}
+		// Read off AE 1.7.104 only: elsewhere the sites aren't checked out, and a gate's side is purged
+		// and loaded again after the trip, as before.
+		if (REL::Module::IsAE()) {
+			REL::Relocation<std::uintptr_t> gateDetach{ REL::ID(15955), 0x3F };
+			REL::Relocation<std::uintptr_t> gatePersistent{ REL::ID(18233), 0x201 };
+			if (Hooks::CallsTo(gateDetach.address(), REL::RelocationID(18655, 19130), "portal: grid detach on a change of worldspace") &&
+				Hooks::CallsTo(gatePersistent.address(), REL::RelocationID(18237, 18237), "portal: persistent references let go on a change of worldspace")) {
+				GateSideDetachHook::func = SKSE::GetTrampoline().write_call<5>(gateDetach.address(), GateSideDetachHook::Thunk);
+				GateSidePersistentHook::func = SKSE::GetTrampoline().write_call<5>(gatePersistent.address(), GateSidePersistentHook::Thunk);
+				gateHooks = true;
+			}
 		}
 		for (const auto offset : REL::Relocate(std::array{ 0x38E, 0x40C }, std::array{ 0x50E, 0x58E })) {
 			REL::Relocation<std::uintptr_t> detachSite{ REL::RelocationID(13171, 13316), offset };

@@ -14,7 +14,6 @@
 
 namespace
 {
-	int guardFrames = 10;  // frames after a crossing looked at by the flash guard (travel_options)
 	using Clock = std::chrono::steady_clock;
 
 	// ID 13363 (TES: show/hide the loading screen) returns without showing it while this is set.
@@ -37,6 +36,7 @@ namespace
 	Trace                                  trace;
 	json                                   lastResult;
 	std::filesystem::path                  profileFile;       // diagnostics: the next transition is sampled (Sampler) into this file
+	bool                                   profileAllThreads = false;  // ... the job threads too
 	// Diagnostics, agent sessions only ([Portals] sProfileCrossingsTo): every crossing is sampled
 	// for kProfileAllSeconds into a numbered file in this folder. The long frames come up to a few
 	// seconds after the crossing, beyond the bridge command's one and a half.
@@ -69,6 +69,9 @@ namespace
 	};
 	std::optional<Arrival> arrival;
 	bool                   leftExterior = false;  // the trip in progress began outdoors
+	RE::TESObjectCELL*     tripTo = nullptr;      // where the trip in progress goes (the door pair's cell)
+	// Through a city gate: the cell of the gate walked through, which the view back will show.
+	RE::TESObjectCELL*     gateSide = nullptr;
 	// After a trip through a city gate, the cells of the worldspace left are purged (Update) once
 	// the loads the trip set off are done, and only then is the view back attached. Purged and
 	// attached in the frame of arrival, with references of the new space still loading on worker
@@ -77,6 +80,9 @@ namespace
 	// list both go through, half rebuilt).
 	std::optional<std::chrono::steady_clock::time_point> purgeDeadline;
 	constexpr std::chrono::milliseconds                   kPurgeWaitMax{ 4000 };
+	// The view back through a gate whose side was kept (no purge): a few frames after the arrival,
+	// not in its frame, which is long already.
+	constexpr float kGateSideHoldoff = 0.1f;
 
 	// Whether the task pool (*ID 411121) has loads queued or running: what ID 75708 waits for
 	// (its pending count, vfunc 0x80; its queue's, vfunc 0x18 of the object at +0xE0; and the
@@ -213,13 +219,9 @@ namespace
 		trace.start = trace.lastFrame = Clock::now();
 		trace.door = door->GetFormID();
 		Perf::AddCount("crossing", 1.0);
-		// The white frame came 2-3 frames after the crossing. Not for longer than needed: reading a
-		// frame before it is shown waits for the GPU, ~3 ms a frame after a crossing and ~10 ms in its
-		// own frame (it was 60 frames, the second after every crossing).
-		FrameHooks::GuardFlashes(guardFrames);
 		FrameHooks::CaptureEventFrames(L"crossing", 16);
 		if (!profileFile.empty()) {
-			Sampler::Start(profileFile, 1.5);
+			Sampler::Start(profileFile, 1.5, profileAllThreads);
 			profileFile.clear();
 		} else if (!profileAllTo.empty() && !Sampler::Running()) {
 			static int crossings = 0;
@@ -301,6 +303,10 @@ namespace
 		}
 		auto* from = RE::PlayerCharacter::GetSingleton()->GetParentCell();
 		leftExterior = from && !from->IsInteriorCell();
+		tripTo = a_portal.cell;
+		gateSide = leftExterior && tripTo && !tripTo->IsInteriorCell() && door->GetParentCell() && !door->GetParentCell()->IsInteriorCell() ?
+		               door->GetParentCell() :
+		               nullptr;
 		arrival = Arrival{ mapping.toLinked * mapping.sourceCenter, inwardInside, Clock::now(), a_portal.linkedDoor, a_limitCamera, pendingCameraFloor,
 			mapping.halfDepth + kPlayerRadius, mapping.halfWidth, mapping.halfHeight };
 		// Not through a city gate: the place carried to is inside the far gate's thick collision,
@@ -332,11 +338,8 @@ namespace
 
 	// Diagnostics: each part of the stutter can be put back to compare (travel_options).
 	bool skipLoadWait = true;
-	// Off: with the grid kept attached on walking in, the street's people seen through the doorway
-	// moved in a jump every few seconds (Whiterun's market from the Bannered Mare, 2026-11-28), on
-	// the high process, in its lists and with the street stepped; attached again they walk. Cause
-	// not found. See RemoteCell::keepGridOnEntry.
-	bool keepStreet = false;
+	bool keepStreet = true;  // see RemoteCell::keepGridOnEntry
+	bool keepGate = true;    // see RemoteCell::keepGateSide
 	bool moveLights = true;  // see RemoteCell::TakeStreetLights
 	bool skipLoadScreenClose = true;
 
@@ -639,19 +642,29 @@ namespace
 			}
 			const auto  cameraOffset = camera->cameraRoot->world.translate - a_player->GetPosition();
 			const float yawBefore = a_player->GetAngleZ();
+			bool        gateKept = false;
 			{
 				const Perf::Scope scope(seamlessTeleport ? "teleport" : "teleport step");
 				auto* from = a_player->GetParentCell();
-				Portal::RemoteCell::keepGridOnEntry = seamlessTeleport && keepStreet && Portal::RemoteCell::handOverStreet && from && !from->IsInteriorCell();
+				// Into a building only: set for a trip through a city gate as well, the city's lights were
+				// handed to the other worldspace's scene.
+				Portal::RemoteCell::keepGridOnEntry = seamlessTeleport && keepStreet && Portal::RemoteCell::handOverStreet && from && !from->IsInteriorCell() &&
+				                                      tripTo && tripTo->IsInteriorCell();
+				Portal::RemoteCell::keepGateSide = seamlessTeleport && keepGate && Portal::RemoteCell::gateHooks && Portal::RemoteCell::handOverStreet ? gateSide : nullptr;
 				if (Portal::RemoteCell::keepGridOnEntry && moveLights) {
 					Portal::RemoteCell::TakeStreetLights();
+				} else if (Portal::RemoteCell::keepGateSide) {
+					Portal::RemoteCell::TakeGateSideLights();
 				}
 				Portal::RemoteCell::keepInteriorOnExit = seamlessTeleport && Portal::RemoteCell::keepInterior && from && from->IsInteriorCell();
 				func(a_player);
+				gateKept = Portal::RemoteCell::keepGateSide && Portal::RemoteCell::GridKept();
 				Portal::RemoteCell::keepGridOnEntry = false;
+				Portal::RemoteCell::keepGateSide = nullptr;
 				Portal::RemoteCell::keepInteriorOnExit = false;
 				Portal::RemoteCell::ReturnHandedRoom();
-				if (seamlessTeleport && a_player->GetParentCell() && !a_player->GetParentCell()->IsInteriorCell()) {
+				// The gate's side kept takes its lights along to the view back (RemoteCell::AttachOne).
+				if (seamlessTeleport && !gateKept && a_player->GetParentCell() && !a_player->GetParentCell()->IsInteriorCell()) {
 					Portal::RemoteCell::GiveStreetLights();
 				}
 			}
@@ -699,13 +712,19 @@ namespace
 				// with the building's shell and starts at the player's head for two frames.
 				Portal::Manager::EndHoldoff();
 				if (auto* cell = a_player->GetParentCell(); cell && !cell->IsInteriorCell()) {
-					if (leftExterior) {
+					if (leftExterior && gateKept) {
+						// The nine cells round the gate walked through stayed attached as they were
+						// (RemoteCell::keepGateSide): the view back takes them in a few frames.
+						Note("the cells round the gate left kept attached for the view back");
+						Portal::Manager::EndHoldoff(kGateSideHoldoff);
+					} else if (leftExterior) {
 						// Through a city gate, from one worldspace into another: the engine takes the
 						// cells of the worldspace just left half apart (their land's 3D and most
 						// buildings are gone, the small things stay), and attached again like that
 						// the view back through the gate was a town of floating barrels. Purged from
 						// the cell buffer (the console's "pcb"), they load again in full: once the trip's
-						// loads are done (Update), and the view back isn't attached before.
+						// loads are done (Update), and the view back isn't attached before. The player
+						// was held in the gate for ~4 s walking back.
 						purgeDeadline = Clock::now() + kPurgeWaitMax;
 						Portal::Manager::EndHoldoff(std::chrono::duration<float>(kPurgeWaitMax).count() + 1.0f);
 					} else {
@@ -883,6 +902,13 @@ namespace Portal::Travel
 {
 	void Install()
 	{
+		{
+			// Unlisted: the way back to the engine detaching (and, through a gate, purging) what is
+			// left behind, should keeping it attached turn out to go wrong in someone's game.
+			const auto ini = Paths::PluginDirectory() / "SeamlessSkyrim.ini";
+			keepStreet = ::GetPrivateProfileIntW(L"Portals", L"bKeepStreetOnEntry", 1, ini.c_str()) != 0;
+			keepGate = ::GetPrivateProfileIntW(L"Portals", L"bKeepGateSide", 1, ini.c_str()) != 0;
+		}
 		if (AgentMode::Enabled()) {
 			wchar_t folder[MAX_PATH]{};
 			const auto ini = Paths::PluginDirectory() / "SeamlessSkyrim.ini";
@@ -1001,15 +1027,15 @@ namespace Portal::Travel
 		skipExtraFrame = a_options.value("skipExtraFrame", skipExtraFrame);
 		spreadLights = a_options.value("spreadLights", spreadLights);
 		keepStreet = a_options.value("keepStreet", keepStreet);
+		keepGate = a_options.value("keepGate", keepGate);
 		Portal::RemoteCell::keepInterior = a_options.value("keepInterior", Portal::RemoteCell::keepInterior);
 		Portal::moveBodies = a_options.value("moveBodies", Portal::moveBodies);
 		Portal::skipAttached = a_options.value("skipAttached", Portal::skipAttached);
-		guardFrames = a_options.value("guardFrames", guardFrames);
 		moveLights = a_options.value("moveLights", moveLights);
 		Portal::RemoteCell::moveLights = moveLights;
 		return { { "skipLoadWait", skipLoadWait }, { "skipLoadScreenClose", skipLoadScreenClose }, { "skipExtraFrame", skipExtraFrame },
-			{ "spreadLights", spreadLights }, { "keepStreet", keepStreet }, { "moveLights", moveLights }, { "keepInterior", Portal::RemoteCell::keepInterior }, { "moveBodies", Portal::moveBodies },
-			{ "skipAttached", Portal::skipAttached }, { "guardFrames", guardFrames } };
+			{ "spreadLights", spreadLights }, { "keepStreet", keepStreet }, { "keepGate", keepGate }, { "moveLights", moveLights }, { "keepInterior", Portal::RemoteCell::keepInterior }, { "moveBodies", Portal::moveBodies },
+			{ "skipAttached", Portal::skipAttached } };
 	}
 
 	void ThroughDoorTo(RE::TESObjectREFR* a_door, const RE::NiPoint3& a_position, float a_yaw)
@@ -1166,10 +1192,11 @@ namespace Portal::Travel
 		purgeDeadline.reset();
 	}
 
-	void ProfileNext(const std::filesystem::path& a_file)
+	void ProfileNext(const std::filesystem::path& a_file, bool a_allThreads)
 	{
 		std::scoped_lock guard(lock);
 		profileFile = a_file;
+		profileAllThreads = a_allThreads;
 	}
 
 	json Status()

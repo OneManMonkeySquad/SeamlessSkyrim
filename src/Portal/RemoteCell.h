@@ -113,6 +113,15 @@ namespace Portal
 		// every mod listening (DynDOLOD: most of that time). Walking out again, the engine attached
 		// the other sixteen anew.
 		static inline bool keepGridOnEntry = false;
+		// Through a city gate: set by the crossing for its teleport to the cell of the gate walked
+		// through. The change of worldspace (TES::SetWorldSpace) neither detaches the nine cells round
+		// it (GateSideDetachHook) nor lets go of the 3D of their persistent references
+		// (GateSidePersistentHook), and the view back through the far gate takes them as they are.
+		// Taken half apart, they were purged and read from the files again: the player was held in
+		// the gate for ~4 s walking back. Only where both hooks are in (gateHooks).
+		static inline RE::TESObjectCELL* keepGateSide = nullptr;
+		static inline bool               gateHooks = false;
+		static void                      TakeGateSideLights();
 		// Those cells until a street takes them; DropKeptGrid detaches what none took.
 		[[nodiscard]] static bool GridKept() { return !keptGrid.empty(); }
 		static void               DropKeptGrid();
@@ -270,7 +279,7 @@ namespace Portal
 		PersistentByCell       roundPersistent;         // as found when the round began
 		bool                   fadeForced = false;      // every cell's references shown this frame
 
-		// A street to be merged into an interior: what the engine's change into it on the walk out
+		// A street behind a door or a city gate: what the engine's change into it on the way through
 		// would read from disk, read beforehand, one piece a frame once the space is ready (Prewarm).
 		std::vector<std::pair<std::int16_t, std::int16_t>> prewarmCells;  // the engine's grid around the door's cell
 		bool                                               prewarmModel = false;
@@ -319,6 +328,7 @@ namespace Portal
 		static bool                     TakeKept(RE::TESObjectCELL* a_cell);
 		[[nodiscard]] std::vector<RE::TESObjectCELL*> WithOuter() const;  // cells, then outer
 		friend struct GridDetachHook;
+		friend struct GateSideDetachHook;
 		friend struct WorldLightsClearedHook;
 		friend struct InteriorDetachHook;
 		friend struct InteriorDemoteHook;
@@ -417,6 +427,11 @@ namespace Portal
 	// After moving a_root as a whole: each object's previous transform set to the current one, so
 	// the motion vectors don't reach back to where it came from (see RemoteCell.cpp).
 	void SettleMotion(RE::NiAVObject* a_root);
+
+	// Every model under a_root shown fully faded in: each BSFadeNode not below another one. The
+	// engine fades only those in, a model's own root; walking the shapes inside them too was ~2 ms a
+	// frame for the seconds after walking into a building.
+	void ShowFadedIn(RE::NiAVObject* a_root);
 
 	// Every bound under a_root computed anew from where its shapes are now, fixed ones included.
 	// A scene update leaves them: a city's land, moved into an interior and back, kept the bounds

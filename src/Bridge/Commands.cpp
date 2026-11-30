@@ -816,6 +816,22 @@ namespace Bridge
 			{ "load_game", { LoadGame } },
 			{ "save_game", { SaveGame } },
 			{ "refs_near", { RefsNear } },
+			// Every actor in the high process, wherever it is: refs_near sees the player's cell only,
+			// and whether the street's people seen from indoors walk is told by their positions.
+			{ "actors", { [](const json&) {
+				 json list = json::array();
+				 for (auto& handle : RE::ProcessLists::GetSingleton()->highActorHandles) {
+					 auto actor = handle.get();
+					 if (!actor) {
+						 continue;
+					 }
+					 const auto pos = actor->GetPosition();
+					 auto*      cell = actor->GetParentCell();
+					 list.push_back({ { "id", Hex(actor->GetFormID()) }, { "name", actor->GetDisplayFullName() }, { "cell", cell ? Hex(cell->GetFormID()) : "" },
+						 { "pos", { pos.x, pos.y, pos.z } }, { "has3D", actor->Get3D() != nullptr } });
+				 }
+				 return list;
+			 } } },
 			{ "activate", { Activate } },
 			{ "move_to", { MoveTo } },
 			{ "walk_to", { WalkTo } },
@@ -1682,14 +1698,14 @@ namespace Bridge
 			{ "profile", { [](const json& a) {
 				 const auto file = a.at("file").get<std::string>();
 				 // Said, not passed over: a hang reported "sampled into" a file that never appeared.
-				 if (!Sampler::Start(std::filesystem::path(file), a.value("seconds", 3.0))) {
+				 if (!Sampler::Start(std::filesystem::path(file), a.value("seconds", 3.0), a.value("allThreads", false))) {
 					 throw std::runtime_error("not sampling: a sample is already running, or the main thread isn't known yet (no player update so far)");
 				 }
 				 return json{ { "file", file } };
 			 }, false } },
 			{ "travel_profile", { [](const json& a) {
 				 const auto file = a.at("file").get<std::string>();
-				 Portal::Travel::ProfileNext(std::filesystem::path(file));
+				 Portal::Travel::ProfileNext(std::filesystem::path(file), a.value("allThreads", false));
 				 return json{ { "file", file } };
 			 } } },
 			// Waits for the next rendered frame, like screenshot.

@@ -4786,6 +4786,7 @@ namespace Portal::Manager
 							continue;
 						}
 						mergedOne = true;
+						FrameHooks::CaptureEventFrames(L"merge", 40);
 						const auto  started = std::chrono::steady_clock::now();
 						std::size_t children = 0;
 						auto*       parent = a_here->IsInteriorCell() ? InteriorBranch(Lookup(pick.door), children) : nullptr;

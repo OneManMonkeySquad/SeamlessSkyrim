@@ -43,10 +43,6 @@ namespace FrameHooks
 	// which is what a stutter test is looking for.
 	void SetEventCapture(const std::wstring& a_directory);
 
-	// The next a_frames frames: one far brighter than the frame shown before it is not shown (a white
-	// flash the engine draws once in a while right after a change of space). See HoldFlash.
-	void GuardFlashes(int a_frames);
-
 	// Diagnostics: the next frame presented is the first in a new space (marked in the brightness log).
 	void MarkArrivalFrame();
 

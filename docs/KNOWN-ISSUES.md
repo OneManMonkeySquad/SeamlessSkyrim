@@ -29,10 +29,11 @@ Open bugs and things not tried. A fixed one comes out.
   a save there; the log ends with "merge failed: nothing to merge". Switching portals off for the
   `coc` (`portals_enable false`) avoids it.
 - SE 1.5.97, 2026-11-28: loading a save (`load_game`) from inside the Bannered Mare right after
-  saving there, the street kept attached from walking in (`keepStreet`, since off): a crash at a
-  null call (trainwreck: SkyrimSE.exe+026CCD4 `test byte ptr [rdi+40h],1`, from +01D50B4,
-  +0153184, the main loop) after the street's release and "36 detached exterior cell(s)
-  unloaded before loading a save". Once; not looked into.
+  saving there, the street kept attached from walking in (`keepStreet`, on again since
+  2026-11-30): a crash at a null call (trainwreck: SkyrimSE.exe+026CCD4 `test byte ptr [rdi+40h],1`,
+  from +01D50B4, +0153184, the main loop) after the street's release and "36 detached exterior
+  cell(s) unloaded before loading a save". Once; not looked into. On AE, saving and loading inside
+  Belethor's with the street kept, and loading another save from there, went through (2026-11-30).
 - A hang right after walking out of Arcadia's (2026-11-16, agent game, once in ~17 exits): the main thread waiting for the frame's jobs (ID 35409), one job thread (an audio job, ID 39080 -> 91863) spinning in EngineFixes' `ScrapHeap::Allocate` replacement (ID 68173 -> 68144). Not reproduced; not known whether SeamlessSkyrim plays a part.
 - Pointers overwritten with floats (2026-11-27, AE 1.7.104): three crashes read a pointer that
   holds two floats (0x3F039F20'3F36DF34 and the like). Loading a save right after
@@ -44,7 +45,10 @@ Open bugs and things not tried. A fixed one comes out.
   `BSEffectShaderMaterial` cloned by `Pristine`'s `CreateClone`), both during
   `whiterun-gate-stress`, which crashed once in three runs. With remote Havok stepping off
   (`iStepRemoteHavok=0`) the game hung instead in its second run: the main thread waiting under
-  ID 36564 → 36555 → 36544 for good.
+  ID 36564 → 36555 → 36544 for good. The same hang 2026-11-30 (AE, 1.9.1 fork), ~2.5 s after
+  walking out through Whiterun's gate, the second gate trip of the session, a `travel_profile`
+  of the crossing finished a second before (main thread in ID 36555 + 0x348 under ID 36564 +
+  0xAAE); the log ends with the city attached behind the gate for the view back.
 - Walking into Understone Keep in the suite (`understone-keep-walk-in-out`, right after the smelter
   house's route): the game was gone once, with no crash log and the plugin log lost to the
   relaunch. Not again in 4 runs of the same two routes. `run_suite` now keeps the log.
@@ -72,6 +76,11 @@ Open bugs and things not tried. A fixed one comes out.
   reproduced); it isn't needed beside SeamlessSkyrim. His crashes before it: no log. A reflection
   left with a freed material was found and fixed after this (`WaterReflections`); not known
   whether that was his crash.
+- The user's game (2026-11-30, AE 1.7.104, the street kept attached on walking in): walking into
+  the Drunken Huntsman at night, a crash on a Havok job thread in Precision's `PrecisionHandler::Clear`
+  (the player's Havok world changed) destroying an `ActiveActor`'s clone: removing a
+  `bhkRagdollConstraint` from the street's `bhkWorldM`, a pointer holding two floats
+  (0x342EE5F6'3D8C1380). The kind below. Not again in 8 walks in and out there at night.
 - AE 1.7.104, once in three runs of `coc` between Winterhold's street and its houses (2026-11-27,
   on `coc WinterholdTheFrozenHearth` from the street, the inn merged): crash on a Havok job thread
   in Precision's `ActiveActor` destructor (`PrecisionHandler::Clear`), destroying a `BSFadeNode`
@@ -89,6 +98,19 @@ Open bugs and things not tried. A fixed one comes out.
 
 ## Looks wrong
 
+- One frame with a room's geometry missing, the background or sky in its place, when a space
+  behind a door is shown for the first time, never once it was seen before (user, 2026-11-30,
+  Whiterun's gate and Belethor's; "worse than slow frames"). In no frame the game drew: bursts of
+  crossings both ways (first and third person, forwards and backwards), of the merges beside the
+  nearest door, of Belethor's door opened the first time in a session (it already stood open
+  with its room). Frame generation is on in the test game (`frameGenerationMode` 1), and the
+  frames it makes are in no burst: record the screen (BUILD.md).
+- The brightness steps in the frame of a crossing, most looking at the doorway (walking through
+  backwards; mean of the doorway's middle, sRGB): into Belethor's the street 102 -> 85, then easing
+  to 78; out of it the room 26 -> 43. Walking forwards ~10-15% (in 44 -> 38, out 65 -> 71, whole
+  frame). The same with the street detached and attached again (`keepStreet: false`).
+- Through Whiterun's gate in third person the camera starts at the player's head: walking in it
+  stays there ~10 frames (the body out of view), walking out one frame, then swings back behind.
 - Candle flames of a merged room are shown or not by whether the candle's place is seen through
   the doorway (`MergedCull`, `CullFlames`), not cut at the doorway's edge, and a flame lives out
   its half second after its candle is taken off. Seen through a doorway not checked (no candle
@@ -228,8 +250,9 @@ Open bugs and things not tried. A fixed one comes out.
   (stand-in, merged 4 s later) or after; nor at Elgrim's Elixirs' door.
 - A locked door opened with its key: the engine's own trip with its loading screen (only a picked
   lock is caught: the door then opens). Not tried.
-- Through a city gate the view back takes about 5 s (the purge after the trip, then the load):
-  walking back through it sooner, the player is held in the gateway until then.
+- Through a city gate on AE before 1.7.99 and on SE 1.5.97 (the gate hooks' sites not read off
+  there, `gateHooks` off), the cells round the gate left are still purged and loaded again: the
+  view back takes ~4 s, and walking back sooner the player is held in the gateway until then.
 - College of Winterhold, Hall of the Elements: with the door up to the Arcanaeum (000175DD) used and
   open, the walk in (`winterhold-arcanaeum-walk-in`) stops at x 320 instead of going up the stairs;
   the route predates doors opening only when used and doesn't use the door.
@@ -242,16 +265,14 @@ Open bugs and things not tried. A fixed one comes out.
 
 ## People, quests and loose things
 
-- With the street's cells kept attached on walking in (`travel_options {keepStreet: true}`, off
-  by default), its people seen through the doorway move in a jump every few seconds (Whiterun's
-  market from the Bannered Mare, SE 1.5.97): on the high process, in its lists, the street's world
-  stepped; reloading one's 3D, `resetai`, a low and high process again or the cell's attach
-  finished again (ID 19063) didn't help. After a load indoors, or with the cells detached and
-  attached again, they walk. Cause not found; walking in costs ~18 ms more with it off.
+- The street's people seen from indoors with the street kept attached on walking in: they stood
+  still or jumped along their paths (its Havok world left inactive, now set active, ENGINE.md).
+  Walking on checked on AE (Belethor's, 19 people for 20 s); not checked on SE 1.5.97, where it
+  was first seen.
 - Markarth: the market attack at the start of The Forsworn Conspiracy played again, not every
   time (user). Not reproduced: no save from before the quest. Possibly the same lost-item bug fixed with
   `belethors-dropped-item-out-and-in`, or the purge of the city's cells after a gate trip
-  (`Travel.cpp`, `PurgeBufferedCells`).
+  (`Travel.cpp`, `PurgeBufferedCells`; on AE 1.7.104 no longer done, `keepGateSide`).
 - Physics objects and arrows are not carried through a doorway.
 - Physics objects can break.
 - Whiterun's hanging shop signs: torn off and fallen on walking out of Belethor's, twice in ~30 walk-outs (`belethors-walk-out`; once right after loading the save coming from Riften); cause not found.
@@ -278,15 +299,25 @@ Open bugs and things not tried. A fixed one comes out.
   - the sky cell attached twice (ID 13315 + 0x1C6, ID 13288 + 0xCCE): ~10 ms.
 - The first walk out after launching the game (Belethor's ~108 ms) also reads from disk on the main thread: the sky's textures (ID 26222, ~8 ms), Community Shaders' terrain shadow heightmap (~9 ms), and in the frames after, the textures of the cells' decals (ID 30108 from the decal update ID 15207: frames of 40-80 ms; seen in one launch, not in three others).
 - The pictures of the doors around are read from disk on the main thread in the frame they are first drawn (`Snapshot::Find`), also when not used for a minute: ~9 ms of the first frame after walking out of Belethor's.
-- A crossing through a shop's street door is still one long frame (Belethor's, 2026-11-28, frames of 15-20 ms around it): 52 ms walking in, 59 ms walking out (60 and 65 in the same session before the last change), (the first walk out after a load: above). What is left, per crossing, from five profiles each way:
-  - the light update (ID 106335): ~2 ms walking in (the room's four shadow casters, taken in the engine's way), ~3 ms walking out in the scene of the room left (not split up; its shadow casters come one per frame);
-  - moving the street into the room and back (`Merge`, `Unmerge`, `MergeLOD`, `MergePersistent`): ~9 ms in, ~5 ms out, now the scene update itself and our walks over the street's objects (bounds, motion vectors, loose items);
-  - taking the persistent references of the street's outer cells out of their cells on walking in (`AdoptPersistent`, a search of the cell's children for each): ~3 ms;
-  - the first view of the new space: 15-16 ms against 14 after;
-  - walking out, `TESWaterSystem::AddLODWater` under ID 13317: ~5 ms;
-  - walking out, hanging the street's persistent references back into their cells and attaching the room left (`arrival`): ~8 ms.
+- A crossing through a shop's street door is still two long frames (Belethor's, 2026-11-30, `perf`
+  `frame`, present to present, frames of 17-23 ms around it): walking in 43 ms, then 35-40 ms;
+  walking out 52 ms, then ~25 ms (the first walk out after a load: above). Walking in: the
+  teleport ~6 ms, attaching the street kept from the grid ~5 ms and its persistent references
+  ~4 ms, merging it ~9 ms, marking its shapes ~2 ms, the player view ~15 ms; the frame after waits
+  ~15 ms for the job threads moving the street's people's bone bodies (ENGINE.md, Simulation).
+  Walking out: the teleport ~17 ms, `arrival` 7-12 ms, releasing the merged room ~5 ms (`end
+  merged`, `unmerge LOD`, `unmerge cells`), the lights of the room left ~3 ms, the player view
+  ~14 ms.
+- Through Whiterun's gate (2026-11-30, AE 1.7.104, the side left kept): the crossing's frame
+  88-110 ms (the teleport 69-80 ms; was 150-200 ms, the side left detached and purged), 300-440 ms
+  the first trip after launching the game (not measured since). Left in the teleport: the change
+  of worldspace (ID 13315), the rest of the persistent references and grid cells of the worldspace
+  left let go and detached, the new grid's cells attached (ID 13427). Walking in, a few frames of
+  30-45 ms in the second after.
+- Right after loading a save outside Whiterun's gate, walking up to it: ~3.5 s of 28-38 ms frames
+  (the portal pass, the player view and the world draw all twice their later times); on the next
+  trips 18-20 ms. Not looked into.
 - Long frames while a space behind a door is loaded, not at a crossing (2026-11-28, running from outside Whiterun's gate up the street, frames of 14-20 ms):
-  - 1.3 s after walking in through a city gate, the land outside is purged (`Travel::Update`, `PurgeBufferedCells`: ~9 ms), read from the files again (one cell a frame, 4-6 ms each) and attached (10-16 ms; was one frame of 55-65 ms with the reads and the lands in it). The cells are attached in one frame still;
   - letting go of a street's nine cells for a nearer door detaches them in one frame (`release: detach`, 12-14 ms);
   - a room attached out of sight for the first time in a session reads its references from the files in that frame (`attach kept`: Belethor's 15 ms once, other rooms 2-4 ms);
   - when a room first comes into view, a few frames of 27-35 ms with the time in the player view. Not looked into.

@@ -2,6 +2,7 @@
 
 #include "Portal/DoorPair.h"
 #include "Portal/DoorUse.h"
+#include "Portal/RemoteCell.h"
 
 #include "Bridge/FrameHooks.h"
 #include "Hooks.h"
@@ -414,12 +415,7 @@ namespace Portal::NpcTravel
 		for (auto& [cell, until] : shownCells) {
 			auto* loaded = cell->GetRuntimeData().loadedData;
 			if (auto* cell3D = loaded ? loaded->cell3D.get() : nullptr) {
-				RE::BSVisit::TraverseScenegraphObjects(cell3D, [](RE::NiAVObject* a_object) {
-					if (auto* fade = a_object->AsFadeNode()) {
-						fade->GetRuntimeData().currentFade = 1.0f;
-					}
-					return RE::BSVisit::BSVisitControl::kContinue;
-				});
+				ShowFadedIn(cell3D);
 			}
 		}
 	}

@@ -84,10 +84,14 @@ Each missing feature would need its own re-implementation, and it would never qu
 ## 2. Crossing without a loading screen
 
 The engine's own door teleport, with the loading screen, its waits and the autosave skipped.
-Walking in, the engine detaches its grid and the street behind the door attaches the nine cells
-round the door again. Keeping the grid attached for the street to take over (`keepGridOnEntry`)
-saved ~18 ms but left the street's people moving in jumps (KNOWN-ISSUES.md): off. Walking out,
-all of it is handed back attached. The rooms kept behind the other doors of the space walked out
+Walking in, the engine's grid stays attached and the street behind the door takes it over
+(`keepGridOnEntry`): the nine cells round the door drawn, the other sixteen hanging in no scene;
+walking out, all of it is handed back attached. Its Havok world is marked active again by hand
+(the engine left it inactive, and the street's people stood still or jumped along their paths).
+Against the engine detaching the grid and the street attaching the nine cells again, Belethor's
+(2026-11-30, the crossing's frame): walking in 83 -> 43 ms, out 83 -> 52 ms. The frame after
+walking in is still ~35-40 ms: the job threads move the people's bone bodies to where the merge
+put them (ENGINE.md, Simulation). The rooms kept behind the other doors of the space walked out
 of (`RemoteCell::keptBehind`: a street's, or an interior's) stay attached while that space is shown
 behind the door come in through (out of sight, paused), until it is let go and 5 s after (deep in
 the building, a save). They give way first to the rooms behind the new space's own doors. Walking into Belethor's 94 -> 66 ms, out
@@ -105,6 +109,13 @@ of the street into the room and back leaves the bone bodies of its people where 
 end of a trip is skipped (walking out was 45-180 ms longer every other time). Between
 two interiors the one walked out of is still detached by the engine (`TES::SetCurrentCell` +
 0x3A1) and attached again by us.
+
+Through a city gate, the change of worldspace (`TES::SetWorldSpace`) took the cells of the
+worldspace left half apart; they were purged 1.3 s after the trip and read from the files again,
+and the view back was there after ~4 s (the player held in the gateway meanwhile). The nine cells
+round the gate walked through, with the persistent references standing in them, now stay
+attached through the trip and the view back takes them in a few frames (`keepGateSide`, AE 1.7.104
+only): ready ~0.2 s after the crossing, and the crossing's frame 150-200 -> 88-110 ms.
 
 The first walk out after loading a game indoors: the engine sets its grid up anew, and a street
 cell handed over attached is not attached a second time (`GridAttachHook`). Belethor's 105 ->

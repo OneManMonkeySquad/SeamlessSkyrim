@@ -54,7 +54,7 @@ namespace Portal::Travel
 	[[nodiscard]] json Status();
 
 	// Diagnostics: sample the main thread's stacks for 1.5 s from the next crossing on (Sampler).
-	void ProfileNext(const std::filesystem::path& a_file);
+	void ProfileNext(const std::filesystem::path& a_file, bool a_allThreads);
 
 	// Diagnostics: which parts of the engine's transition are skipped or changed (skipLoadWait,
 	// skipLoadScreenClose, skipExtraFrame, spreadLights).

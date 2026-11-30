@@ -11,8 +11,9 @@ namespace Sampler
 
 	// Any thread: samples for a_seconds, then writes the file. Sample times are milliseconds since
 	// this call. False, and nothing sampled, while a run is in progress or before the main thread
-	// is known (the first player update).
-	bool Start(const std::filesystem::path& a_file, double a_seconds);
+	// is known (the first player update). a_allThreads: every thread of the game that ran since the
+	// last look as well, each sample ending in a frame "thread+<id>".
+	bool Start(const std::filesystem::path& a_file, double a_seconds, bool a_allThreads = false);
 
 	[[nodiscard]] bool Running();
 }

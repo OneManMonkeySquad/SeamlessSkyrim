@@ -64,7 +64,10 @@ def label(frame: str, with_offset: bool) -> str:
     if key not in cache:
         module, offset = frame.split("+")
         offset = int(offset, 16)
-        if (module, offset) in symbols:
+        if module == "thread":
+            # The sampled thread (bridge profile/travel_profile with allThreads), the outermost frame.
+            cache[key] = f"thread {offset:X}"
+        elif (module, offset) in symbols:
             cache[key] = symbols[(module, offset)] + (f"+0x{offset:X}" if with_offset else "")
         elif module != "SkyrimSE":
             cache[key] = module

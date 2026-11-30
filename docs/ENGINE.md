@@ -27,6 +27,10 @@ the end. These were expensive to find. Add new ones in the same change that need
   - The attach also installs the cell's room graph in the world light scene
     (`ShadowSceneNode::SetPortalGraph`, slot 0): put the world's back, or the main view culls
     with the other cell's rooms (actors vanish, crashes).
+- **Fading in** goes by the `BSFadeNode` at a reference's 3D root (`currentFade`, ID 19384 takes
+  the 3D), and only in the cells the player is in: a remote cell's freshly loaded references stay
+  at 0 unless shown by hand (`ShowFadedIn`, the topmost fade nodes only). Fade nodes inside
+  another one (a model in a model: 23 in Whiterun's nine market cells) stood at 1 untouched.
 - **Detaching:** take the cell's 3D off our root first, then call ID 19130 (cell, true).
   Detached with the 3D still under our root, it took `objRoot`'s first child instead, the
   temporary node manager (`TES+0x98`). The game then crashed in its update (`NiAVObject::Update`
@@ -216,6 +220,16 @@ the end. These were expensive to find. Add new ones in the same change that need
     With `bPreemptivelyUnloadCells:General` set (off by default) and more than
     `iLargeIntRefCount:General` (1000) references in the interior, it then purges every buffered
     cell and sets the worldspace up anew (+0x392: `PurgeBufferedCells`, `SetWorldSpace`).
+- **The change of worldspace** (`TES::SetWorldSpace`, ID 13315; a city gate):
+  - + 0x162: ID 18233 on the worldspace left + 0x250 (its persistent references by cell) calls ID
+    18237 (that, x, y) for every cell it has (11 by 11 round Whiterun): each persistent reference
+    standing there lets go of its 3D (ID 12358 -> `Set3D`) and leaves its cell (ID 19032). The
+    city's road (`WRMainRoadPlains`) is one: kept cells without it, the player fell through.
+  - + 0x22E: ID 15939 runs ID 15955 for each grid cell: ID 19130 (cell, true), then the grid
+    slot cleared. Skipping both for the nine cells round the gate (`GateSideDetachHook`,
+    `GateSidePersistentHook`) leaves them whole for the view back; their Havok world active flag
+    set again as for the street kept on walking in. The other cells stay in the buffer half apart
+    and the engine attaches them again on the trip back.
 - **The change into an interior** (`TES::SetCurrentCell`, ID 13316), coming from outdoors:
   - It detaches every attached cell of the grid (+0x50E: ID 19130 (cell, false), uGridsToLoad
     squared) and the worldspace's sky cell (+0x58E, (cell, true)): 18 ms and up to 26 ms walking
@@ -225,7 +239,11 @@ the end. These were expensive to find. Add new ones in the same change that need
     cell's detach cancels its loads (ID 13059). With the grid kept attached the wait was 66 ms.
   - Can be skipped for a seamless walk in (`RemoteCell::keepGridOnEntry`, `GridDetachHook`): the
     street behind the door takes the cells as they are, and hands them back attached on the way
-    out. Off: the street's people then move in jumps (KNOWN-ISSUES.md).
+    out. The change still leaves the worldspace's Havok world inactive (`bhkWorld` + 0xC701 = 0,
+    `portal_status` `havok.remoteActive`): stepped, it moves nothing, and the street's people
+    stood still, now and then jumping along their paths. Detached and attached again by
+    `RemoteCell::AttachOne` it was active (which call sets it isn't looked up); kept, it is set by
+    hand as 18976 + 0xCE sets it.
 - **Detaching or attaching a cell tells every mod's sink about each reference** (ID 19188 or
   19187 -> ID 19362, the cell attach/detach event). In the test load order DynDOLOD's sink is
   most of a cell's attach: 10 of 14 profile samples under ID 19362 on a first walk out.
@@ -295,8 +313,11 @@ the end. These were expensive to find. Add new ones in the same change that need
   player's cell change** (ID 19411 -> 40466 -> 41034 -> DynDOLOD, ~16 ms for Whiterun's grid):
   cells attached while the player was indoors moved it from the first to the second, the same
   time in all.
-- **Reading the back buffer before `Present` waits for the GPU** (`Map` of a staging copy, the
-  flash guard in `FrameHooks`): ~3 ms a frame, ~10 ms in a crossing's frame.
+- **Reading the back buffer before `Present` waits for the GPU** (`Map` of a staging copy): ~3 ms
+  a frame, ~7 ms in a crossing's frame. A flash guard did that for the 10 frames after each
+  crossing, holding back a frame drawn almost white on the first walk outdoors of a session. That
+  frame no longer came (two fresh launches walking out of Belethor's, brightness logged, 2026-11-30)
+  and the guard is gone: 35 ms over the 10 frames after walking in, 18 ms after walking out.
 - **Each trip through Riften's south gate leaks about 2.5 GB of GPU textures** in the test load
   order (private bytes 15 GB after loading, 31 GB after ten trips; crashes after many trips came
   with the machine's memory nearly used up). Not SeamlessSkyrim's: the same with the engine's own
@@ -331,7 +352,10 @@ the end. These were expensive to find. Add new ones in the same change that need
     gain 1, body from node, unless the mode is 2 (node from body, ID 78177); gain 0 and mode 1,
     nothing. `NiUpdateData::kDisableCollision` changes none of it.
   - Taken off its node for an update, the node works its transform out itself; the body follows at
-    the person's own next update (`Portal::UpdateMoved`).
+    the person's own next update (`Portal::UpdateMoved`). That update runs on the job threads of
+    the frame after the merge (ID 37371 / 41381 -> 70740 -> 70539 -> 78910): after walking into
+    Belethor's the main thread waited ~15 ms for them at the end of that frame (ID 35409). Moved
+    by the merge's own update instead (`moveBodies`), the crossing's frame was ~8 ms longer.
 - **An update with a loose item's collision active reads its place back from its body** (ID 70539
   → 78177 → 78382 → ID 19826). If the body is outside the item's cell (in an interior, below its
   floor), ID 19826 treats the item as fallen out and moves it to another cell (ID 19799). A
