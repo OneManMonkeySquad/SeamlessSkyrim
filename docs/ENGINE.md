@@ -155,6 +155,9 @@ the end. These were expensive to find. Add new ones in the same change that need
   (`Doors::SwingAmount`), turned by the pair's own angle and towards the side they open into.
 - **A door's open and close sounds** are its base form's `TESObjectDOOR::openSound` and
   `closeSound`; `BSAudioManager::GetSoundHandle`, then `SetPosition`/`SetObjectToFollow`, `Play`.
+  An NPC using a load door gets its open sound from `TESObjectDOOR::Activate` (ID 17922, vfunc
+  0x37, on the AI's thread) at +0x491 (SE 17521 +0x47F), whether the door was reached for or
+  walked through: no handle there and `SetPosition`/`Play` do nothing.
 - **A door's prompt:** `TESObjectDOOR::GetActivateText` (vfunc 0x4C, ID 17923) gets the door
   reference as its second argument (CommonLib calls it the activator). It writes
   `"<verb>\n<name>"`, with `"\n<lock word><level>"` after it for a locked door; the name is the

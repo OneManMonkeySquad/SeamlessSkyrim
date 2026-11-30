@@ -2362,6 +2362,10 @@ namespace
 		}
 	}
 
+	// On the thread of an NPC's door use (the AI's): the door that makes no open sound
+	// (DoorUseSoundHook).
+	thread_local RE::FormID silentDoor = 0;
+
 	// Using a seamless door opens it, or shuts it again if it was opened by a use; never the
 	// engine's trip through it with a loading screen (walking through the open doorway is the
 	// trip). One that stands open (a city gate, set to stand open always, all doors forced open)
@@ -2383,7 +2387,31 @@ namespace
 				}
 				return true;
 			}
-			return func(a_door, a_target, a_activator, a_arg3, a_object, a_count);
+			// An NPC's use of a load door is the engine's (it moves them through), and so is its open
+			// sound (DoorUseSoundHook). A seamless door that is open, or opens as the NPC reaches for it
+			// (NoteActorUses, which sounds it), makes none: walking through the open doorway of the
+			// College of Winterhold's Arcanaeum, every NPC sounded the door opening.
+			const auto id = a_target->GetFormID();
+			silentDoor = enabled && a_activator != RE::PlayerCharacter::GetSingleton() && (Portal::DoorUse::StandsOpen(id) || Portal::DoorUse::Used(id)) ? id : 0;
+			const bool used = func(a_door, a_target, a_activator, a_arg3, a_object, a_count);
+			silentDoor = 0;
+			return used;
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+
+	// TESObjectDOOR::Activate (ID 17922) getting the open sound of a load door an NPC uses, at
+	// +0x491. Without a handle the engine's SetPosition and Play do nothing, as when it has no voice
+	// left.
+	struct DoorUseSoundHook
+	{
+		static bool Thunk(RE::BSAudioManager* a_manager, RE::BSSoundHandle& a_handle, RE::BSISoundDescriptor* a_descriptor, std::uint32_t a_flags)
+		{
+			if (silentDoor) {
+				logger::info("portal: door {:08X} used by an NPC: no sound, it is open", silentDoor);
+				return false;
+			}
+			return func(a_manager, a_handle, a_descriptor, a_flags);
 		}
 		static inline REL::Relocation<decltype(Thunk)> func;
 	};
@@ -2672,6 +2700,10 @@ namespace Portal::Manager
 		{
 			REL::Relocation<std::uintptr_t> vtable{ RE::VTABLE_TESObjectDOOR[0] };
 			DoorActivateHook::func = vtable.write_vfunc(0x37, DoorActivateHook::Thunk);
+			REL::Relocation<std::uintptr_t> soundSite{ REL::RelocationID(17521, 17922), REL::Relocate(0x47F, 0x491) };
+			if (Hooks::CallsTo(soundSite.address(), REL::RelocationID(66404, 67666), "portal: an NPC's door sound")) {
+				DoorUseSoundHook::func = SKSE::GetTrampoline().write_call<5>(soundSite.address(), DoorUseSoundHook::Thunk);
+			}
 		}
 		{
 			REL::Relocation<std::uintptr_t> pickSite{ REL::RelocationID(39534, 40620), Hooks::Offset(0x214, 0x1D5, 0x1D5, 0x1E7) };
@@ -2957,7 +2989,9 @@ namespace Portal::Manager
 				    Doors::LiesFlat(door) || Doors::LiesFlat(linked)) {
 					continue;
 				}
-				if (Portal::DoorUse::Use(id, linked->GetFormID())) {
+				// One standing open (a city gate, set to stand open) may still be swinging open, short of
+				// what the AI is told is open: reached for, it was sounded opening again.
+				if (Portal::DoorUse::Use(id, linked->GetFormID()) && !StandsOpen(door, linked)) {
 					PlayDoorSound(id, linked->GetFormID(), true);
 				}
 			}
