@@ -248,7 +248,7 @@ the end. These were expensive to find. Add new ones in the same change that need
 - **What the engine's attach of the cell walked into does beyond attaching** (`TES::SetCurrentCell`
   + 0x66B: ID 18976; + 0x6AA: ID 19063), for a cell that is attached already: hangs its 3D under
   `TES::objRoot`; for an interior sets its Havok world's active flag (18976 + 0xCE: `bhkWorld` +
-  0xC701 = the byte at ID 400334 is 0); installs its room graph in the world scene (+0x140, not for
+  0xC701 = tcl is off, the byte at ID 400334); installs its room graph in the world scene (+0x140, not for
   a cell with form flag 0x2000). The rest is per reference (ID 19187, 19280: 3D queued, events to
   every mod's sink) and the cell's state. Both calls skipped for a room handed over attached
   (`RoomAttachHook`), the three things done by hand.
@@ -264,6 +264,16 @@ the end. These were expensive to find. Add new ones in the same change that need
   request is done, ID 91402). Walking out into Whiterun's market it was nothing or 45-180 ms, four
   trips in eight. Skipped for a seamless trip (`PathingWaitHook`).
 - **Teleports** onto a point below the land are lifted onto it (ID 37507 + 0xCEA).
+- **The door teleport moves the player off the place queued** (ID 40744): +10 units up (+0xD8),
+  then up to 100 steps of the character controller (ID 37507 at +0x4F0) until it stops falling,
+  skipped only on a flying mount (ID 37901). The steps stop after the first unless the player
+  is falling or inside something. Walking out of the Hall of the Elements the player came out on
+  the yard door's threshold (10 above the place sent, a ray finds floor there) and ~10 aside, out
+  of the far door's collision, which the place overlaps; with collision off (tcl) set down on the
+  floor, 30 down, 44 aside. Put back where sent, walking back in got stuck at the door in some
+  runs: that was the reload bug in KNOWN-ISSUES, not the position.
+- **ID 400334 is the console's tcl** (1 = collision off; ID 13375 toggles it and sets the current
+  Havok world's active byte, +0xC701, to its inverse). It survives loading a save.
 - **A mod's hook in a profile isn't necessarily the mod's work.** Walking in or out of Whiterun's
   shops (2026-11-16), ~25 ms of the teleport sat under `po3_LightPlacer` (ID 19411+0x257 ->
   Light Placer -> ID 40466 -> ID 20039): 20039 dispatches the cell change to every mod's sink.

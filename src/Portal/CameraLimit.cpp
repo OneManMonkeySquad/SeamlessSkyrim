@@ -47,6 +47,30 @@ namespace
 	float                                 carrySeconds = 0.0f;
 	std::chrono::steady_clock::time_point carryStart;
 
+	RE::NiPoint3                          easeOffset;
+	float                                 easeSeconds = 0.0f;
+	std::chrono::steady_clock::time_point easeStart;
+
+	// After the camera state has placed the camera root.
+	void ApplyEase()
+	{
+		if (easeSeconds <= 0.0f) {
+			return;
+		}
+		const float t = std::chrono::duration<float>(std::chrono::steady_clock::now() - easeStart).count() / easeSeconds;
+		if (t >= 1.0f) {
+			easeSeconds = 0.0f;
+			return;
+		}
+		const float weight = 1.0f - t * t * (3.0f - 2.0f * t);
+		auto*       root = RE::PlayerCamera::GetSingleton()->cameraRoot.get();
+		root->local.translate += easeOffset * weight;
+		RE::NiUpdateData update;
+		root->Update(update);
+		// Not the body: drawn eased with the camera (its 3D root moved), its physics hair flew up
+		// over the next frames.
+	}
+
 	struct DoorPlane
 	{
 		RE::NiPoint3 center;
@@ -69,6 +93,7 @@ namespace
 		{
 			func(a_state, a_nextState);
 			Limit(a_state);
+			ApplyEase();
 		}
 		static inline REL::Relocation<decltype(Thunk)> func;
 	};
@@ -91,6 +116,7 @@ namespace
 		static void Thunk(RE::FirstPersonState* a_state, RE::BSTSmartPointer<RE::TESCameraState>& a_nextState)
 		{
 			func(a_state, a_nextState);
+			ApplyEase();
 			auto* root = RE::PlayerCamera::GetSingleton()->cameraRoot.get();
 			if (!firstPersonStop || !root) {
 				return;
@@ -208,6 +234,13 @@ namespace Portal::CameraLimit
 		carryOffset = a_offsetFromPlayer;
 		carrySeconds = a_seconds;
 		carryStart = std::chrono::steady_clock::now();
+	}
+
+	void Ease(const RE::NiPoint3& a_offset, float a_seconds)
+	{
+		easeOffset = a_offset;
+		easeSeconds = a_seconds;
+		easeStart = std::chrono::steady_clock::now();
 	}
 
 	void SetPlane(const RE::NiPoint3& a_center, const RE::NiPoint3& a_inward, float a_halfWidth)

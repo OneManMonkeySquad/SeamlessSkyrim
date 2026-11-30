@@ -2438,8 +2438,8 @@ namespace Portal
 			}
 			RemoteCell::handedRoom = nullptr;
 			RemoteCell::roomTaken = a_cell;
-			static REL::Relocation<std::uint8_t*> worldsPaused{ REL::RelocationID(514184, 400334) };
-			*(reinterpret_cast<std::uint8_t*>(a_cell->GetbhkWorld()) + 0xC701) = *worldsPaused == 0;
+			static REL::Relocation<std::uint8_t*> collisionOff{ REL::RelocationID(514184, 400334) };  // the console's tcl
+			*(reinterpret_cast<std::uint8_t*>(a_cell->GetbhkWorld()) + 0xC701) = *collisionOff == 0;
 			auto* worldScene = RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0];
 			if (!(a_cell->GetFormFlags() & 0x2000)) {  // as the engine: not for a cell with this flag
 				worldScene->SetPortalGraph(a_cell->GetRuntimeData().loadedData->portalGraph.get());

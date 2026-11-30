@@ -2736,6 +2736,180 @@
       }
     ]
   },
+  "winterhold-hall-fly-out": {
+    "note": "College of Winterhold, Hall of the Elements: collision off (tcl), flown 70 units above the floor out through the door to the yard (000175EF), every frame round the crossing. The teleport sets the player down on the yard's floor (30 down, 44 aside); the camera is eased across it. Look at: the burst's frames round the long one move on evenly. tcl survives loading a save: run it with collision on.",
+    "steps": [
+      {
+        "load": "SeamlessTestWinterholdArcanaeum"
+      },
+      {
+        "wait": 3
+      },
+      {
+        "console": "tcl"
+      },
+      {
+        "move": [
+          0,
+          -3945,
+          70
+        ]
+      },
+      {
+        "heading": 180
+      },
+      {
+        "wait": 3
+      },
+      {
+        "frames": 60
+      },
+      {
+        "walk": {
+          "pos": [
+            0,
+            -4400,
+            70
+          ],
+          "stop_distance": 10,
+          "timeout_seconds": 15
+        }
+      },
+      {
+        "wait": 2
+      },
+      {
+        "console": "tcl"
+      }
+    ]
+  },
+  "winterhold-hall-walk-out": {
+    "note": "College of Winterhold, Hall of the Elements: walk out through the door to the yard (000175EF) in first person, every frame round the crossing. Was: the view jumped on arrival (the arrival 12 units further in than walked, and the teleport's settle of the character controller moving the player up to 10 units). Look at: the burst's frames round the long frame move on evenly; 'teleport queued' vs 'arrived in ... at'.",
+    "steps": [
+      {
+        "load": "SeamlessTestWinterholdArcanaeum"
+      },
+      {
+        "wait": 3
+      },
+      {
+        "move": [
+          0,
+          -3955,
+          0
+        ]
+      },
+      {
+        "heading": 180
+      },
+      {
+        "wait": 3
+      },
+      {
+        "frames": 60
+      },
+      {
+        "walk": {
+          "pos": [
+            0,
+            -4400,
+            0
+          ],
+          "stop_distance": 10,
+          "timeout_seconds": 15
+        }
+      },
+      {
+        "wait": 2
+      }
+    ]
+  },
+  "winterhold-hall-walk-out-third": {
+    "note": "College of Winterhold, Hall of the Elements, third person: walk out to the yard (000175EF) with every frame round the crossing, then straight back in and out again. Was: the player popped up 10 units in the frame of arrival and sank back (the engine's teleport lifts and settles the character). Look at: burst frames round the long one, the character's height on screen; both walks back through the doors must cross.",
+    "steps": [
+      {
+        "load": "SeamlessTestWinterholdArcanaeum"
+      },
+      {
+        "wait": 3
+      },
+      {
+        "move": [
+          0,
+          -3972,
+          0
+        ]
+      },
+      {
+        "heading": 180
+      },
+      {
+        "bridge": {
+          "cmd": "camera_view",
+          "firstPerson": false
+        }
+      },
+      {
+        "wait": 3
+      },
+      {
+        "frames": 60
+      },
+      {
+        "walk": {
+          "pos": [
+            0,
+            -4400,
+            0
+          ],
+          "stop_distance": 10,
+          "timeout_seconds": 15
+        }
+      },
+      {
+        "wait": 1
+      },
+      {
+        "walk": {
+          "pos": [
+            117420,
+            112680,
+            -7744
+          ],
+          "stop_distance": 10,
+          "timeout_seconds": 10
+        }
+      },
+      {
+        "wait": 1
+      },
+      {
+        "walk": {
+          "pos": [
+            0,
+            -4400,
+            0
+          ],
+          "stop_distance": 10,
+          "timeout_seconds": 15
+        }
+      },
+      {
+        "wait": 1
+      },
+      {
+        "walk": {
+          "pos": [
+            117420,
+            112680,
+            -7744
+          ],
+          "stop_distance": 10,
+          "timeout_seconds": 10
+        }
+      }
+    ]
+  },
   "winterhold-yard-trapdoor-down-and-up": {
     "note": "College of Winterhold yard: the trapdoor to the Midden (00058244, lies flat) and the ladder back up (00055DA5) stay ordinary doors: no portal on either, used, the engine takes the player through with its loading screen. Was: the trapdoor taken for a seamless door (a portal in the ground, its activation swallowed).",
     "steps": [
@@ -2791,6 +2965,61 @@
           "name": "yard-again",
           "scene": false
         }
+      }
+    ]
+  },
+  "winterhold-yard-walk-in": {
+    "note": "College of Winterhold: out of the Hall of the Elements into the yard and straight back in (door 000177F9, the hall merged behind it). Walking back in stops at the door when a save was loaded after a crossing in the same game (KNOWN-ISSUES): run it first in a fresh game.",
+    "steps": [
+      {
+        "load": "SeamlessTestWinterholdArcanaeum"
+      },
+      {
+        "wait": 3
+      },
+      {
+        "move": [
+          0,
+          -3955,
+          0
+        ]
+      },
+      {
+        "heading": 180
+      },
+      {
+        "wait": 2
+      },
+      {
+        "walk": {
+          "pos": [
+            0,
+            -4400,
+            0
+          ],
+          "stop_distance": 10,
+          "timeout_seconds": 15
+        }
+      },
+      {
+        "heading": 45
+      },
+      {
+        "frames": 60
+      },
+      {
+        "walk": {
+          "pos": [
+            117420,
+            112680,
+            -7744
+          ],
+          "stop_distance": 10,
+          "timeout_seconds": 10
+        }
+      },
+      {
+        "wait": 2
       }
     ]
   }

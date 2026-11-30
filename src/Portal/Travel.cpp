@@ -47,6 +47,8 @@ namespace
 	float                                  pendingCameraFloor = 0.0f;
 	bool                                   pendingExact = false;  // see Request
 	std::optional<RE::NiPoint3>            exactArrival;          // see Begin
+	std::optional<RE::NiPoint3>            mappedPlace;           // where the trip carries the player, exactly
+	constexpr float                        kCameraEaseSeconds = 0.3f;
 	constexpr float                        kArrivalStep = 12.0f;
 	constexpr float                        kPlayerRadius = 20.0f;
 	std::optional<float>                   arrivalYaw;  // heading to set once the teleport has run
@@ -241,7 +243,8 @@ namespace
 		inwardInside.Unitize();
 		// A little further in than the exact mapping, so the camera, right at the player, starts
 		// inside the room rather than in the doorway's plane.
-		queuedPos = mapping.toLinked * player->GetPosition() + (pendingExact ? RE::NiPoint3{} : inwardInside * kArrivalStep);
+		mappedPlace = mapping.toLinked * player->GetPosition();
+		queuedPos = *mappedPlace + (pendingExact ? RE::NiPoint3{} : inwardInside * kArrivalStep);
 		if (!pendingExact) {
 			// Carried through before reaching the door (in first person as soon as the camera reaches
 			// the doorway's picture, PortalManager's Approach), the mapped position is still short
@@ -735,6 +738,23 @@ namespace
 						}
 					}
 				}
+				// The player comes out elsewhere than the trip carries them to: 12 units further in
+				// (kArrivalStep), then lifted onto the far door's threshold and pushed out of its
+				// collision by the teleport (ID 40744 + 0xD8, + 0x4F0), or onto the floor of a merged
+				// room. Walking out of the Hall of the Elements the view jumped ~19 units forward, 7
+				// aside and 10 up in the frame of arrival. The camera starts where the carried place
+				// puts it and catches up. Through a city gate only in height: the place carried to is
+				// inside the far gate, the camera would look at its planks.
+				if (mappedPlace) {
+					auto jump = *mappedPlace - a_player->GetPosition();
+					mappedPlace.reset();
+					auto* here = a_player->GetParentCell();
+					if (leftExterior && here && !here->IsInteriorCell()) {
+						jump.x = jump.y = 0.0f;
+					}
+					Portal::CameraLimit::Ease(jump, kCameraEaseSeconds);
+					Note(std::format("camera eased in from ({:.0f},{:.0f},{:.0f})", jump.x, jump.y, jump.z));
+				}
 				const auto cameraStart = Clock::now();
 				RE::PlayerCamera::GetSingleton()->Update();
 				// The image space follows the camera; set before the camera had moved (by the
@@ -781,6 +801,7 @@ namespace
 		arrival.reset();
 		pending.reset();
 		exactArrival.reset();
+		mappedPlace.reset();
 	}
 
 	// Every trip of the game's own shows its loading screen; a seamless one never does (skipLoadScreen).

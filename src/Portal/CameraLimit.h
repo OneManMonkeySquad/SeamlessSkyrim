@@ -19,6 +19,10 @@ namespace Portal::CameraLimit
 	// (fading into the engine's own placement), instead of the engine's restart at the head.
 	void Carry(const RE::NiPoint3& a_offsetFromPlayer, float a_seconds);
 
+	// After a seamless crossing, first or third person: the camera is drawn a_offset away from where
+	// its state places it, the offset shrinking to nothing over a_seconds.
+	void Ease(const RE::NiPoint3& a_offset, float a_seconds);
+
 	// A portal's doorway (centre, horizontal unit normal away from the player's space): the camera
 	// is kept in front of it. ClearPlane when there is none (or the space behind is merged).
 	void SetPlane(const RE::NiPoint3& a_center, const RE::NiPoint3& a_inward, float a_halfWidth);

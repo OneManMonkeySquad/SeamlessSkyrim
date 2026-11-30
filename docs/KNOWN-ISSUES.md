@@ -22,6 +22,9 @@ Open bugs and things not tried. A fixed one comes out.
   `move_to` the longhouse's outer door, 0% CPU. And the same day `coc HonningbrewMeadery01`
   (`place_go honningbrew-door-rain-se`) seconds after walking out of the meadery: the game was
   gone, no crash log; the plugin log ends with the release and the `coc`.
+  Again 2026-11-29 (AE): `coc WinterholdCollegeHallofTheElements` from the College yard seconds
+  after walking out of the hall (tcl on), 0% CPU; the log ends with the Arcanaeum attached and
+  merged after the `coc`.
 - SE 1.5.97, 2026-11-28: loading a save (`load_game`) from inside the Bannered Mare right after
   saving there, the street kept attached from walking in (`keepStreet`, since off): a crash at a
   null call (trainwreck: SkyrimSE.exe+026CCD4 `test byte ptr [rdi+40h],1`, from +01D50B4,
@@ -158,6 +161,19 @@ Open bugs and things not tried. A fixed one comes out.
   (`warmaidens-back-door-walk-in`). Not looked at on screen.
 
 ## Doors and crossing
+
+- After loading a save in a game where a door has been crossed, walking from the College yard
+  back into the Hall of the Elements (000177F9, the hall merged) stops at the door, 22 units short
+  of its centre, every time; in a game just started it works. Seen with the code of 9031c47 too
+  (`winterhold-yard-walk-in` run twice in one game). The passage through the hall's building
+  (000CA6EA, in FF000A96) is opened again every 1/6 s, and a ray from the player still hits it
+  (on layer 15). Not looked into further.
+- Third person, the body still jumps in the frame of arrival (Hall of the Elements to the yard:
+  ~18 units forward, 7 aside, 10 up onto the threshold); the camera is eased across it
+  (`CameraLimit::Ease`), the body not: drawn eased, its physics hair flew up. The place sent to is
+  12 units further in than walked to (`kArrivalStep`) and overlaps the far door's collision, which
+  the teleport pushes the player out of. Would need the far door's collision off while the player
+  stands in it, as on the near side (`OpenPassage`), and the arrival exactly where walked to.
 
 - Load doors that can't be walked through but don't lie flat are still taken for doorways (not
   tried in the game; Ilinalta's Deep's trapdoor taken so did nothing when used): Fort Greenwall's well (`ImpWellDoor` 000529DE, down to a ladder),
