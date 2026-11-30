@@ -13,17 +13,6 @@ https://github.com/OneManMonkeySquad/CommunityShaders-Seamless, branches `seamle
 
 Building: `docs/BUILD.md`.
 
-## Compatibility
-Faster Objects - Compatible, recommended
-Load Screens Hider - Compatible, recommended
-Community Shaders 1.9.1, 2.0.0-pr3286 - Compatible, with the patch from the installer
-Bottled Shaders 2.0.7 - Compatible, with the patch from the installer
-Open Shaders 2.23.1 - Compatible, with the patch from the installer
-FSMP - Faster HDT-SMP - Compatible
-Precision - Compatible
-Faster Loadscreens - Compatible
-Faster Decompression - Compatible
-
 ## Translating the in-game menu
 
 The text of the SKSE Menu Framework menu is in `SKSE\Plugins\SeamlessSkyrim_Translations\english.json`.
