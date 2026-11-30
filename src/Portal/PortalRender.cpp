@@ -3182,6 +3182,17 @@ namespace Portal::Render
 			{ "shadowLights", shadowLights }, { "sunShadows", lightDebug.sunShadows } };
 	}
 
+	// The way the sun's light travels on the street of a_cell (exterior) seen from indoors. Sky
+	// Sync's direction moves with the hour; the snapshot stands still from the moment the player came
+	// in, and is half an hour old at most.
+	RE::NiPoint3 StreetSunDirection(RE::TESObjectCELL* a_cell)
+	{
+		bool               synced = false;
+		const RE::NiPoint3 computed = OutdoorSunDirection(&synced);
+		const auto*        recent = synced ? nullptr : RecentOutdoors(a_cell);
+		return recent ? recent->sunDirection : computed;
+	}
+
 	std::optional<std::array<float, 19>> MergedLighting(RE::TESObjectCELL* a_cell, const RE::NiMatrix3& a_rotation)
 	{
 		if (a_cell && !a_cell->IsInteriorCell()) {
@@ -3196,13 +3207,7 @@ namespace Portal::Render
 			}
 			const RE::NiTransform outdoorAmbient = AmbientTransform(weather->ambient);
 			const RE::NiColor     sun = weather->sun;
-			// Sky Sync's direction moves with the hour; the snapshot stands still from the moment
-			// the player came in, and is half an hour old at most.
-			bool                  synced = false;
-			const RE::NiPoint3    computed = OutdoorSunDirection(&synced);
-			const auto*           recent = synced ? nullptr : RecentOutdoors(a_cell);
-			const RE::NiPoint3    sunDirection = recent ? recent->sunDirection : computed;
-			const RE::NiPoint3    towardSun = a_rotation * (sunDirection * -1.0f);
+			const RE::NiPoint3    towardSun = a_rotation * (StreetSunDirection(a_cell) * -1.0f);
 			std::array<float, 19> out{};
 			out[18] = 1.0f;
 			out[0] = sun.red;
@@ -3294,6 +3299,17 @@ namespace Portal::Render
 		const RE::NiTransform ambient = AmbientTransform(weather->ambient);
 		const RE::NiPoint3    color = ambient.rotate * a_normal + ambient.translate;
 		return RE::NiColor{ std::max(color.x, 0.0f), std::max(color.y, 0.0f), std::max(color.z, 0.0f) };
+	}
+
+	std::optional<RE::NiColor> StreetGroundLight(RE::TESObjectCELL* a_cell, float a_sunScale)
+	{
+		const auto weather = WeatherLighting();
+		const auto above = OutdoorAmbient({ 0.0f, 0.0f, 1.0f });
+		if (!weather || !above) {
+			return std::nullopt;
+		}
+		const float height = std::max(-StreetSunDirection(a_cell).z, 0.0f);
+		return *above + weather->sun * (a_sunScale * height);
 	}
 
 	std::optional<std::array<float, 10>> MergedFog()

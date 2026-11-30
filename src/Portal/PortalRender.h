@@ -63,6 +63,11 @@ namespace Portal::Render
 	[[nodiscard]] std::optional<std::array<float, 10>> MergedFog();
 	// The outdoors' directional ambient for a surface facing a_normal (world), from the weather.
 	[[nodiscard]] std::optional<RE::NiColor> OutdoorAmbient(const RE::NiPoint3& a_normal);
+	// The light on the street's ground at a_cell (exterior): the outdoor ambient from above and the
+	// sun by its height, times a_sunScale (the image space's sunlight scale, as the street is lit).
+	// What the street looks like through a doorway goes with it; the ambient alone doesn't (on a
+	// foggy day it is as high as on a clear one, at night a third of it).
+	[[nodiscard]] std::optional<RE::NiColor> StreetGroundLight(RE::TESObjectCELL* a_cell, float a_sunScale);
 	// The same for a room merged into the street: the interior's own fog (its lighting, or its
 	// lighting template's where it inherits), laid out as MergedFog.
 	[[nodiscard]] std::optional<std::array<float, 10>> CellFog(RE::TESObjectCELL* a_cell);

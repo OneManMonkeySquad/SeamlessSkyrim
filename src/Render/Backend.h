@@ -62,12 +62,13 @@ namespace Render::Backend
 	// front of their doorways; nullptr: none. Community Shaders only.
 	void SetFrontFog(const float* a_fog);
 	// A room merged into the street, seen from it: the street's light coming in through its
-	// doorway, as the radiance of the opening (rgb); nullptr: none. Community Shaders only.
-	void SetMergedDaylight(int a_room, const float* a_daylight);
+	// doorway, as the radiance (rgb) of an opening the doorway's size standing a_out units out from
+	// it; nullptr: none. Community Shaders only.
+	void SetMergedDaylight(int a_room, const float* a_daylight, float a_out);
 	// A room merged into the interior the player is in, or the street (room 0): its light coming out
-	// through its doorway into the player's space, as the radiance of the opening (rgb); nullptr:
-	// none. Community Shaders only.
-	void SetHostDaylight(int a_room, const float* a_daylight);
+	// through its doorway into the player's space, as SetMergedDaylight's (a_out: into the room);
+	// nullptr: none. Community Shaders only.
+	void SetHostDaylight(int a_room, const float* a_daylight, float a_out);
 	// A city gate seen through as a merged door in room 0 (the portal pass draws the other side):
 	// the world's own shapes are masked through it only up to a_depth beyond its plane, where its far
 	// gate stands in the world; 0 when room 0 isn't a gate. Only when CanMaskGate().

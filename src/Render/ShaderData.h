@@ -20,11 +20,11 @@ namespace Render
 		Float4 remoteDirDirection[4];  // xyz: towards the light, w: scale of the space's lights and ambient
 		Float4 remoteAmbient[12];      // per room, rows of the 3x4 directional ambient matrix
 		Float4 portalClip;             // portal pass: world plane, kept where dot(P, n) >= w; 0 = off
-		Float4 roomDaylight[4];        // the street's light through each room's doorway (radiance)
+		Float4 roomDaylight[4];        // the street's light through each room's doorway (radiance), w: how far out the opening stands
 		Float4 frontFogParam;
 		Float4 frontFogNear;           // w: 1 when set
 		Float4 frontFogFar;
-		Float4 hostDaylight[4];        // each room's light into the player's space through its doorway (radiance)
+		Float4 hostDaylight[4];        // each room's light into the player's space through its doorway, as roomDaylight
 		struct Fog
 		{
 			Float4 param;      // as the engine's FogParam

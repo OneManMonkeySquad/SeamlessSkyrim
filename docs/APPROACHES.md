@@ -258,10 +258,15 @@ The game's own renderer draws the view out at full quality.
   sun. Its shadows fall on the street only; the room keeps its own unshadowed directional light.
 - **Fog:** the street's own fog.
 - **Light through the doorway:** the street lights the room through it (`SetHostDaylight`): the
-  outdoor ambient on a wall facing the street, times `[Portals] fStreetDoorwayLight` (8; at 1-4 it
-  didn't show in the Bannered Mare at noon, at 24 the whole hall was evenly bright), as an area
-  light the doorway's shape, unoccluded and unshadowed. Seen from the street within a few steps of
-  the doorway the room gets the same (`SetMergedDaylight`), so walking through changes nothing.
+  light on the street's ground (the outdoor ambient from above and the sun by its height, times the
+  image space's sunlight scale), times `[Portals] fStreetDoorwayLight` (3), as an area light the
+  doorway's size standing a doorway's height out in the street, unoccluded and unshadowed. The
+  first version took 8 times the outdoor ambient on a wall facing the street, from the doorway
+  itself: right at noon in the sun (at 1-4 it didn't show in the Bannered Mare, at 24 the whole
+  hall was evenly bright), but the ambient is as high on a foggy day as on a clear one, and at night
+  the floor at the threshold stood bright against the dark street. Seen from the street within a
+  few steps of the doorway the room gets the same (`SetMergedDaylight`), so walking through
+  changes nothing.
   Not the measured view as between interiors: looking out through the doorway and the street all
   round measure differently, and the light would step at the crossing. Fork only.
 - **Rain and snow:** the engine's precipitation update runs as outdoors while the street is
