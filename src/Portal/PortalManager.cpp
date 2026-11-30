@@ -2642,7 +2642,7 @@ namespace Portal::Manager
 			wchar_t buffer[32]{};
 			::GetPrivateProfileStringW(L"Portals", L"fDoorwayLight", L"4", buffer, static_cast<DWORD>(std::size(buffer)), ini.c_str());
 			SetDoorwayLight(std::wcstof(buffer, nullptr));
-			::GetPrivateProfileStringW(L"Portals", L"fStreetDoorwayLight", L"3", buffer, static_cast<DWORD>(std::size(buffer)), ini.c_str());
+			::GetPrivateProfileStringW(L"Portals", L"fStreetDoorwayLight", L"8", buffer, static_cast<DWORD>(std::size(buffer)), ini.c_str());
 			SetStreetDoorwayLight(std::wcstof(buffer, nullptr));
 		}
 		Portal::RemoteCell::slowLoadMs = static_cast<int>(::GetPrivateProfileIntW(L"Portals", L"iSlowLoadMs", 0, ini.c_str()));
@@ -3622,9 +3622,13 @@ namespace Portal::Manager
 		// room meets a bright one: the doorway's sides stayed dark against the bright hall in it.
 		float doorwayLight = 4.0f;
 		// How strongly the street lights a room through its open doorway ([Portals] fStreetDoorwayLight;
-		// 0: not at all), against the light on the street's ground (Render::StreetGroundLight). Set so
-		// that at noon in the sun the room looks as with 8 times the outdoor ambient, the first version.
-		float streetDoorwayLight = 3.0f;
+		// 0: not at all), against the street as drawn. 1, the light as measured, left the floor inside
+		// the Bannered Mare's door all but black next to the market at noon: the room has no light
+		// bouncing off the lit floor. At 8 its entrance looked lit by the street, by day and by night.
+		float streetDoorwayLight = 8.0f;
+		// The street as drawn against the light on its ground (Render::StreetGroundLight): measured
+		// 0.14 at noon in the sun, 0.36 overcast, 0.2 at night (Whiterun, NAT).
+		constexpr float kGroundToView = 0.2f;
 
 		// Seen from the street, how far a room is drawn as an eye used to the street sees it rather
 		// than as from inside: 0 within a few steps of its doorway, where walking in has to find the
@@ -3716,14 +3720,11 @@ namespace Portal::Manager
 		return mergeInteriors;
 	}
 
-	std::optional<InteriorDoorway> MergedInteriorDoorway()
+	std::optional<MeasuredDoorway> MergedDoorway()
 	{
 		auto* here = RE::PlayerCharacter::GetSingleton()->GetParentCell();
-		if (!here->IsInteriorCell()) {
-			return std::nullopt;
-		}
 		std::vector<Active> rooms;
-		if (const auto portal = ReadyPortal(); portal && MergedIndoors()) {
+		if (const auto portal = ReadyPortal(); portal && remote.merged) {
 			rooms.push_back(*portal);
 		}
 		for (const auto& beside : besideRooms) {
@@ -3745,8 +3746,8 @@ namespace Portal::Manager
 		const RE::NiPoint3 up{ 0.0f, 0.0f, mapping->halfHeight };
 		const auto         across = right * mapping->halfWidth;
 		const auto&        center = mapping->sourceCenter;
-		return InteriorDoorway{ { center - across - up, center + across - up, center - across + up, center + across + up }, center, mapping->inward,
-			here->GetFormID(), room.cell->GetFormID() };
+		return MeasuredDoorway{ { center - across - up, center + across - up, center - across + up, center + across + up }, center, mapping->inward,
+			SpaceOf(here), SpaceOf(room.cell) };
 	}
 
 	RE::FormID PictureWanted()
@@ -4465,24 +4466,31 @@ namespace Portal::Manager
 					// lit by its own lights alone, the room's entrance lay dim and warm against the bright
 					// street, from inside and from the steps. The same light from both sides, so walking
 					// through changes nothing; from across the street the street eye's light above takes
-					// over. As bright as the light on the street's ground rather than the measured
-					// view, which differs between looking out through the doorway and the street all
-					// round; the outdoor ambient alone (the first version) lit the room as brightly
-					// on a foggy day as at noon in the sun.
+					// over. As bright as the street is drawn (Snapshot::SpaceLight, kept by worldspace:
+					// through the doorway from inside, all round from the steps, eased between the
+					// two), so it follows the weather and the hour. Worked out from the weather
+					// instead, the outdoor ambient on a wall facing the street lit the room as
+					// brightly on a foggy day as at noon in the sun, and the light on the street's
+					// ground was still a few times off between noon, fog and night.
 					if (!indoors && streetDoorwayLight > 0.0f) {
-						const auto* outdoors = OutdoorImageSpace();
-						if (const auto ground = Render::StreetGroundLight(street ? a_portal.cell : here, outdoors ? outdoors->hdr.sunlightScale : 1.0f)) {
-							const float strength = SwingEase(swung, a_room.swing, a_room.opening) * streetDoorwayLight * (1.0f - away);
-							auto&       into = street ? host : daylight;
-							into[0] += ground->red * strength;
-							into[1] += ground->green * strength;
-							into[2] += ground->blue * strength;
+						auto*      streetCell = street ? a_portal.cell : here;
+						const auto measured = Portal::Snapshot::SpaceLight(SpaceOf(streetCell));
+						std::array<float, 3> light{};
+						if (measured) {
+							light = *measured;
+						} else {
+							// Not yet measured (indoors, the doorway not yet seen).
+							const auto* outdoors = OutdoorImageSpace();
+							if (const auto ground = Render::StreetGroundLight(streetCell, outdoors ? outdoors->hdr.sunlightScale : 1.0f)) {
+								light = { ground->red * kGroundToView, ground->green * kGroundToView, ground->blue * kGroundToView };
+							}
+						}
+						const float strength = SwingEase(swung, a_room.swing, a_room.opening) * streetDoorwayLight * (1.0f - away);
+						auto&       into = street ? host : daylight;
+						for (int i = 0; i < 3; ++i) {
+							into[i] += light[i] * strength;
 						}
 					}
-					// The street's light comes from an opening the doorway's size, a doorway's height
-					// out in the street: from the doorway itself it fell off within a step of the
-					// threshold. Between two rooms the doorway is the opening, as measured.
-					const float out = indoors ? 0.0f : 2.0f * mapping.halfHeight;
 					if (indoors && doorwayLight > 0.0f) {
 						const float open = SwingEase(swung, a_room.swing, a_room.opening) * doorwayLight;
 						const auto  hereLight = Portal::Snapshot::SpaceLight(here->GetFormID());
@@ -4494,8 +4502,8 @@ namespace Portal::Manager
 					}
 					a_room.lightIn = daylight;
 					a_room.lightOut = host;
-					::Render::Backend::SetMergedDaylight(a_slot, daylight.data(), out);
-					::Render::Backend::SetHostDaylight(a_slot, indoors || street ? host.data() : nullptr, out);
+					::Render::Backend::SetMergedDaylight(a_slot, daylight.data());
+					::Render::Backend::SetHostDaylight(a_slot, indoors || street ? host.data() : nullptr);
 				}
 				auto lighting = a_room.lighting;
 				if (lighting) {
@@ -4558,8 +4566,8 @@ namespace Portal::Manager
 			SendMergedDoor(a_slot, nullptr);
 			SendMergedLighting(a_slot, nullptr);
 			SendMergedFog(a_slot, nullptr);
-			::Render::Backend::SetMergedDaylight(a_slot, nullptr, 0.0f);
-			::Render::Backend::SetHostDaylight(a_slot, nullptr, 0.0f);
+			::Render::Backend::SetMergedDaylight(a_slot, nullptr);
+			::Render::Backend::SetHostDaylight(a_slot, nullptr);
 			a_room.door = 0;
 			a_room.daylight = 0.0f;
 			a_room.lightIn = {};

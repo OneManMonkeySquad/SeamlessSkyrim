@@ -258,17 +258,21 @@ The game's own renderer draws the view out at full quality.
   sun. Its shadows fall on the street only; the room keeps its own unshadowed directional light.
 - **Fog:** the street's own fog.
 - **Light through the doorway:** the street lights the room through it (`SetHostDaylight`): the
-  light on the street's ground (the outdoor ambient from above and the sun by its height, times the
-  image space's sunlight scale), times `[Portals] fStreetDoorwayLight` (3), as an area light the
-  doorway's size standing a doorway's height out in the street, unoccluded and unshadowed. The
-  first version took 8 times the outdoor ambient on a wall facing the street, from the doorway
-  itself: right at noon in the sun (at 1-4 it didn't show in the Bannered Mare, at 24 the whole
-  hall was evenly bright), but the ambient is as high on a foggy day as on a clear one, and at night
-  the floor at the threshold stood bright against the dark street. Seen from the street within a
-  few steps of the doorway the room gets the same (`SetMergedDaylight`), so walking through
-  changes nothing.
-  Not the measured view as between interiors: looking out through the doorway and the street all
-  round measure differently, and the light would step at the crossing. Fork only.
+  street as drawn, measured as between interiors (`Snapshot::SpaceLight`, kept by worldspace:
+  through the doorway from inside, all round from the steps, eased between the two), times
+  `[Portals] fStreetDoorwayLight` (8), as an area light the doorway's shape, unoccluded and
+  unshadowed. Seen from the street within a few steps of the doorway the room gets the same
+  (`SetMergedDaylight`), so walking through changes nothing. Until the street is measured, the light
+  on its ground worked out from the weather (`StreetGroundLight`) stands in. Tried and dropped:
+  - The outdoor ambient on a wall facing the street, times 8: right at noon in the sun, but the
+    ambient is as high on a foggy day as on a clear one, and at night the threshold stood bright
+    against the dark street.
+  - The light on the street's ground from the weather: the street as drawn is 0.14 of it at noon
+    in the sun, 0.36 overcast and 0.2 at night (Whiterun, NAT), so it was still a few times off.
+  - The area light a doorway's height or two out in the street, for a softer falloff: the
+    doorway's sides and the floor just inside stayed dark and the far walls took the light.
+  - 1 (the light as measured): the entrance all but black next to the market at noon, the room
+    having no light bounced off its lit floor. Fork only.
 - **Rain and snow:** the engine's precipitation update runs as outdoors while the street is
   merged (`PrecipitationUpdateHook`); the fork's particle shader keeps the rain to the street's
   side of the doorway and lights it with the street's light. Without Community Shaders the native

@@ -24,7 +24,10 @@ Open bugs and things not tried. A fixed one comes out.
   gone, no crash log; the plugin log ends with the release and the `coc`.
   Again 2026-11-29 (AE): `coc WinterholdCollegeHallofTheElements` from the College yard seconds
   after walking out of the hall (tcl on), 0% CPU; the log ends with the Arcanaeum attached and
-  merged after the `coc`.
+  merged after the `coc`. Twice more on 2026-11-30 (AE, 1.9.1 fork): `place_go
+  bannered-mare-door-out` from the market with the Mare merged into it, once right after loading
+  a save there; the log ends with "merge failed: nothing to merge". Switching portals off for the
+  `coc` (`portals_enable false`) avoids it.
 - SE 1.5.97, 2026-11-28: loading a save (`load_game`) from inside the Bannered Mare right after
   saving there, the street kept attached from walking in (`keepStreet`, since off): a crash at a
   null call (trainwreck: SkyrimSE.exe+026CCD4 `test byte ptr [rdi+40h],1`, from +01D50B4,

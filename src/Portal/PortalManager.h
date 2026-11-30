@@ -116,16 +116,17 @@ namespace Portal::Manager
 	// through it (1: the light as measured, 0: not at all).
 	void SetDoorwayLight(float a_scale);
 	// [Portals] fStreetDoorwayLight: how strongly the street lights a room through its open doorway,
-	// seen from inside or from close by outside (1: the light on the street's ground).
+	// seen from inside or from close by outside (1: the street as drawn).
 	void SetStreetDoorwayLight(float a_scale);
 	// [Portals] bMergeInteriors, for A/B comparisons: off, a room behind a door between two interiors
 	// is drawn by the portal pass.
 	void SetMergeInteriors(bool a_on);
 	[[nodiscard]] bool MergeInteriors();
-	// A room merged into the interior the player is in: its doorway (corners, centre, and the direction
-	// into the room) and the two spaces, for measuring the light each gives off (Snapshot::MeasureSpaces).
-	// With several merged, each in turn, one a call.
-	struct InteriorDoorway
+	// A space merged behind a door: its doorway (corners, centre, and the direction into the space)
+	// and the two spaces, for measuring the light each gives off (Snapshot::MeasureSpaces). A space
+	// is an interior's cell or the outdoors' worldspace: the street measured through a doorway from
+	// inside and all round from its steps is one light. With several merged, each in turn, one a call.
+	struct MeasuredDoorway
 	{
 		std::array<RE::NiPoint3, 4> corners;
 		RE::NiPoint3                center;
@@ -133,7 +134,7 @@ namespace Portal::Manager
 		RE::FormID                  here = 0;
 		RE::FormID                  behind = 0;
 	};
-	[[nodiscard]] std::optional<InteriorDoorway> MergedInteriorDoorway();
+	[[nodiscard]] std::optional<MeasuredDoorway> MergedDoorway();
 	// Render: the door whose room waits to be merged until the portal pass has drawn its doorway
 	// picture with the capture camera (Portal::Snapshot::CameraPictureWanted), or 0.
 	[[nodiscard]] RE::FormID PictureWanted();

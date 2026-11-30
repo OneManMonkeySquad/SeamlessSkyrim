@@ -64,9 +64,7 @@ namespace
 		bool  hasLighting = false;
 		float lighting[19]{};  // as SetMergedLighting takes it
 		float daylight[3]{};
-		float daylightOut = 0.0f;
 		float hostDaylight[3]{};
-		float hostDaylightOut = 0.0f;
 		bool  hasFog = false;
 		float fog[10]{};  // as SetMergedFog takes it
 	};
@@ -138,8 +136,8 @@ namespace
 				}
 			}
 			if (room.enabled) {
-				data.roomDaylight[slot] = Working(room.daylight, room.daylightOut);
-				data.hostDaylight[slot] = Working(room.hostDaylight, room.hostDaylightOut);
+				data.roomDaylight[slot] = Working(room.daylight, 0.0f);
+				data.hostDaylight[slot] = Working(room.hostDaylight, 0.0f);
 			}
 			if (room.enabled && room.hasFog) {
 				auto& fog = data.remoteFog[slot];
@@ -356,26 +354,24 @@ namespace Render::Backend
 		}
 	}
 
-	void SetMergedDaylight(int a_room, const float* a_daylight, float a_out)
+	void SetMergedDaylight(int a_room, const float* a_daylight)
 	{
 		if (kind == Kind::kCommunityShaders && a_room >= 0 && a_room < MergedRooms()) {
 			std::ranges::fill(state.rooms[a_room].daylight, 0.0f);
 			if (a_daylight) {
 				std::copy_n(a_daylight, 3, state.rooms[a_room].daylight);
 			}
-			state.rooms[a_room].daylightOut = a_out;
 			SendWorld();
 		}
 	}
 
-	void SetHostDaylight(int a_room, const float* a_daylight, float a_out)
+	void SetHostDaylight(int a_room, const float* a_daylight)
 	{
 		if (kind == Kind::kCommunityShaders && a_room >= 0 && a_room < MergedRooms()) {
 			std::ranges::fill(state.rooms[a_room].hostDaylight, 0.0f);
 			if (a_daylight) {
 				std::copy_n(a_daylight, 3, state.rooms[a_room].hostDaylight);
 			}
-			state.rooms[a_room].hostDaylightOut = a_out;
 			SendWorld();
 		}
 	}

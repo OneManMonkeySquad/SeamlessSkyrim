@@ -2617,7 +2617,7 @@ namespace
 		// lost its picture.
 		auto* scene = RE::BSGraphics::Renderer::GetSingleton()->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN].SRV;
 		Portal::Snapshot::MeasureScene(scene, view.width, view.height);
-		if (const auto doorway = Portal::Manager::MergedInteriorDoorway()) {
+		if (const auto doorway = Portal::Manager::MergedDoorway()) {
 			// With the camera through the doorway (walking in), the room is all round it and the
 			// player's space is what the doorway shows.
 			const auto offset = view.eye - doorway->center;
