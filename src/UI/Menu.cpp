@@ -300,6 +300,19 @@ namespace
 		if (ImGui::Button(T::Label("door.swing_reset"))) {
 			Portal::Doors::SetSwingDegrees(pair.key->GetFormID(), Portal::Doors::kSwingDegrees);
 		}
+
+		ImGui::NewLine();
+
+		Wrapped("door.leaves_help");
+		auto leaves = Portal::Doors::LeavesShifted(pair.key->GetFormID());
+		bool leavesMoved = ImGui::SliderFloat(T::Label("door.leaves_middle"), &leaves.middle, -20.0f, 40.0f, "%.1f");
+		leavesMoved |= ImGui::SliderFloat(T::Label("door.leaves_further"), &leaves.further, -40.0f, 40.0f, "%.1f");
+		if (leavesMoved) {
+			Portal::Doors::SetLeavesShifted(pair.key->GetFormID(), leaves);
+		}
+		if (ImGui::Button(T::Label("door.leaves_reset"))) {
+			Portal::Doors::SetLeavesShifted(pair.key->GetFormID(), {});
+		}
 	}
 }
 

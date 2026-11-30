@@ -78,6 +78,17 @@ namespace Portal::Doors
 	[[nodiscard]] float SwingDegrees(RE::FormID a_door);
 	void                SetSwingDegrees(RE::FormID a_door, float a_degrees);
 
+	// Where the pair's door leaves stand open (the menu, stored with the correction), in game units,
+	// moved as far as they have swung: the door on the player's side swings into the other side's
+	// frame, made for the other door, and can stand in it.
+	struct LeafShift
+	{
+		float middle = 0.0f;   // each leaf from its hinge towards the doorway's middle
+		float further = 0.0f;  // into the side the door opens into
+	};
+	[[nodiscard]] LeafShift LeavesShifted(RE::FormID a_door);
+	void                    SetLeavesShifted(RE::FormID a_door, const LeafShift& a_shift);
+
 	// The pair's portal switched off (the menu, stored with the correction): an ordinary door
 	// again, with its loading screen. Either door of the pair may be passed.
 	[[nodiscard]] bool PortalOff(RE::FormID a_door);

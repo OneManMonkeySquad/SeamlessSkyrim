@@ -45,5 +45,9 @@
 	"door.up": "Up",
 	"door.shift_reset": "Reset position",
 	"door.swing": "How far it opens (degrees)",
-	"door.swing_reset": "Reset"
+	"door.swing_reset": "Reset",
+	"door.leaves_help": "Where the open door stands, if it sticks into the doorframe (game units; it moves there as it opens):",
+	"door.leaves_middle": "Towards the middle of the doorway",
+	"door.leaves_further": "Further into the side it opens to",
+	"door.leaves_reset": "Reset door position"
 }

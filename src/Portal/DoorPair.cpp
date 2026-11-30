@@ -505,6 +505,7 @@ namespace Portal::Doors
 	void Swing(RE::TESObjectREFR* a_door, const RE::NiPoint3& a_room, float a_amount, RE::FormID a_settings)
 	{
 		const float degrees = SwingDegrees(a_settings);
+		const auto  leafShift = LeavesShifted(a_settings);
 		auto* door3D = a_door ? a_door->Get3D() : nullptr;
 		if (!door3D || !a_door->GetBaseObject()) {
 			return;
@@ -576,8 +577,16 @@ namespace Portal::Doors
 			RE::NiTransform    turn;  // in the door's space
 			turn.rotate = RE::NiMatrix3({ c, -s, 0.0f }, { s, c, 0.0f }, { 0.0f, 0.0f, 1.0f });
 			turn.translate = hinge - turn.rotate * hinge;
+			// Moved as set for the pair (LeafShift), as far as it has swung: the door on the player's
+			// side swings into the other side's frame, which wasn't made for it. Shut it stands where
+			// it always does.
+			{
+				RE::NiPoint3 towardsMiddle = free;
+				towardsMiddle.Unitize();
+				turn.translate += (towardsMiddle * leafShift.middle + roomFlat * leafShift.further) * (a_amount / closedWorld.scale);
+			}
 			const float thinHalf = wideX ? 0.5f * (leaf.box.max.y - leaf.box.min.y) : 0.5f * (leaf.box.max.x - leaf.box.min.x);
-			reach = std::max(reach, (turn.rotate * free).Dot(roomFlat) + thinHalf);
+			reach = std::max(reach, std::max((turn * hinge - hinge).Dot(roomFlat), (turn * (hinge + free) - hinge).Dot(roomFlat)) + thinHalf);
 			{
 				auto across = toWorld.rotate * (turn.rotate * RE::NiPoint3{ wideX ? 1.0f : 0.0f, wideX ? 0.0f : 1.0f, 0.0f });
 				across.z = 0.0f;
@@ -824,6 +833,7 @@ namespace Portal::Doors
 		std::mutex                            correctionsLock;
 		std::unordered_map<RE::FormID, float> corrections;  // under correctionsLock
 		std::unordered_map<RE::FormID, float> swingDegrees;  // under correctionsLock
+		std::unordered_map<RE::FormID, LeafShift> leafShifts;  // under correctionsLock
 		std::unordered_set<RE::FormID>        portalsOff;   // under correctionsLock, keyed by CorrectionDoor
 		std::unordered_set<RE::FormID>        opensInward;  // under correctionsLock, keyed by CorrectionDoor
 		std::unordered_set<RE::FormID>        alwaysOpen;   // under correctionsLock, keyed by CorrectionDoor
@@ -934,6 +944,13 @@ namespace Portal::Doors
 			// the measured panel neither means the same, so they are left unread, as is [DoorHinge],
 			// the other end of the leaf for a hinge, which a smaller swing angle made unneeded.
 			each(L"DoorSwing", [](RE::FormID a_door, const wchar_t* a_value) { swingDegrees[a_door] = std::wcstof(a_value, nullptr); });
+			// [DoorLeaves] =towards the middle,further in
+			each(L"DoorLeaves", [](RE::FormID a_door, const wchar_t* a_value) {
+				LeafShift shift;
+				if (std::swscanf(a_value, L"%f,%f", &shift.middle, &shift.further) == 2) {
+					leafShifts[a_door] = shift;
+				}
+			});
 			// [DoorPortal] =0: the pair's portal switched off.
 			each(L"DoorPortal", [](RE::FormID a_door, const wchar_t* a_value) {
 				if (std::wcstol(a_value, nullptr, 10) == 0) {
@@ -977,6 +994,7 @@ namespace Portal::Doors
 			for (const auto door : tuned) {
 				corrections.erase(door);
 				swingDegrees.erase(door);
+				leafShifts.erase(door);
 				portalsOff.erase(door);
 				opensInward.erase(door);
 				alwaysOpen.erase(door);
@@ -984,8 +1002,8 @@ namespace Portal::Doors
 				shifts.erase(door);
 			}
 			Apply(tunings);
-			logger::info("portal: {} door turn(s), {} door shift(s), {} swing angle(s), {} portal(s) off, {} opening inward, {} always open, {} gate(s) with a picture from afar loaded; {} door(s) tuned by the player",
-				corrections.size(), shifts.size(), swingDegrees.size(), portalsOff.size(), opensInward.size(), alwaysOpen.size(), farPicture.size(), tuned.size());
+			logger::info("portal: {} door turn(s), {} door shift(s), {} swing angle(s), {} leaf shift(s), {} portal(s) off, {} opening inward, {} always open, {} gate(s) with a picture from afar loaded; {} door(s) tuned by the player",
+				corrections.size(), shifts.size(), swingDegrees.size(), leafShifts.size(), portalsOff.size(), opensInward.size(), alwaysOpen.size(), farPicture.size(), tuned.size());
 		}
 
 		RE::NiTransform TurnAround(float a_radians, const RE::NiPoint3& a_center)
@@ -1052,6 +1070,9 @@ namespace Portal::Doors
 		const float swing = SwingDegrees(a_door);
 		const auto  swingValue = std::format(L"{:.0f}", swing);
 		::WritePrivateProfileStringW(L"DoorSwing", wkey.c_str(), swing != kSwingDegrees ? swingValue.c_str() : nullptr, file.c_str());
+		const auto leaves = LeavesShifted(a_door);
+		const auto leavesValue = std::format(L"{:.1f},{:.1f}", leaves.middle, leaves.further);
+		::WritePrivateProfileStringW(L"DoorLeaves", wkey.c_str(), leaves.middle != 0.0f || leaves.further != 0.0f ? leavesValue.c_str() : nullptr, file.c_str());
 		const auto shift = Shift(a_door);
 		const auto shiftValue = std::format(L"{:.1f},{:.1f},{:.1f}", shift.x, shift.y, shift.z);
 		const bool shifted = shift.x != 0.0f || shift.y != 0.0f || shift.z != 0.0f;
@@ -1197,6 +1218,21 @@ namespace Portal::Doors
 		std::scoped_lock lock(correctionsLock);
 		LoadCorrections();
 		swingDegrees[a_door] = a_degrees;
+	}
+
+	LeafShift LeavesShifted(RE::FormID a_door)
+	{
+		std::scoped_lock lock(correctionsLock);
+		LoadCorrections();
+		const auto it = leafShifts.find(a_door);
+		return it != leafShifts.end() ? it->second : LeafShift{};
+	}
+
+	void SetLeavesShifted(RE::FormID a_door, const LeafShift& a_shift)
+	{
+		std::scoped_lock lock(correctionsLock);
+		LoadCorrections();
+		leafShifts[a_door] = a_shift;
 	}
 
 	Mapping Compute(const Manager::Active& a_portal)

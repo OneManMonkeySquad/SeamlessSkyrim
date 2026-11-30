@@ -42,10 +42,12 @@ Of a pair's two doors only the player's side's is drawn, swung into the space th
 (`OpensAway`); the other stays hidden, also while shut. Across the doorway its leaves aren't masked
 (`IsUnmaskedShape`) and the composites count their boxes as the player's space (`SetDoorLeaves`,
 `SeamlessPixelSpace`); the portal's picture is put behind them (`DrawDoorQuad`, the doorway masked
-as a gate's, `UpdateGateMask`). Walking through, the other door takes the swing over
-(`TakeOver`). Dropped: the door of the space it opens into swung, the other hidden: from inside
-Belethor's the doorway's door changed from the room's to the street's sunlit one at the first and
-last frame of every swing, its leaves cut at the door plane. City gates keep that rule (two gates
+as a gate's, `UpdateGateMask`). Swung into the other side's frame, made for the other door, its
+leaves can stand in it: the menu moves them per pair as they open (`LeafShift`, `[DoorLeaves]`).
+Walking through, the other door takes the swing over (`TakeOver`). Dropped: the door of the space
+it opens into swung, the other hidden: from inside Belethor's the doorway's door changed from the
+room's to the street's sunlit one at the first and last frame of every swing, its leaves cut at
+the door plane. City gates keep that rule (two gates
 20 units apart, at two sizes, always open). Who holds a door's swing, in hand-over order: its
 stand-in (`UpdateStandIns`), the portal (`OpenDoor`), the merged room (`UpdateMerged`); let go,
 `LetGoOf` keeps it 3 s for the next. The door walked out of is hidden until its portal is ready

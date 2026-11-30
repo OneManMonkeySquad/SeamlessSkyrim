@@ -1478,7 +1478,7 @@ namespace Bridge
 				 result["target"] = target ? std::format("{:08X}", target->GetFormID()) : "";
 				 return result;
 			 } } },
-			// Tests: the turn and shift of the current door pair (as the in-game menu sets them).
+			// Tests: the turn, shift and leaf shift of the current door pair (as the in-game menu sets them).
 			{ "door_correction", { [](const json& a) {
 				 const auto portal = Portal::Manager::CurrentPortal();
 				 auto*      source = portal ? RE::TESForm::LookupByID<RE::TESObjectREFR>(portal->sourceDoor) : nullptr;
@@ -1494,9 +1494,14 @@ namespace Bridge
 					 const auto& v = a.at("shift");
 					 Portal::Doors::SetShift(key->GetFormID(), { v.at(0).get<float>(), v.at(1).get<float>(), v.at(2).get<float>() });
 				 }
+				 if (a.contains("leaves")) {
+					 const auto& v = a.at("leaves");
+					 Portal::Doors::SetLeavesShifted(key->GetFormID(), { v.at(0).get<float>(), v.at(1).get<float>() });
+				 }
 				 const auto shift = Portal::Doors::Shift(key->GetFormID());
+				 const auto leaves = Portal::Doors::LeavesShifted(key->GetFormID());
 				 return json{ { "key", std::format("{:08X}", key->GetFormID()) }, { "turn", Portal::Doors::Correction(key->GetFormID()) },
-					 { "shift", { shift.x, shift.y, shift.z } } };
+					 { "shift", { shift.x, shift.y, shift.z } }, { "leaves", { leaves.middle, leaves.further } } };
 			 } } },
 			// Diagnostics: the sky's precipitation (rain, snow) and where its geometry hangs.
 			{ "precip", { [](const json&) {

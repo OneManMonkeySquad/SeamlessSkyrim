@@ -277,7 +277,8 @@ town falls between screenshots):
   then `activate {ref}` on the door; the MCP `activate` returns too late for the start of the
   swing. It also leaves the camera turned: `camera_view {firstPerson: true}` and
   `player.setangle` before the next picture. Bridge `doors {force: 0|1|2}` sets the global door
-  setting for the session (2: every door shut until used).
+  setting for the session (2: every door shut until used). A route puts it back; a script must:
+  left at 2, the user played on with every always-open door shutting after its use.
 - Not with `tfc` to watch a door from where the player isn't: the free camera stops the
   player's update, which drives `Manager::Update`, so no portal is let go or swung meanwhile.
   Behind a wall, teleport there and back and capture on return (route
