@@ -1407,6 +1407,21 @@ namespace Portal
 			reinterpret_cast<Step_t>(vtable[0x32])(a_world, a_arg);
 		}
 
+		// A worldspace's Havok world only holds what lies within its broadphase, ±73728 units around a
+		// centre the engine moves along with the player (ID 19196, each frame, for the world it steps).
+		// Indoors nothing moved it for the street: at the College of Winterhold (114000, 111000) all of
+		// it lay outside, every body overlapping every other and nobody standing on anything; the
+		// people walking in the yard seen from the Hall of the Elements fell through it. Moved only
+		// once the street is far enough from the centre, as the engine does.
+		void Recenter(RE::bhkWorld* a_world, const RE::TESObjectCELL* a_cell)
+		{
+			using Recenter_t = bool (*)(RE::bhkWorld*, const RE::hkVector4&);
+			static REL::Relocation<Recenter_t> recenter{ REL::RelocationID(76759, 78632) };
+			const auto* coordinates = const_cast<RE::TESObjectCELL*>(a_cell)->GetCoordinates();
+			const float scale = RE::bhkWorld::GetWorldScale();
+			recenter(a_world, RE::hkVector4((coordinates->cellX + 0.5f) * 4096.0f * scale, (coordinates->cellY + 0.5f) * 4096.0f * scale, 0.0f, 0.0f));
+		}
+
 		// Under stepLock: each remote world once, one after the other (Havok isn't built for two
 		// worlds stepping at once), never the one the engine just stepped (a_stepped).
 		// A street's world (a whole worldspace's) is stepped at the end of the frame whatever the
@@ -1421,6 +1436,9 @@ namespace Portal
 					continue;
 				}
 				if (world && world != a_stepped && std::ranges::find(done, world) == done.end()) {
+					if (!cell->IsInteriorCell()) {
+						Recenter(world, cell);
+					}
 					Step(world, 0);
 					done.push_back(world);
 				}

@@ -360,6 +360,12 @@ the end. These were expensive to find. Add new ones in the same change that need
   - A street's world (seen from indoors) is stepped at the end of the frame in either mode; in
     the job it was never tried.
   - `bhkWorld+0xC701` is the active flag, read only by the step.
+  - A worldspace's world (`bhkWorldM`) holds only what lies within its broadphase, ±73728 units
+    around a centre (+0xC5B0, Havok units) that the engine moves along with the player for the
+    world it steps (ID 19196 → ID 78632, which shifts only past a threshold, through ID 77837).
+    Outside it every body overlaps every other (~100 collision entries on one NPC), contacts give
+    no support, and NPCs fall through the floor while a ray down still hits it. Seen from indoors
+    at the College of Winterhold (x 114000) the street lay outside until re-centred (`Recenter`).
 - **Collision filter:** `bhkCollisionFilter`'s pair filter is at vtable offset 0x10, its ray
   filter at 0x28. Havok returns `hkBool` through a hidden pointer: a `bool` signature crashed.
 - **`bhkWorld::PickObject`** with a char-controller filter still hits bodies on the non-collidable
