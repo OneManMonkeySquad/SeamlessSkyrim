@@ -7,6 +7,7 @@
   doorway no longer takes the light and fog of the room shown there before.
 - The open door's menu sliders are translated.
 - Hooks will now exit instead of silently failing.
+- Fixed geometry missing after quickload.
 
 ## 0.9.2
 
