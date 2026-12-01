@@ -4,6 +4,7 @@
 #include "Bridge/Perf.h"
 
 #include "Portal/CameraLimit.h"
+#include "Portal/WeatherSounds.h"
 #include "Portal/PortalManager.h"
 #include "Portal/PortalRender.h"
 #include "Portal/Travel.h"
@@ -108,6 +109,7 @@ namespace
 				const Perf::Scope scope("manager update");
 				Portal::Manager::Update(a_delta);
 				Portal::Travel::Update();
+				Portal::WeatherSounds::Update();
 			}
 			const auto approach = Portal::Manager::CameraLimit();
 			const auto leave = Portal::Travel::CameraLimit();

@@ -8,6 +8,7 @@
 #include "Bridge/Sampler.h"
 #include "Portal/DoorPair.h"
 #include "Portal/DoorUse.h"
+#include "Portal/WeatherSounds.h"
 #include "Portal/DoorwaySnapshot.h"
 #include "Portal/LightScene.h"
 #include "Portal/MergedCull.h"
@@ -1533,6 +1534,35 @@ namespace Bridge
 							 shader && shader->GetRTTI() ? shader->GetRTTI()->name : "-", chain);
 					 }
 				 }
+				 // The sky's weather sounds (Sky::skySoundList, built by ID 26264, played by ID 26235).
+				 struct SkySound
+				 {
+					 RE::BSSoundHandle handle;   // 00
+					 RE::TESWeather*   weather;  // 10
+					 std::uint32_t     type;     // 18, TESWeather::SoundType
+					 RE::FormID        sound;    // 1C
+					 std::uint32_t     state;    // 20, the top bit: done with
+				 };
+				 json sounds = json::array();
+				 if (sky && sky->skySoundList) {
+					 for (auto* entry : *sky->skySoundList) {
+						 const auto* skySound = reinterpret_cast<const SkySound*>(entry);
+						 // A sound's own conditions (an audio mod's "not in an interior") silence it however the sky plays it.
+						 auto*       form = RE::TESForm::LookupByID<RE::BGSSoundDescriptorForm>(skySound->sound);
+						 auto*       standard = form ? skyrim_cast<RE::BGSStandardSoundDef*>(form->soundDescriptor) : nullptr;
+						 auto*       player = RE::PlayerCharacter::GetSingleton();
+						 std::string conditions = !standard || !standard->conditions ? "none" : (*standard->conditions)(player, player) ? "pass" : "fail";
+						 for (auto* item = standard && standard->conditions ? standard->conditions->head : nullptr; item; item = item->next) {
+							 // Function 300 is IsInInterior.
+							 conditions += std::format(" [function {} op {} {}]", static_cast<int>(item->data.functionData.function.get()), static_cast<int>(item->data.flags.opCode),
+								 item->data.comparisonValue.f);
+						 }
+						 sounds.push_back(std::format("{:08X} type {} weather {:08X} playing {} state {:X} conditions {}", skySound->sound, skySound->type,
+							 skySound->weather ? skySound->weather->GetFormID() : 0, skySound->handle.IsPlaying(), skySound->state, conditions));
+					 }
+				 }
+				 result["skySounds"] = sounds;
+				 result["doorwayRain"] = Portal::WeatherSounds::Describe();
 				 return result;
 			 } } },
 			// Diagnostics / measuring: the merged room's cull (Portal/MergedCull.h), mode 0-3, rooms

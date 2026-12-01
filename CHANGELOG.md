@@ -2,6 +2,10 @@
 
 ## Latest
 
+- Indoors, the street's rain is heard through an open doorway: as loud as outside in the doorway,
+  fading deeper into the room and as the door swings shut. With Audio Overhaul for Skyrim's
+  outdoor rain too.
+
 ## 0.9.4
 
 - With Precision loaded the game no longer stops at startup when another mod has patched the

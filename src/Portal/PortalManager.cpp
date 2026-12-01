@@ -21,6 +21,7 @@
 #include "Portal/ShapeSet.h"
 #include "Portal/StreetLOD.h"
 #include "Portal/WaterReflections.h"
+#include "Portal/WeatherSounds.h"
 #include "Probe.h"
 #include "Render/Backend.h"
 #include "Render/DoorwayPlanes.h"
@@ -2812,6 +2813,7 @@ namespace Portal::Manager
 		Portal::CameraLimit::Install();
 		Portal::StreetLOD::Install();
 		Portal::WaterReflections::Install();
+		Portal::WeatherSounds::Install();
 		MergedCull::Install();
 		Portal::Doors::InstallPromptHook(::GetPrivateProfileIntW(L"Portals", L"bPromptNamesDoor", 1, ini.c_str()) != 0);
 		RE::ScriptEventSourceHolder::GetSingleton()->AddEventSink<RE::TESActivateEvent>(&activateSink);
@@ -3914,6 +3916,32 @@ namespace Portal::Manager
 	bool DoorwayOpen()
 	{
 		return openDoorSwing > 0.0f;
+	}
+
+	std::optional<OutdoorsDoorway> DoorwayToOutdoors()
+	{
+		auto*      here = RE::PlayerCharacter::GetSingleton()->GetParentCell();
+		const auto portal = GetActive();
+		if (!here || !here->IsInteriorCell() || !portal || portal->cell->IsInteriorCell()) {
+			return std::nullopt;
+		}
+		// Merged, the street's door is swung by the merge (UpdateMerged); before, by OpenDoor.
+		if (!remote.merged && openDoor.door != portal->sourceDoor) {
+			return std::nullopt;
+		}
+		const float swing = remote.merged ? primaryRoom->swing : openDoorSwing;
+		const bool  opening = remote.merged ? primaryRoom->opening : openDoorOpening;
+		auto*       outside = Lookup(portal->linkedDoor);
+		const auto  mapping = Doors::TryCompute(*portal);
+		if (swing <= 0.0f || !mapping) {
+			return std::nullopt;
+		}
+		return OutdoorsDoorway{ mapping->sourceCenter, SwingEase(Lookup(portal->sourceDoor), swing, opening), outside };
+	}
+
+	bool SkyDomeLent()
+	{
+		return skyModeChange && RE::PlayerCharacter::GetSingleton()->GetParentCell() == skyModeChange->interior;
 	}
 
 	bool ToneBlendOn()

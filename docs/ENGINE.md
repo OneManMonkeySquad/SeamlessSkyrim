@@ -715,7 +715,22 @@ the end. These were expensive to find. Add new ones in the same change that need
   `Sky::mode` is 2 (dome only; the Bannered Mare), elsewhere 1 (interior, the sky's nodes culled;
   Understone Keep in the base game). `Sky::SetMode` (ID 26222, SE 25679; `(Sky*, mode)`) sets the
   mode and culls or shows the nodes for it; the engine calls it on entering a cell. A mod can give
-  an interior the sky (Understone Keep had it in the AE test load order).
+  an interior the sky (Understone Keep had it in the AE test load order; Honningbrew Meadery and
+  Elgrim's Elixirs are in dome-only mode there too, portals off).
+- **Weather sounds** play in full and dome-only mode only, through the whole space.
+  `Sky::SetMode` drops the sky's sounds (ID 26290, a hard stop) and builds the current and last
+  weather's again (ID 26264, flags 0x80A, 0xA for thunder; `Sky::skySoundList`, entries of 0x28:
+  handle, weather +0x10, type +0x18, sound form +0x1C). The sky's sound update (ID 26235, SE 25688)
+  stops them in interior mode, else sets each one's volume through ID 26217 (SE 25674,
+  `(SkySound*, float)`: builds the handle if invalid, fade-in play over 1 s, `SetVolume` on a
+  change). Rain's volume: the current weather's `(pct - begin) / (1 - begin)` past its
+  precipitation begin, the last weather's `1 - pct / end` (begin, end = byte x 0.0039176475, end
+  + 0.001). So walking out, the outdoors' sounds restart from silence over a second.
+- **A sound's conditions** are judged on the player when the sound is built
+  (`BGSStandardSoundDef::DoResolve`, ID 21324, from `GetSoundHandle`), not while it plays. Audio
+  Overhaul for Skyrim keeps outdoor rain and wind to `IsInInterior == 0` (function 300), Reverb
+  Interior Sounds Expansion adds muffled rain with `IsInInterior == 1`: indoors the sky's outdoor
+  rain doesn't play, whatever its mode.
 - **The street can stay attached** when the player goes in (the grid's nine cells).
 - **Animated references are run only in the player's cells.** TES (ID 13325) does it each frame
   for the interior the player is in, or else for the grid's cells. A cell's animated references

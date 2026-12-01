@@ -2,7 +2,6 @@
 - Transition physics setup (guess) failing
 - Dynamic Wind (DynamicWind.dll) drives the sky's wind outdoors only: with it, the rain through a doorway seen from a room loaded into keeps the weather's own wind speed and the last angle, and changes on walking out
 - In a storm (0010A241) the street through the Bannered Mare's doorway is dark and clear, outside it is bright with fog (`bannered-mare-rain-walk-out`)
-- Could play rain audio from the portal inside
 - Open Shaders: No fog in Whiterun gate portal
 - Stand-in pictures in unmerged doorways count as the player's space when the light is measured
 - kGroundToView (0.2) not checked with Linear Lighting: the street's light through a door before the street is first measured

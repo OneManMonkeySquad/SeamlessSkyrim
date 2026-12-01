@@ -73,6 +73,19 @@ namespace Portal::Manager
 	[[nodiscard]] bool PortalPassShown();
 	// The portal's door stands (at least partly) open; shut, the portal isn't drawn on it.
 	[[nodiscard]] bool DoorwayOpen();
+	// Main thread: the player is indoors and the portal's door opens onto the outdoors, standing
+	// (at least partly) open: the middle of its doorway, how far it stands open (0..1) and the door
+	// of the pair outside.
+	struct OutdoorsDoorway
+	{
+		RE::NiPoint3       center;
+		float              open;
+		RE::TESObjectREFR* outside;
+	};
+	[[nodiscard]] std::optional<OutdoorsDoorway> DoorwayToOutdoors();
+	// Main thread: the interior the player is in shows the sky's dome only for the street merged
+	// into it, not of its own (see ShowSkyDome).
+	[[nodiscard]] bool SkyDomeLent();
 	// Main thread: what using the door does, for its prompt: nothing (it stands open), shut it
 	// (someone opened it, DoorUse), open it, or the engine's (not a seamless door: it loads).
 	enum class DoorPrompt

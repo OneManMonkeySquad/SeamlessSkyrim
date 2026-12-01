@@ -319,6 +319,11 @@ The game's own renderer draws the view out at full quality.
   turned as the street is drawn turned; the fork's particle shader keeps the rain to the street's
   side of the doorway and lights it with the street's light. Without Community Shaders the native
   mask cuts it at the doorway.
+- **Rain's sound** (`WeatherSounds`): the weather's own rain loops played by the plugin while a
+  door onto the outdoors stands open, by distance to its doorway and how far the door is open,
+  their conditions judged on the door outside (ENGINE.md, weather sounds). The sky's own sounds
+  are silenced in an interior given the dome only for the merge. Not tried: the sky's update run
+  as outdoors with its volumes scaled (the outdoor rain's conditions still fail on the player).
 - **Doors:** the room's door is drawn, by default swung out into the street (above). What closes the doorway
   behind the door (Belethor's backing panel) is left to the mask (ENGINE.md, Doors).
 - **Doorway pictures** of other doors standing open are drawn by neither backend, after the
