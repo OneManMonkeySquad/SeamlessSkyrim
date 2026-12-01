@@ -75,6 +75,13 @@ the end. These were expensive to find. Add new ones in the same change that need
   - Walking out once, Markarth's ground statics (`MrkDocksideLand01`, temporary references of
     MarkarthMines) became persistent references of a runtime cell `FF000A96 'Wilderness'`, whose 3D
     hangs under `TES::objRoot` outdoors. Why isn't known.
+  - WhiterunWorld has such a runtime cell too (`FF000A96`, its node at cell 0,0 under `objRoot`):
+    Dragonsreach's entrance (00056ABF), its bridge and the walls round it are filed under it. It
+    counts as attached only some frames after the player arrives outdoors. ID 19165 hangs a
+    reference into it, and that survives loading a save.
+  - A persistent reference with 3D that hangs nowhere stays so: no attach and no load of a save
+    hangs or reloads it (the engine sees it has 3D). Bridge `scene_check` lists them ("hangs
+    nowhere"); `re_call 19165 [{cell}, {ref}, {bool: true}, {bool: false}]` puts one back.
 - **Land meshes** are built only when a cell is loaded into the engine's own grid (IDs 13285 and
   13427 call it right after 19063). A remote cell needs it called itself (`RemoteCell::AttachOne`),
   ~1 ms a land; it can come frames after the attach.

@@ -596,7 +596,6 @@ namespace Portal
 		roundPersistent.clear();
 		attachedAt = std::chrono::steady_clock::now();
 		handedOver.clear();
-		handedPersistent.clear();
 		// A cell still loaded from the player's visit (they just came through the door) has nothing
 		// left to build; the long wait is for cells whose 3D is being loaded now.
 		bool preloaded = Cell3D(a_cell) != nullptr;
@@ -1055,12 +1054,21 @@ namespace Portal
 		// attaches it again when the player comes back out. Only if it is still ours: if the
 		// engine has hung it into the world again meanwhile (the player came back out another
 		// way), taking it off its parent would leave a hole where the building is.
-		handedPersistent.clear();
+		// Each stays listed until it hangs somewhere again (HangHandedPersistent). The list emptied
+		// here and at every attach, the ones still waiting for their cell (those of a worldspace's
+		// runtime cell, attached frames after the arrival) were forgotten when the room just left was
+		// attached behind its door 3 ms later: Dragonsreach's entrance, its bridge and the walls
+		// round it had 3D that hung nowhere, also after loading a save.
+		const auto handBack = [](RE::TESObjectREFR* a_ref) {
+			if (!std::ranges::contains(handedPersistent, a_ref->GetFormID())) {
+				handedPersistent.push_back(a_ref->GetFormID());
+			}
+		};
 		for (auto& object : outerPersistentRefs) {
 			if (object->parent == outerPersistent.get()) {
 				outerPersistent->DetachChild(object.get());
 				if (auto* ref = RE::TESObjectREFR::FindReferenceFor3D(object.get()); ref && ref->Get3D() == object.get()) {
-					handedPersistent.push_back(ref->GetFormID());
+					handBack(ref);
 				}
 			}
 		}
@@ -1076,7 +1084,7 @@ namespace Portal
 			// walked into before the street was there, or shut and opened again quickly), Riften's
 			// canal walk and houses outside Beggar's Row were gone and the player fell into the canal.
 			if (auto* ref = RE::TESObjectREFR::FindReferenceFor3D(object.get()); ref && ref->Get3D() == object.get()) {
-				handedPersistent.push_back(ref->GetFormID());
+				handBack(ref);
 			}
 		}
 		borrowedPersistent.clear();
