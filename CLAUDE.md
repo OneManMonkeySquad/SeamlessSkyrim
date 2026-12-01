@@ -61,7 +61,6 @@ Don't call `cmake` directly: it isn't on `PATH`.
 - Use `place_go` and `run_route` rather than walking step by step. If the place or the walk you
   need isn't stored, store it (`place_save`, `route_save`) so the next test of that door is one
   call.
-- Reproduce the bug before changing code, at the place the user reported it.
 - A fix for something visual counts as verified only with a capture from that place after the
   change, compared with one from before. Otherwise report it as built but not verified, and say
   what the user should look at.
@@ -81,3 +80,5 @@ Don't call `cmake` directly: it isn't on `PATH`.
 - Remove diagnostics added for the task, or make them a bridge command worth keeping. Don't leave
   them uncommitted in the working tree.
 - A problem you found and didn't fix goes into `docs/KNOWN-ISSUES.md`; one you fixed comes out.
+- Update `CHANGELOG.md`; Add your changes to ## Latest which will be renamed to the next version
+  on release; Be precise and short.
