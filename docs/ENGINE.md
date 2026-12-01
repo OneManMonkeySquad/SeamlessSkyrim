@@ -290,6 +290,13 @@ the end. These were expensive to find. Add new ones in the same change that need
   at + 0x5FF; `TES::SetCurrentCell` + 0x7E5: ID 30451 on ID 400442, sleeping until every queued
   request is done, ID 91402). Walking out into Whiterun's market it was nothing or 45-180 ms, four
   trips in eight. Skipped for a seamless trip (`PathingWaitHook`).
+- **Every change of the player's space** goes through `TES::SetCurrentCell` (ID 13316) or ID 13317.
+  Their callers: the teleport (ID 40744 + 0x14E / + 0x16E, after `TES::SetWorldSpace` at + 0x15F),
+  IDs 36641, 36642, 36549 (not on SE) and 35652. Jail, fast travel and the console come this way
+  without a door being used: spaces held behind doors are let go at these calls (`EngineChangeHook`).
+  Let go only on arrival, a release from Riften's jail left the user in a street without its land
+  and most of its walls (not reproduced through the bridge).
+- **Jail:** `Actor::GoToPrison` (player vfunc 0xB9, ID 40655) and `ServePrisonTime` (0xBA, ID 40657).
 - **Teleports** onto a point below the land are lifted onto it (ID 37507 + 0xCEA).
 - **The door teleport moves the player off the place queued** (ID 40744): +10 units up (+0xD8),
   then up to 100 steps of the character controller (ID 37507 at +0x4F0) until it stops falling,

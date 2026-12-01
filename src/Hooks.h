@@ -22,23 +22,32 @@ namespace Hooks
 		return version >= SKSE::RUNTIME_SSE_1_7_99 ? a_ae1799 : a_ae;
 	}
 
-	// Whether the call at a_site, which we are about to redirect, is the one we reversed: a
-	// relative call to a_callee. Checking only for the call opcode accepted any call
-	// at that spot (a different game build, a site moved by another mod's patch).
+	// A hook site that isn't the code we reversed (a game build not read off, another mod's patch
+	// over it) stops the game at startup, with the site in the log. Left out, the hook's part was
+	// done by another, less tested path (cells detached and attached again, waits kept, a space
+	// purged), and what went wrong showed up hours later as a cell in a bad state.
+	inline void Require(bool a_found, std::string_view a_what)
+	{
+		if (!a_found) [[unlikely]] {
+			logger::critical("hooks: {}: the code at the hook site isn't the code this was written for; stopping", a_what);
+			spdlog::default_logger()->flush();
+			__debugbreak();
+		}
+	}
+
+	// The call at a_site, which we are about to redirect, must be the one we reversed: a relative
+	// call to a_callee. Checking only for the call opcode accepted any call at that spot.
 	//
 	// A call that leads out of SkyrimSE.exe is another mod's hook on the same call (Community
 	// Shaders has some of these sites: RenderWorld, SetupAndDrawPass). It is accepted: ours then
 	// goes in front of it and calls it in place of the engine's function.
-	inline bool CallsTo(std::uintptr_t a_site, REL::RelocationID a_callee, std::string_view a_what)
+	inline void RequireCall(std::uintptr_t a_site, REL::RelocationID a_callee, std::string_view a_what)
 	{
 		const auto* code = reinterpret_cast<const std::uint8_t*>(a_site);
-		if (code[0] != 0xE8) {
-			logger::error("hooks: {}: no call at the hook site", a_what);
-			return false;
-		}
+		Require(code[0] == 0xE8, a_what);
 		const auto target = a_site + 5 + *reinterpret_cast<const std::int32_t*>(code + 1);
 		if (target == a_callee.address()) {
-			return true;
+			return;
 		}
 		static const auto [begin, end] = [] {
 			const auto  base = REL::Module::get().base();
@@ -46,11 +55,10 @@ namespace Hooks
 			const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
 			return std::pair{ base, base + nt->OptionalHeader.SizeOfImage };
 		}();
-		if (target < begin || target >= end) {
-			logger::info("hooks: {}: the call is already redirected by another mod; chained", a_what);
-			return true;
+		if (target >= begin && target < end) {
+			logger::critical("hooks: {}: the call goes to {:X} instead of ID {}", a_what, target - begin, a_callee.id());
 		}
-		logger::error("hooks: {}: the call goes to {:X} instead of ID {}", a_what, target - begin, a_callee.id());
-		return false;
+		Require(target < begin || target >= end, a_what);
+		logger::info("hooks: {}: the call is already redirected by another mod; chained", a_what);
 	}
 }

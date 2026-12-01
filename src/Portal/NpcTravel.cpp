@@ -251,9 +251,8 @@ namespace Portal::NpcTravel
 		SpeedChannelHook::func = speedChannel.write_vfunc(0x1, SpeedChannelHook::Thunk);
 		// MovementMessageActivateDoor's handler, its call that starts the activate idle at the door.
 		REL::Relocation<std::uintptr_t> site{ REL::RelocationID(36854, 37878), REL::Relocate(0x1A3, 0x1AA) };
-		if (Hooks::CallsTo(site.address(), REL::RelocationID(38289, 39255), "npc travel: door idle")) {
-			DoorIdleHook::func = SKSE::GetTrampoline().write_call<5>(site.address(), DoorIdleHook::Thunk);
-		}
+		Hooks::RequireCall(site.address(), REL::RelocationID(38289, 39255), "npc travel: door idle");
+		DoorIdleHook::func = SKSE::GetTrampoline().write_call<5>(site.address(), DoorIdleHook::Thunk);
 	}
 
 	void Reset()

@@ -279,27 +279,20 @@ namespace Portal::StreetLOD
 		for (const auto offset : Hooks::Offset<Offsets>({ 0x26D }, { 0x262, 0x2C5, 0x34E }, { 0x2A1, 0x2F5, 0x37E }, { 0x2A1, 0x2F5, 0x37E })) {
 			placeSites.emplace_back(kUpdate, offset);
 		}
-		bool ok = Hooks::CallsTo(worldSite.address(), REL::RelocationID(19389, 19816), "street LOD: the job's worldspace") &&
-		          Hooks::CallsTo(updateSite.address(), kUpdate, "street LOD: the job's update");
+		Hooks::RequireCall(worldSite.address(), REL::RelocationID(19389, 19816), "street LOD: the job's worldspace");
+		Hooks::RequireCall(updateSite.address(), kUpdate, "street LOD: the job's update");
 		for (const auto& site : allSites) {
-			ok = ok && Hooks::CallsTo(site.address(), kPlaceAroundAll, "street LOD: the update's cell (all)");
+			Hooks::RequireCall(site.address(), kPlaceAroundAll, "street LOD: the update's cell (all)");
 		}
 		for (const auto& site : placeSites) {
-			ok = ok && Hooks::CallsTo(site.address(), kPlaceAround, "street LOD: the update's cell");
+			Hooks::RequireCall(site.address(), kPlaceAround, "street LOD: the update's cell");
 		}
 		// The whole function is "mov rax, [rcx+148h]; ret" (SE and AE before 1.6.1130: +140h, where
 		// CommonLib's TES layout changes): replaced, not called.
 		REL::Relocation<std::uintptr_t> tesWorld{ REL::RelocationID(13169, 13314) };
 		const bool                        tes1130 = REL::Module::IsAE() && REL::Module::get().version() >= SKSE::RUNTIME_SSE_1_6_1130;
 		const std::array<std::uint8_t, 8> kTesWorldCode{ 0x48, 0x8B, 0x81, std::uint8_t(tes1130 ? 0x48 : 0x40), 0x01, 0x00, 0x00, 0xC3 };
-		if (std::memcmp(reinterpret_cast<const void*>(tesWorld.address()), kTesWorldCode.data(), kTesWorldCode.size()) != 0) {
-			logger::error("hooks: street LOD: TES's worldspace getter isn't the one reversed (another mod's hook, or a different game build)");
-			ok = false;
-		}
-		if (!ok) {
-			logger::warn("street LOD: not installed; the view out of a room loaded into shows no distant land");
-			return;
-		}
+		Hooks::Require(std::memcmp(reinterpret_cast<const void*>(tesWorld.address()), kTesWorldCode.data(), kTesWorldCode.size()) == 0, "street LOD: TES's worldspace getter");
 		auto& trampoline = SKSE::GetTrampoline();
 		WorldspaceHook::func = trampoline.write_call<5>(worldSite.address(), WorldspaceHook::Thunk);
 		UpdateHook::func = trampoline.write_call<5>(updateSite.address(), UpdateHook::Thunk);

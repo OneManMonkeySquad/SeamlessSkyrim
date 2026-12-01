@@ -320,6 +320,28 @@ namespace
 
 	bool seamlessTeleport = false;  // true while ID 40438 carries out a teleport we queued
 
+	// The engine changes the player's space itself (a door taken with its loading screen, fast
+	// travel, a console command, a script's move: released from jail): every call of
+	// TES::SetCurrentCell and ID 13317, and the teleport's TES::SetWorldSpace, that isn't our
+	// crossing. Whatever is held behind a door is let go first, so the engine finds every cell as it
+	// leaves them itself. Let go only on arrival (the manager's cell sink), the cells the engine had
+	// just arrived in were detached under it: released from Riften's jail with the street held
+	// behind the jail's door, the player stood in a street without its land and most of its houses.
+	bool releaseFirst = true;  // diagnostics (travel_options): false, let go on arrival only, as before
+	template <int Site>
+	struct EngineChangeHook
+	{
+		static std::uint64_t Thunk(void* a_tes, void* a_arg2, void* a_arg3, void* a_arg4)
+		{
+			if (!seamlessTeleport && releaseFirst) {
+				Portal::Manager::ReleaseAll("the engine is changing the player's space", 3.0f);
+				Portal::RemoteCell::DropKeptGrid();
+			}
+			return func(a_tes, a_arg2, a_arg3, a_arg4);
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+
 	// ID 40438 + 0x927: after a door teleport it asks BGSSaveLoadManager (ID 35769) for the
 	// "autosave on travel". Saving stalls the next frames, which in a doorway you just walk
 	// through is a stutter; trips with a loading screen still save.
@@ -606,9 +628,7 @@ namespace
 	}
 
 	// Main::Update (ID 36564) processes the player's queued teleport as its first step
-	// (+0x6E: ID 40438). Only where the end-of-frame call isn't found (EndOfFrameHook) is a
-	// crossing carried out here, at the start of the frame after it was detected.
-	bool endOfFrameHooked = false;
+	// (+0x6E: ID 40438).
 	std::atomic<bool> arrivalFrame = false;  // the next frame drawn is the first in the new space
 
 	struct ProcessTeleportHook
@@ -616,11 +636,6 @@ namespace
 		static void Thunk(RE::PlayerCharacter* a_player)
 		{
 			std::scoped_lock guard(lock);
-			if (pending && !endOfFrameHooked) {
-				const auto portal = *pending;
-				pending.reset();
-				Begin(portal, pendingLimitsCamera);
-			}
 			const auto before = Clock::now();
 			seamlessTeleport = arrivalYaw.has_value();
 			// The teleport resets the third-person camera to the player's head, from where it eases
@@ -650,7 +665,7 @@ namespace
 				// handed to the other worldspace's scene.
 				Portal::RemoteCell::keepGridOnEntry = seamlessTeleport && keepStreet && Portal::RemoteCell::handOverStreet && from && !from->IsInteriorCell() &&
 				                                      tripTo && tripTo->IsInteriorCell();
-				Portal::RemoteCell::keepGateSide = seamlessTeleport && keepGate && Portal::RemoteCell::gateHooks && Portal::RemoteCell::handOverStreet ? gateSide : nullptr;
+				Portal::RemoteCell::keepGateSide = seamlessTeleport && keepGate && !Portal::Travel::testPurgeAtOnce && Portal::RemoteCell::gateHooks && Portal::RemoteCell::handOverStreet ? gateSide : nullptr;
 				if (Portal::RemoteCell::keepGridOnEntry && moveLights) {
 					Portal::RemoteCell::TakeStreetLights();
 				} else if (Portal::RemoteCell::keepGateSide) {
@@ -725,7 +740,7 @@ namespace
 						// the cell buffer (the console's "pcb"), they load again in full: once the trip's
 						// loads are done (Update), and the view back isn't attached before. The player
 						// was held in the gate for ~4 s walking back.
-						purgeDeadline = Clock::now() + kPurgeWaitMax;
+						purgeDeadline = Clock::now() + (Portal::Travel::testPurgeAtOnce ? std::chrono::milliseconds(0) : kPurgeWaitMax);
 						Portal::Manager::EndHoldoff(std::chrono::duration<float>(kPurgeWaitMax).count() + 1.0f);
 					} else {
 						Portal::Manager::Update(0.0f);
@@ -924,84 +939,85 @@ namespace Portal::Travel
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		SEAMLESS_ASSERT(reinterpret_cast<std::uintptr_t>(&player->GetPlayerRuntimeData().queuedTargetLoc.isValid) - reinterpret_cast<std::uintptr_t>(player) == Hooks::Offset<std::uintptr_t>(0x682, 0x682, 0x68A, 0x692));
 		REL::Relocation<std::uintptr_t> site{ REL::RelocationID(35565, 36564), REL::Relocate(0x53, 0x6E) };
-		if (!Hooks::CallsTo(site.address(), REL::RelocationID(39366, 40438), "travel: teleport")) {
-			logger::error("travel: walking through doors uses the normal transition");
-			return;
-		}
+		Hooks::RequireCall(site.address(), REL::RelocationID(39366, 40438), "travel: teleport");
 		ProcessTeleportHook::func = SKSE::GetTrampoline().write_call<5>(site.address(), ProcessTeleportHook::Thunk);
+		{
+			// Every caller of the two changes of space, from each build's cross references: the
+			// teleport and three functions not looked into.
+			const REL::RelocationID kTeleport(39657, 40744), kCallerA(34745, 35652), kCallerB(35628, 36641), kCallerC(35629, 36642);
+			const REL::RelocationID kSetCurrentCell(13171, 13316), kIntoExterior(13172, 13317), kSetWorldSpace(13170, 13315);
+			const auto hook = [](auto a_thunk, auto& a_func, REL::RelocationID a_caller, std::ptrdiff_t a_offset, REL::RelocationID a_callee) {
+				REL::Relocation<std::uintptr_t> at{ a_caller, a_offset };
+				Hooks::RequireCall(at.address(), a_callee, std::format("travel: change of space in ID {} + {:X}", a_caller.id(), a_offset));
+				a_func = SKSE::GetTrampoline().write_call<5>(at.address(), a_thunk);
+			};
+			hook(EngineChangeHook<0>::Thunk, EngineChangeHook<0>::func, kTeleport, REL::Relocate(0x151, 0x14E), kSetCurrentCell);
+			hook(EngineChangeHook<1>::Thunk, EngineChangeHook<1>::func, kCallerB, REL::Relocate(0x25C, 0x2B1), kSetCurrentCell);
+			hook(EngineChangeHook<2>::Thunk, EngineChangeHook<2>::func, kCallerC, REL::Relocate(0x18D, 0x176), kSetCurrentCell);
+			if (REL::Module::IsAE()) {
+				// SE has no such function: three callers there.
+				hook(EngineChangeHook<3>::Thunk, EngineChangeHook<3>::func, REL::RelocationID(0, 36549), 0x1F0, kSetCurrentCell);
+			}
+			hook(EngineChangeHook<4>::Thunk, EngineChangeHook<4>::func, kTeleport, REL::Relocate(0x171, 0x16E), kIntoExterior);
+			hook(EngineChangeHook<5>::Thunk, EngineChangeHook<5>::func, kCallerA, Hooks::Offset(0x358, 0x31B, 0x31B, 0x323), kIntoExterior);
+			hook(EngineChangeHook<6>::Thunk, EngineChangeHook<6>::func, kCallerB, REL::Relocate(0x11F, 0x12A), kIntoExterior);
+			hook(EngineChangeHook<7>::Thunk, EngineChangeHook<7>::func, kCallerB, REL::Relocate(0x2B9, 0x30E), kIntoExterior);
+			// The teleport changes the worldspace before it calls ID 13317.
+			hook(EngineChangeHook<8>::Thunk, EngineChangeHook<8>::func, kTeleport, REL::Relocate(0x162, 0x15F), kSetWorldSpace);
+		}
 		static LoadingScreenSink loadingScreen;
 		RE::UI::GetSingleton()->AddEventSink<RE::MenuOpenCloseEvent>(&loadingScreen);
 		REL::Relocation<std::uintptr_t> autosave{ REL::RelocationID(39366, 40438), REL::Relocate(0x897, 0x927) };
-		if (Hooks::CallsTo(autosave.address(), REL::RelocationID(34859, 35769), "travel: autosave")) {
-			TravelAutosaveHook::func = SKSE::GetTrampoline().write_call<5>(autosave.address(), TravelAutosaveHook::Thunk);
-		}
+		Hooks::RequireCall(autosave.address(), REL::RelocationID(34859, 35769), "travel: autosave");
+		TravelAutosaveHook::func = SKSE::GetTrampoline().write_call<5>(autosave.address(), TravelAutosaveHook::Thunk);
 		const REL::RelocationID         kWaitForLoads(73972, 75708);
 		REL::Relocation<std::uintptr_t> waitForLoads{ REL::RelocationID(39366, 40438), REL::Relocate(0x822, 0x8B2) };
 		REL::Relocation<std::uintptr_t> closeLoadScreen{ REL::RelocationID(39366, 40438), REL::Relocate(0x8C3, 0x952) };
-		const auto                      callsTo = [](std::uintptr_t a_site, REL::RelocationID a_id) { return Hooks::CallsTo(a_site, a_id, std::format("travel: call to ID {}", a_id.id())); };
-		if (callsTo(waitForLoads.address(), kWaitForLoads)) {
-			WaitForLoadsHook::func = SKSE::GetTrampoline().write_call<5>(waitForLoads.address(), WaitForLoadsHook::Thunk);
-		} else {
-			logger::warn("travel: load wait call not found, crossings keep waiting for loads");
-		}
+		const auto                      requireCall = [](std::uintptr_t a_site, REL::RelocationID a_id) { Hooks::RequireCall(a_site, a_id, std::format("travel: call to ID {}", a_id.id())); };
+		requireCall(waitForLoads.address(), kWaitForLoads);
+		WaitForLoadsHook::func = SKSE::GetTrampoline().write_call<5>(waitForLoads.address(), WaitForLoadsHook::Thunk);
 		{
 			const REL::RelocationID         kWaitForPathing(29619, 30451);
 			REL::Relocation<std::uintptr_t> inSite{ REL::RelocationID(13171, 13316), REL::Relocate(0x64F, 0x7E5) };
-			if (callsTo(inSite.address(), kWaitForPathing)) {
-				PathingWaitHook::func = SKSE::GetTrampoline().write_call<5>(inSite.address(), PathingWaitHook::Thunk);
-			}
+			requireCall(inSite.address(), kWaitForPathing);
+			PathingWaitHook::func = SKSE::GetTrampoline().write_call<5>(inSite.address(), PathingWaitHook::Thunk);
 			// On SE the walk out ends with a jump to it, not a call.
 			REL::Relocation<std::uintptr_t> outSite{ REL::RelocationID(13172, 13317), REL::Relocate(0x5FF, 0x781) };
 			if (REL::Module::IsAE()) {
-				if (callsTo(outSite.address(), kWaitForPathing)) {
-					PathingWaitHook::func = SKSE::GetTrampoline().write_call<5>(outSite.address(), PathingWaitHook::Thunk);
-				}
+				requireCall(outSite.address(), kWaitForPathing);
+				PathingWaitHook::func = SKSE::GetTrampoline().write_call<5>(outSite.address(), PathingWaitHook::Thunk);
 			} else {
 				const auto* code = reinterpret_cast<const std::uint8_t*>(outSite.address());
-				if (code[0] == 0xE9 && outSite.address() + 5 + *reinterpret_cast<const std::int32_t*>(code + 1) == kWaitForPathing.address()) {
-					PathingWaitHook::func = SKSE::GetTrampoline().write_branch<5>(outSite.address(), PathingWaitHook::Thunk);
-				} else {
-					logger::warn("travel: jump to ID {} not found, walking out keeps waiting for pathing", kWaitForPathing.id());
-				}
+				Hooks::Require(code[0] == 0xE9 && outSite.address() + 5 + *reinterpret_cast<const std::int32_t*>(code + 1) == kWaitForPathing.address(),
+					std::format("travel: jump to ID {}", kWaitForPathing.id()));
+				PathingWaitHook::func = SKSE::GetTrampoline().write_branch<5>(outSite.address(), PathingWaitHook::Thunk);
 			}
 		}
 		for (const auto offset : REL::Relocate(std::array{ 0x544, 0x579 }, std::array{ 0x6CB, 0x700 })) {
 			REL::Relocation<std::uintptr_t> interiorWait{ REL::RelocationID(13171, 13316), offset };
-			if (callsTo(interiorWait.address(), kWaitForLoads)) {
-				InteriorLoadWaitHook::func = SKSE::GetTrampoline().write_call<5>(interiorWait.address(), InteriorLoadWaitHook::Thunk);
-			}
+			requireCall(interiorWait.address(), kWaitForLoads);
+			InteriorLoadWaitHook::func = SKSE::GetTrampoline().write_call<5>(interiorWait.address(), InteriorLoadWaitHook::Thunk);
 		}
 		for (const auto offset : REL::Relocate(std::array{ 0x402, 0x437 }, std::array{ 0x4A0, 0x4D5 })) {
 			REL::Relocation<std::uintptr_t> gridWait{ REL::RelocationID(13172, 13317), offset };
-			if (callsTo(gridWait.address(), kWaitForLoads)) {
-				GridLoadWaitHook::func = SKSE::GetTrampoline().write_call<5>(gridWait.address(), GridLoadWaitHook::Thunk);
-			}
+			requireCall(gridWait.address(), kWaitForLoads);
+			GridLoadWaitHook::func = SKSE::GetTrampoline().write_call<5>(gridWait.address(), GridLoadWaitHook::Thunk);
 		}
-		if (callsTo(closeLoadScreen.address(), REL::RelocationID(13214, 13363))) {
-			CloseLoadScreenHook::func = SKSE::GetTrampoline().write_call<5>(closeLoadScreen.address(), CloseLoadScreenHook::Thunk);
-		} else {
-			logger::warn("travel: loading screen close call not found");
-		}
+		requireCall(closeLoadScreen.address(), REL::RelocationID(13214, 13363));
+		CloseLoadScreenHook::func = SKSE::GetTrampoline().write_call<5>(closeLoadScreen.address(), CloseLoadScreenHook::Thunk);
 		REL::Relocation<std::uintptr_t> endOfFrame{ REL::RelocationID(35565, 36564), Hooks::Offset(0x5E8, 0xAA8, 0xAAD, 0xABF) };
-		if (callsTo(endOfFrame.address(), REL::RelocationID(34554, 35409))) {
-			EndOfFrameHook::func = SKSE::GetTrampoline().write_call<5>(endOfFrame.address(), EndOfFrameHook::Thunk);
-			endOfFrameHooked = true;
-		} else {
-			logger::warn("travel: end-of-frame call not found, crossings are carried out at the start of a frame");
-		}
+		requireCall(endOfFrame.address(), REL::RelocationID(34554, 35409));
+		EndOfFrameHook::func = SKSE::GetTrampoline().write_call<5>(endOfFrame.address(), EndOfFrameHook::Thunk);
 		const REL::RelocationID         kUpdateLights(99701, 106335);
 		REL::Relocation<std::uintptr_t> teleportLights{ REL::RelocationID(39657, 40744), REL::Relocate(0x3DC, 0x3D2) };
 		REL::Relocation<std::uintptr_t> frameLights{ REL::RelocationID(99703, 106337), REL::Relocate(0x2B, 0x2B) };
-		if (callsTo(teleportLights.address(), kUpdateLights) && callsTo(frameLights.address(), kUpdateLights)) {
-			TeleportLightsHook::func = SKSE::GetTrampoline().write_call<5>(teleportLights.address(), TeleportLightsHook::Thunk);
-			FrameLightsHook::func = SKSE::GetTrampoline().write_call<5>(frameLights.address(), FrameLightsHook::Thunk);
-		}
+		requireCall(teleportLights.address(), kUpdateLights);
+		requireCall(frameLights.address(), kUpdateLights);
+		TeleportLightsHook::func = SKSE::GetTrampoline().write_call<5>(teleportLights.address(), TeleportLightsHook::Thunk);
+		FrameLightsHook::func = SKSE::GetTrampoline().write_call<5>(frameLights.address(), FrameLightsHook::Thunk);
 		REL::Relocation<std::uintptr_t> extraFrame{ REL::RelocationID(13171, 13316), REL::Relocate(0x24C, 0x273) };
-		if (callsTo(extraFrame.address(), REL::RelocationID(35556, 36555))) {
-			ExtraFrameHook::func = SKSE::GetTrampoline().write_call<5>(extraFrame.address(), ExtraFrameHook::Thunk);
-		} else {
-			logger::warn("travel: Main::Draw call in SetCurrentCell not found");
-		}
+		requireCall(extraFrame.address(), REL::RelocationID(35556, 36555));
+		ExtraFrameHook::func = SKSE::GetTrampoline().write_call<5>(extraFrame.address(), ExtraFrameHook::Thunk);
 	}
 
 	bool ArrivalFramePending()
@@ -1027,6 +1043,7 @@ namespace Portal::Travel
 		skipExtraFrame = a_options.value("skipExtraFrame", skipExtraFrame);
 		spreadLights = a_options.value("spreadLights", spreadLights);
 		keepStreet = a_options.value("keepStreet", keepStreet);
+		releaseFirst = a_options.value("releaseFirst", releaseFirst);
 		keepGate = a_options.value("keepGate", keepGate);
 		Portal::RemoteCell::keepInterior = a_options.value("keepInterior", Portal::RemoteCell::keepInterior);
 		Portal::moveBodies = a_options.value("moveBodies", Portal::moveBodies);
@@ -1034,7 +1051,7 @@ namespace Portal::Travel
 		moveLights = a_options.value("moveLights", moveLights);
 		Portal::RemoteCell::moveLights = moveLights;
 		return { { "skipLoadWait", skipLoadWait }, { "skipLoadScreenClose", skipLoadScreenClose }, { "skipExtraFrame", skipExtraFrame },
-			{ "spreadLights", spreadLights }, { "keepStreet", keepStreet }, { "keepGate", keepGate }, { "moveLights", moveLights }, { "keepInterior", Portal::RemoteCell::keepInterior }, { "moveBodies", Portal::moveBodies },
+			{ "spreadLights", spreadLights }, { "keepStreet", keepStreet }, { "releaseFirst", releaseFirst }, { "keepGate", keepGate }, { "moveLights", moveLights }, { "keepInterior", Portal::RemoteCell::keepInterior }, { "moveBodies", Portal::moveBodies },
 			{ "skipAttached", Portal::skipAttached } };
 	}
 

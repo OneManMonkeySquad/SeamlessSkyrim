@@ -56,6 +56,11 @@ namespace Portal::Travel
 	// Diagnostics: sample the main thread's stacks for 1.5 s from the next crossing on (Sampler).
 	void ProfileNext(const std::filesystem::path& a_file, bool a_allThreads);
 
+	// Testing (the menu's test switches): through a city gate the side left is never kept, and its
+	// cells are purged in the frame after the arrival, whatever is still loading, as when the wait
+	// for the trip's loads runs out.
+	inline bool testPurgeAtOnce = false;
+
 	// Diagnostics: which parts of the engine's transition are skipped or changed (skipLoadWait,
 	// skipLoadScreenClose, skipExtraFrame, spreadLights).
 	json SetOptions(const json& a_options);

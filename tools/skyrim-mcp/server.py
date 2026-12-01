@@ -1454,7 +1454,7 @@ def re_call(id: int, args: list[dict[str, Any]] | None = None) -> dict[str, Any]
     a wrong signature or argument crashes the game (check read_log("crash") afterwards).
 
     Up to 4 integer/pointer arguments (no floats), each a descriptor:
-    {"cell": "portal" | "<formid>"}, {"ref": "<formid>"}, {"node": "portalRoot"}, {"tes": true},
+    {"cell": "portal" | "<formid>"}, {"ref": "<formid>"}, {"form": "<formid>"}, {"node": "portalRoot"}, {"tes": true},
     {"player": true}, {"singleton": <id of a global pointer>}, {"int": n}, {"bool": b}.
     Returns rax/al plus the plugin log lines written during the call.
     """

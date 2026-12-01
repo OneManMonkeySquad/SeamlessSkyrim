@@ -4,6 +4,8 @@
 #include "Portal/PortalManager.h"
 #include "Render/DoorwayPlanes.h"
 
+#include "Hooks.h"
+
 namespace Portal::MergedCull
 {
 	namespace
@@ -716,19 +718,14 @@ namespace Portal::MergedCull
 		REL::Relocation<std::uintptr_t> vtable{ REL::RelocationID(287733, 238170) };
 		const auto                      expected = REL::Relocation<std::uintptr_t>{ REL::RelocationID(74147, 75886) }.address();
 		const auto                      slot = *reinterpret_cast<const std::uintptr_t*>(vtable.address() + 0x34 * sizeof(std::uintptr_t));
-		if (slot != expected) {
-			logger::warn("portal: BSMultiBoundRoom's OnVisible is not ID 75886; merged rooms built of room bounds stay unseen");
-			return;
-		}
+		Hooks::Require(slot == expected, "portal: BSMultiBoundRoom's OnVisible (ID 75886)");
 		RoomCullHook::func = vtable.write_vfunc(0x34, RoomCullHook::Thunk);
 		// BSCullingProcess's and BSGeometryListCullingProcess's (the main view's, ID 415022) share it.
 		const auto processExpected = REL::Relocation<std::uintptr_t>{ REL::RelocationID(74804, 76553) }.address();
 		for (const auto vtableId : { REL::RelocationID(288074, 238422), REL::RelocationID(242858, 196460) }) {
 			REL::Relocation<std::uintptr_t> processVtable{ vtableId };
-			if (*reinterpret_cast<const std::uintptr_t*>(processVtable.address() + 0x16 * sizeof(std::uintptr_t)) != processExpected) {
-				logger::warn("portal: a culling process's Process (vtable ID {}) is not ID 76553; the player's space's occluders hide merged rooms", vtableId.id());
-				continue;
-			}
+			Hooks::Require(*reinterpret_cast<const std::uintptr_t*>(processVtable.address() + 0x16 * sizeof(std::uintptr_t)) == processExpected,
+				std::format("portal: a culling process's Process (vtable ID {}, ID 76553)", vtableId.id()));
 			ProcessHook::func = processVtable.write_vfunc(0x16, ProcessHook::Thunk);
 		}
 	}

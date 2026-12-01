@@ -476,10 +476,7 @@ namespace
 			constexpr std::size_t           kMoved = 11;
 			const auto*                     code = reinterpret_cast<const std::uint8_t*>(target.address());
 			static constexpr std::uint8_t   expected[7] = { 0x48, 0x8B, 0xC4, 0x53, 0x48, 0x81, 0xEC };
-			if (std::memcmp(code, expected, sizeof(expected)) != 0 || code[9] != 0 || code[10] != 0) {
-				logger::warn("portal: precipitation update not as expected; no rain or snow through a doorway seen from indoors");
-				return;
-			}
+			Hooks::Require(std::memcmp(code, expected, sizeof(expected)) == 0 && code[9] == 0 && code[10] == 0, "portal: precipitation update");
 			auto& trampoline = SKSE::GetTrampoline();
 			auto* stub = static_cast<std::uint8_t*>(trampoline.allocate(kMoved + 14));
 			std::memcpy(stub, code, kMoved);
@@ -2826,10 +2823,7 @@ namespace
 			SEAMLESS_ASSERT(reinterpret_cast<std::uintptr_t>(&player->GetActorRuntimeData().unk274) - reinterpret_cast<std::uintptr_t>(player) == Hooks::Offset<std::uintptr_t>(0x274, 0x274, 0x27C, 0x27C));
 			REL::Relocation<std::uintptr_t> target{ REL::RelocationID(39262, 40335) };
 			static constexpr std::uint8_t   expected[19] = { 0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x30 };
-			if (std::memcmp(reinterpret_cast<const void*>(target.address()), expected, sizeof(expected)) != 0) {
-				logger::warn("portal: actor cull function not as expected; NPCs of a merged room stay invisible");
-				return;
-			}
+			Hooks::Require(std::memcmp(reinterpret_cast<const void*>(target.address()), expected, sizeof(expected)) == 0, "portal: actor cull");
 			auto& trampoline = SKSE::GetTrampoline();
 			auto* stub = static_cast<std::uint8_t*>(trampoline.allocate(sizeof(expected) + 14));
 			std::memcpy(stub, expected, sizeof(expected));
@@ -3101,39 +3095,30 @@ namespace Portal::Render
 		REL::Relocation<std::uintptr_t> drawPass{ REL::RelocationID(100852, 107642), REL::Relocate(0x29E, 0x28F) };
 		REL::Relocation<std::uintptr_t> refraction{ REL::RelocationID(99938, 106583), REL::Relocate(0x3C5, 0x3B4) };
 		REL::Relocation<std::uintptr_t> worldDepth{ REL::RelocationID(100741, 107522), REL::Relocate(0x6A, 0x6A) };
-		// All checked (no short-circuit), so the log names every site that doesn't match.
-		const bool sitesFound = static_cast<int>(Hooks::CallsTo(renderWorld.address(), REL::RelocationID(100424, 107142), "portal: Main::RenderWorld")) &
-		                        static_cast<int>(Hooks::CallsTo(drawPass.address(), REL::RelocationID(100854, 107644), "portal: SetupAndDrawPass")) &
-		                        static_cast<int>(Hooks::CallsTo(refraction.address(), REL::RelocationID(100861, 107655), "portal: refraction passes query")) &
-		                        static_cast<int>(Hooks::CallsTo(worldDepth.address(), REL::RelocationID(75650, 77457), "portal: world depth target"));
-		if (!sitesFound) {
-			logger::error("portal: render hooks not installed (unexpected code at the hook sites); portals stay invisible");
-			return;
-		}
+		Hooks::RequireCall(renderWorld.address(), REL::RelocationID(100424, 107142), "portal: Main::RenderWorld");
+		Hooks::RequireCall(drawPass.address(), REL::RelocationID(100854, 107644), "portal: SetupAndDrawPass");
+		Hooks::RequireCall(refraction.address(), REL::RelocationID(100861, 107655), "portal: refraction passes query");
+		Hooks::RequireCall(worldDepth.address(), REL::RelocationID(75650, 77457), "portal: world depth target");
 		RenderWorldHook::func = trampoline.write_call<5>(renderWorld.address(), RenderWorldHook::Thunk);
 		ActorCullHook::Install();
 		PrecipitationUpdateHook::Install();
 		REL::Relocation<std::uintptr_t> playerView{ REL::RelocationID(35559, 36558), REL::Relocate(0x11D, 0x11D) };
-		if (Hooks::CallsTo(playerView.address(), REL::RelocationID(35560, 36559), "portal: Main::RenderPlayerView")) {
-			RenderPlayerViewHook::func = trampoline.write_call<5>(playerView.address(), RenderPlayerViewHook::Thunk);
-		}
+		Hooks::RequireCall(playerView.address(), REL::RelocationID(35560, 36559), "portal: Main::RenderPlayerView");
+		RenderPlayerViewHook::func = trampoline.write_call<5>(playerView.address(), RenderPlayerViewHook::Thunk);
 		DrawPassHook::func = trampoline.write_call<5>(drawPass.address(), DrawPassHook::Thunk);
 		REL::Relocation<std::uintptr_t> blended{ REL::RelocationID(100424, 107142), REL::Relocate(0x2B4, 0x2DF) };
-		if (Hooks::CallsTo(blended.address(), REL::RelocationID(99791, 106438), "portal: the world's blended shapes")) {
-			BlendedWorldHook::func = trampoline.write_call<5>(blended.address(), BlendedWorldHook::Thunk);
-		}
+		Hooks::RequireCall(blended.address(), REL::RelocationID(99791, 106438), "portal: the world's blended shapes");
+		BlendedWorldHook::func = trampoline.write_call<5>(blended.address(), BlendedWorldHook::Thunk);
 		for (const auto& [caller, offset] : { std::pair{ REL::RelocationID(98849, 105486), 0x55 }, std::pair{ REL::RelocationID(98937, 105588), 0x87 } }) {
 			REL::Relocation<std::uintptr_t> site{ caller, offset };
-			if (Hooks::CallsTo(site.address(), REL::RelocationID(98850, 105487), std::format("portal: fade node level of detail in ID {}", caller.id()))) {
-				FadeLevelHook::func = trampoline.write_call<5>(site.address(), FadeLevelHook::Thunk);
-			}
+			Hooks::RequireCall(site.address(), REL::RelocationID(98850, 105487), std::format("portal: fade node level of detail in ID {}", caller.id()));
+			FadeLevelHook::func = trampoline.write_call<5>(site.address(), FadeLevelHook::Thunk);
 		}
 		for (const auto& [caller, offset] : { std::pair{ REL::RelocationID(18463, 18894), 0x90 }, std::pair{ REL::RelocationID(18469, 18900), 0xA2 }, std::pair{ REL::RelocationID(18714, 19204), 0x96 } }) {
 			REL::Relocation<std::uintptr_t> site{ caller, offset };
-			if (Hooks::CallsTo(site.address(), REL::RelocationID(18972, 19384), std::format("portal: reference fade update in ID {}", caller.id()))) {
-				// All three call the same function; the thunk's func is that function either way.
-				RefFadeHook::func = trampoline.write_call<5>(site.address(), RefFadeHook::Thunk);
-			}
+			Hooks::RequireCall(site.address(), REL::RelocationID(18972, 19384), std::format("portal: reference fade update in ID {}", caller.id()));
+			// All three call the same function; the thunk's func is that function either way.
+			RefFadeHook::func = trampoline.write_call<5>(site.address(), RefFadeHook::Thunk);
 		}
 		RefractionPassesHook::func = trampoline.write_call<5>(refraction.address(), RefractionPassesHook::Thunk);
 		WorldDepthTargetHook::func = trampoline.write_call<5>(worldDepth.address(), WorldDepthTargetHook::Thunk);

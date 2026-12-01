@@ -284,8 +284,7 @@ namespace Portal
 		const int  taken = LightScene::Give(world, handedLights, [](const RE::BSLight*) { return true; });
 		std::erase_if(given, [&](const RE::NiPointer<RE::BSLight>& a_light) { return std::ranges::find(handedLights, a_light) != handedLights.end(); });
 		lightsToRefresh = std::move(given);
-		// The rest the world scene has made anew already (given too late: after the teleport, where
-		// WorldLightsClearedHook isn't installed).
+		// The rest the world scene has made anew already.
 		logger::info("portal: {} of the street's {} light(s) moved into the world scene as they were", taken, held);
 		LightScene::Dispose(handedLights);
 	}
@@ -478,9 +477,8 @@ namespace Portal
 		// scene (ShadowSceneNode::SetPortalGraph on State slot 0). Left there, the main view culled
 		// with the remote cell's rooms: actors outside them (the player, every NPC) vanished, and the
 		// main view accumulated the remote cell's geometry too, colliding with the portal pass's
-		// render passes and crashing. AttachGraphHook keeps the engine from installing it; only where
-		// its call site isn't found is the world's graph put back here. Deliberately no graph on the
-		// portal scene: a light scene with a graph expects the culling process to carry a
+		// render passes and crashing. AttachGraphHook keeps the engine from installing it.
+		// Deliberately no graph on the portal scene: a light scene with a graph expects the culling process to carry a
 		// portal-graph entry (ID 106322), which our cull context doesn't, and it crashed; without
 		// one the remote cell's rooms render fine.
 		auto* worldScene = RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0];
@@ -1032,7 +1030,7 @@ namespace Portal
 		// unmoved, below and then handed over like any other.
 		const bool handOver = a_handOver && handOverStreet && engineRoot && !cells.front()->IsInteriorCell();
 		// An interior the player is walking into goes to the engine attached too (see keepInteriorOnExit).
-		const bool handRoom = a_handOver && keepInterior && roomHooks && engineRoot && cells.size() == 1 && cells.front()->IsInteriorCell();
+		const bool handRoom = a_handOver && keepInterior && engineRoot && cells.size() == 1 && cells.front()->IsInteriorCell();
 		// The step job may be running right now; it must be done with this world first.
 		StepWorld(nullptr);
 		auto* root = scene.get();
@@ -1267,9 +1265,9 @@ namespace Portal
 		// Ready once, ready until released. References loading later (someone walking into the
 		// street) are drawn once the engine has attached their finished 3D; counting them as "not
 		// loaded" again blanked the whole doorway until the queues had been quiet for a while.
-		if (!ready && landPending.empty() && quietSeconds >= quietRequired) {
+		if (!ready && landPending.empty() && (quietSeconds >= quietRequired || testReadyAtOnce)) {
 			ready = true;
-			logger::info("portal: remote cell ready");
+			logger::info("portal: remote cell ready{}", quietSeconds >= quietRequired ? "" : " (test: with loads queued)");
 		}
 		if (ready && (readySeconds += a_delta) > 2.0f && !std::exchange(itemsChecked, true)) {
 			CheckLooseItems();
@@ -1763,10 +1761,7 @@ namespace Portal
 		for (const auto id : { REL::RelocationID(18440, 18870), REL::RelocationID(18466, 18897) }) {
 			REL::Relocation<std::uintptr_t> site{ id, 0x18 };
 			const auto*                     code = reinterpret_cast<const std::uint8_t*>(site.address());
-			if (code[0] != 0xFF || code[1] != 0x90 || *reinterpret_cast<const std::uint32_t*>(code + 2) != 0x190) {
-				logger::error("portal: Havok step call in ID {} not found, remote cells won't be simulated", id.id());
-				continue;
-			}
+			Hooks::Require(code[0] == 0xFF && code[1] == 0x90 && *reinterpret_cast<const std::uint32_t*>(code + 2) == 0x190, std::format("portal: Havok step call in ID {}", id.id()));
 			SKSE::GetTrampoline().write_call<5>(site.address(), StepHook::Thunk);
 			REL::safe_write(site.address() + 5, std::uint8_t{ 0x90 });
 		}
@@ -2702,10 +2697,7 @@ namespace Portal
 			const auto*                     code = reinterpret_cast<const std::uint8_t*>(unload.address());
 			std::int32_t                    toEnd = 0;
 			std::memcpy(&toEnd, code + 5, sizeof(toEnd));
-			if (code[0] != 0x48 || code[1] != 0x85 || code[2] != 0xD2 || code[3] != 0x0F || code[4] != 0x84 || code[9 + toEnd] != 0xC3) {
-				logger::warn("portal: ID 13721 isn't as expected; held rooms can be unloaded by the engine (a crash)");
-				return;
-			}
+			Hooks::Require(code[0] == 0x48 && code[1] == 0x85 && code[2] == 0xD2 && code[3] == 0x0F && code[4] == 0x84 && code[9 + toEnd] == 0xC3, "portal: unload of a buffered cell (ID 13721)");
 			std::array<std::uint8_t, 59> stub{
 				0x51, 0x52, 0x41, 0x50, 0x41, 0x51,  // push rcx, rdx, r8, r9
 				0x48, 0x83, 0xEC, 0x28,              // sub rsp, 28h
@@ -2742,62 +2734,45 @@ namespace Portal
 	{
 		InstallUnloadHook();
 		REL::Relocation<std::uintptr_t> graphSite{ REL::RelocationID(18518, 18976), REL::Relocate(0x135, 0x140) };
-		if (Hooks::CallsTo(graphSite.address(), REL::RelocationID(99741, 106385), "portal: room graph on attach")) {
-			AttachGraphHook::func = SKSE::GetTrampoline().write_call<5>(graphSite.address(), AttachGraphHook::Thunk);
-		}
+		Hooks::RequireCall(graphSite.address(), REL::RelocationID(99741, 106385), "portal: room graph on attach");
+		AttachGraphHook::func = SKSE::GetTrampoline().write_call<5>(graphSite.address(), AttachGraphHook::Thunk);
 		REL::Relocation<std::uintptr_t> site{ REL::RelocationID(13172, 13317), REL::Relocate(0x104, 0xF4) };
-		if (!Hooks::CallsTo(site.address(), REL::RelocationID(15716, 15951), "portal: grid ready check")) {
-			logger::warn("portal: street cells are detached when walking out");
-			handOverStreet = false;
-			return;
-		}
+		Hooks::RequireCall(site.address(), REL::RelocationID(15716, 15951), "portal: grid ready check");
 		GridReadyHook::func = SKSE::GetTrampoline().write_call<5>(site.address(), GridReadyHook::Thunk);
 		REL::Relocation<std::uintptr_t> gridAttach{ REL::RelocationID(13276, 13427), REL::Relocate(0x153, 0x13A) };
-		if (Hooks::CallsTo(gridAttach.address(), REL::RelocationID(15727, 15962), "portal: attach of a grid set up anew")) {
-			GridAttachHook::func = SKSE::GetTrampoline().write_call<5>(gridAttach.address(), GridAttachHook::Thunk);
-		}
+		Hooks::RequireCall(gridAttach.address(), REL::RelocationID(15727, 15962), "portal: attach of a grid set up anew");
+		GridAttachHook::func = SKSE::GetTrampoline().write_call<5>(gridAttach.address(), GridAttachHook::Thunk);
 		// Only with the hand-over back: the grid kept attached must be accepted again on the way out.
 		REL::Relocation<std::uintptr_t> interiorDetach{ REL::RelocationID(13172, 13317), REL::Relocate(0x8E, 0x82) };
-		if (Hooks::CallsTo(interiorDetach.address(), REL::RelocationID(18655, 19130), "portal: interior detach on walking out")) {
-			InteriorDetachHook::func = SKSE::GetTrampoline().write_call<5>(interiorDetach.address(), InteriorDetachHook::Thunk);
-			REL::Relocation<std::uintptr_t> interiorDemote{ REL::RelocationID(13172, 13317), REL::Relocate(0x218, 0x1F3) };
-			if (Hooks::CallsTo(interiorDemote.address(), REL::RelocationID(18577, 19046), "portal: interior's actors on walking out")) {
-				InteriorDemoteHook::func = SKSE::GetTrampoline().write_call<5>(interiorDemote.address(), InteriorDemoteHook::Thunk);
-			}
-		} else {
-			keepInterior = false;
-		}
+		Hooks::RequireCall(interiorDetach.address(), REL::RelocationID(18655, 19130), "portal: interior detach on walking out");
+		InteriorDetachHook::func = SKSE::GetTrampoline().write_call<5>(interiorDetach.address(), InteriorDetachHook::Thunk);
+		REL::Relocation<std::uintptr_t> interiorDemote{ REL::RelocationID(13172, 13317), REL::Relocate(0x218, 0x1F3) };
+		Hooks::RequireCall(interiorDemote.address(), REL::RelocationID(18577, 19046), "portal: interior's actors on walking out");
+		InteriorDemoteHook::func = SKSE::GetTrampoline().write_call<5>(interiorDemote.address(), InteriorDemoteHook::Thunk);
 		REL::Relocation<std::uintptr_t> roomAttach{ REL::RelocationID(13171, 13316), REL::Relocate(0x4E4, 0x66B) };
 		REL::Relocation<std::uintptr_t> roomFinish{ REL::RelocationID(13171, 13316), REL::Relocate(0x523, 0x6AA) };
-		if (Hooks::CallsTo(roomAttach.address(), REL::RelocationID(18518, 18976), "portal: room attach on walking in") &&
-			Hooks::CallsTo(roomFinish.address(), REL::RelocationID(18594, 19063), "portal: room attach finish on walking in")) {
-			RoomAttachHook::func = SKSE::GetTrampoline().write_call<5>(roomAttach.address(), RoomAttachHook::Thunk);
-			RoomFinishHook::func = SKSE::GetTrampoline().write_call<5>(roomFinish.address(), RoomFinishHook::Thunk);
-			roomHooks = true;
-		}
+		Hooks::RequireCall(roomAttach.address(), REL::RelocationID(18518, 18976), "portal: room attach on walking in");
+		Hooks::RequireCall(roomFinish.address(), REL::RelocationID(18594, 19063), "portal: room attach finish on walking in");
+		RoomAttachHook::func = SKSE::GetTrampoline().write_call<5>(roomAttach.address(), RoomAttachHook::Thunk);
+		RoomFinishHook::func = SKSE::GetTrampoline().write_call<5>(roomFinish.address(), RoomFinishHook::Thunk);
 		REL::Relocation<std::uintptr_t> clearedSite{ REL::RelocationID(13172, 13317), REL::Relocate(0x29F, 0x34C) };
-		if (Hooks::CallsTo(clearedSite.address(), REL::RelocationID(99704, 106338), "portal: world lights cleared on walking out")) {
-			WorldLightsClearedHook::func = SKSE::GetTrampoline().write_call<5>(clearedSite.address(), WorldLightsClearedHook::Thunk);
-		}
+		Hooks::RequireCall(clearedSite.address(), REL::RelocationID(99704, 106338), "portal: world lights cleared on walking out");
+		WorldLightsClearedHook::func = SKSE::GetTrampoline().write_call<5>(clearedSite.address(), WorldLightsClearedHook::Thunk);
 		// Read off AE 1.7.104 only: elsewhere the sites aren't checked out, and a gate's side is purged
 		// and loaded again after the trip, as before.
 		if (REL::Module::IsAE() && REL::Module::get().version() >= SKSE::RUNTIME_SSE_1_7_99) {
 			REL::Relocation<std::uintptr_t> gateDetach{ REL::ID(15955), 0x3F };
 			REL::Relocation<std::uintptr_t> gatePersistent{ REL::ID(18233), 0x201 };
-			if (Hooks::CallsTo(gateDetach.address(), REL::RelocationID(18655, 19130), "portal: grid detach on a change of worldspace") &&
-				Hooks::CallsTo(gatePersistent.address(), REL::RelocationID(18237, 18237), "portal: persistent references let go on a change of worldspace")) {
-				GateSideDetachHook::func = SKSE::GetTrampoline().write_call<5>(gateDetach.address(), GateSideDetachHook::Thunk);
-				GateSidePersistentHook::func = SKSE::GetTrampoline().write_call<5>(gatePersistent.address(), GateSidePersistentHook::Thunk);
-				gateHooks = true;
-			}
+			Hooks::RequireCall(gateDetach.address(), REL::RelocationID(18655, 19130), "portal: grid detach on a change of worldspace");
+			Hooks::RequireCall(gatePersistent.address(), REL::RelocationID(18237, 18237), "portal: persistent references let go on a change of worldspace");
+			GateSideDetachHook::func = SKSE::GetTrampoline().write_call<5>(gateDetach.address(), GateSideDetachHook::Thunk);
+			GateSidePersistentHook::func = SKSE::GetTrampoline().write_call<5>(gatePersistent.address(), GateSidePersistentHook::Thunk);
+			gateHooks = true;
 		}
 		for (const auto offset : REL::Relocate(std::array{ 0x38E, 0x40C }, std::array{ 0x50E, 0x58E })) {
 			REL::Relocation<std::uintptr_t> detachSite{ REL::RelocationID(13171, 13316), offset };
-			if (Hooks::CallsTo(detachSite.address(), REL::RelocationID(18655, 19130), "portal: grid detach on walking in")) {
-				GridDetachHook::func = SKSE::GetTrampoline().write_call<5>(detachSite.address(), GridDetachHook::Thunk);
-			} else {
-				logger::warn("portal: street cells are detached when walking in");
-			}
+			Hooks::RequireCall(detachSite.address(), REL::RelocationID(18655, 19130), "portal: grid detach on walking in");
+			GridDetachHook::func = SKSE::GetTrampoline().write_call<5>(detachSite.address(), GridDetachHook::Thunk);
 		}
 	}
 }

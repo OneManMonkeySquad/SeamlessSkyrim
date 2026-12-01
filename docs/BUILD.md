@@ -327,6 +327,11 @@ Diagnostics:
 - `portal_switches {lateStandIns: true}`: the other doors' doorway pictures are drawn after the
   whole world, as before (over the mist and glow in front of them).
 - At night shops are shut: a route walks into the door. Bridge `doors {force: 1}` first.
+- Jail: `re_call 40655 [{player}, {form: "0002816B"}, {bool: false}, {bool: true}]` (`GoToPrison`, Riften's crime
+  faction) puts the player in a cell, a help box pauses the game (`e`), then `re_call 40657 [{player}]`
+  (`ServePrisonTime`) releases them outside. The console's `gotojail` and `servetime` did nothing.
+- `travel_options {releaseFirst: false}`: held spaces are let go on arrival only when the engine changes the
+  player's space itself, as before.
 - `wide_bounds {cell, radius}`: nodes of a cell's 3D with a bound wider than `radius`, with their
   farthest children (a stray child at the origin makes every bound above it span the map).
 - `portal_status` has the active portal, the remote cell, the merged rooms and the distant LOD
@@ -465,6 +470,10 @@ Shaders), its folder copied from another install. Same shared Documents folder.
 Every engine address is a `REL::RelocationID(se, ae)`; call sites inside a function take
 `REL::Relocate(seOffset, aeOffset)`, or `Hooks::Offset(se, ae353, ae, ae1799)` where AE before
 1.6.629 or from 1.7.99 differs.
+
+A hook site that isn't the code reversed stops the game at startup (`Hooks::RequireCall`,
+`Hooks::Require`: a `hooks: ...` critical line in the plugin log, then a breakpoint). No hook is
+optional, so a wrong offset for one version shows at that version's first launch.
 
 - The 1.5.97 exe on disk is encrypted (Steam's DRM); its code is read from the running game:
   `python tools/se-port/dump.py <pid> build/se-port/SkyrimSE-1.5.97-mem.exe` once at the main

@@ -71,7 +71,7 @@ namespace ReverseEngineering
 		}
 
 		// Argument descriptors, so the agent can name engine objects instead of raw pointers:
-		//   {"cell": "portal" | formid}, {"ref": formid}, {"node": "portalRoot"}, {"tes": true},
+		//   {"cell": "portal" | formid}, {"ref": formid}, {"form": formid}, {"node": "portalRoot"}, {"tes": true},
 		//   {"player": true}, {"singleton": id} (pointer stored at an Address Library id),
 		//   {"int": n}, {"bool": b}
 		std::uintptr_t ResolveArg(const json& a_arg)
@@ -109,6 +109,13 @@ namespace ReverseEngineering
 					throw std::runtime_error("reference not found");
 				}
 				return reinterpret_cast<std::uintptr_t>(ref);
+			}
+			if (a_arg.contains("form")) {
+				auto* form = RE::TESForm::LookupByID(FormIDArg(a_arg["form"]));
+				if (!form) {
+					throw std::runtime_error("form not found");
+				}
+				return reinterpret_cast<std::uintptr_t>(form);
 			}
 			throw std::runtime_error(std::format("unknown argument descriptor {}", a_arg.dump()));
 		}
