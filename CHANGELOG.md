@@ -2,6 +2,9 @@
 
 ## Latest
 
+## 0.10.0
+
+- The game no longer hangs, now and then, as a room comes into an opened doorway.
 - Indoors, the street's rain is heard through an open doorway: as loud as outside in the doorway,
   fading deeper into the room and as the door swings shut. With Audio Overhaul for Skyrim's
   outdoor rain too.
