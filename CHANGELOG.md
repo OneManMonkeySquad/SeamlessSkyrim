@@ -7,6 +7,8 @@
   outdoor rain too.
 - Loose items seen through a doorway are no longer, rarely, found in a pile somewhere else after
   walking through (a College balcony's tables in the yard).
+- The distant mountains seen through a city gate stand in the haze again, after a room near the
+  gate had been shown through its doorway.
 
 ## 0.9.4
 

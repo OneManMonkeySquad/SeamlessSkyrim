@@ -1948,6 +1948,77 @@
       }
     ]
   },
+  "whiterun-gate-fog-after-rooms": {
+    "note": "Into Whiterun through its gate, up to Warmaiden's (its room and others merge, some beside), back into the gatehouse, look out through the gate at 13:00. Expected: the distant mountains in the haze, as from outside the gate. Was: once a room had been merged beside the gate, the mountains through it stood clear of the haze (the world's own land past the portal pass was fogged as a room by the air up to the gate only, SeamlessRoomFog).",
+    "steps": [
+      {
+        "load": "SeamlessTestWhiterunGateOutside"
+      },
+      {
+        "console": "set timescale to 0"
+      },
+      {
+        "console": "set gamehour to 13"
+      },
+      {
+        "wait": 5
+      },
+      {
+        "walk": {
+          "pos": [
+            20300,
+            -7430
+          ],
+          "run": true,
+          "stop_distance": 60,
+          "timeout_seconds": 30
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            20300,
+            -7430
+          ],
+          "run": true,
+          "stop_distance": 60,
+          "timeout_seconds": 20
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            20900,
+            -7780
+          ],
+          "stop_distance": 40,
+          "timeout_seconds": 30
+        }
+      },
+      {
+        "heading": 275
+      },
+      {
+        "wait": 6
+      },
+      {
+        "walk": {
+          "pos": [
+            19900,
+            -7433
+          ],
+          "stop_distance": 40,
+          "timeout_seconds": 30
+        }
+      },
+      {
+        "heading": 270
+      },
+      {
+        "wait": 5
+      }
+    ]
+  },
   "whiterun-gate-in-out-se": {
     "note": "SE 1.5.97 MO2 game (the user's load order, with a mod's road meshes). Into Whiterun through its gate and back out. Was: walking out, the player stopped 27 units before the gate (Tamriel's road in the shared Havok world, a step above the city's) and never crossed; and, just out, was sent straight back in with a loading screen ('walked into before the space behind it was there'). Now: 'crossing at depth -24.7' out, and the walk goes on outside.",
     "steps": [
