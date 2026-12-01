@@ -2,6 +2,10 @@
 
 ## Latest
 
+## 0.9.4
+
+- With Precision loaded the game no longer stops at startup when another mod has patched the
+  physics step.
 - A room coming into a doorway no longer shows the sky through its missing back walls for a frame
   or two with Faster Objects' Hi-Z occlusion: its picture stays three frames longer, then fades
   out over the room as meant, instead of vanishing the moment the room was merged.
