@@ -6,6 +6,8 @@
   or two with Faster Objects' Hi-Z occlusion: its picture stays three frames longer, then fades
   out over the room as meant, instead of vanishing the moment the room was merged.
 - Markarth's Warrens is drawn through its doorway in the mines again, instead of the sky.
+- A room keeps its doorway picture until it is merged: Dragonsreach no longer shows a flat, too
+  bright copy of the hall for the seconds between loading and merging.
 
 ## 0.9.3
 

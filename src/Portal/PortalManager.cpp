@@ -763,12 +763,14 @@ namespace
 		return Outdoors(a_door) && Outdoors(a_linked);
 	}
 
+	bool MergePending();
+
 	// The space behind the door is drawn in its doorway (merged, the portal ready, or a room beside),
 	// not a stand-in's picture.
 	bool SpaceShown(RE::FormID a_door)
 	{
 		const auto portal = GetActive();
-		return (portal && portal->sourceDoor == a_door && (remote.merged || Portal::Manager::ReadyPortal())) || BesideDoor(a_door);
+		return (portal && portal->sourceDoor == a_door && (remote.merged || (Portal::Manager::ReadyPortal() && !MergePending()))) || BesideDoor(a_door);
 	}
 
 	// A door out of a building (a_door indoors, its pair outdoors) shows the street only live, never
@@ -964,6 +966,18 @@ namespace
 		}
 		const bool hereInside = a_here->IsInteriorCell(), behindInside = a_behindDoor->IsInteriorCell();
 		return (!hereInside && behindInside) || (mergeOutdoors && hereInside && !behindInside) || (mergeInteriors && hereInside && behindInside);
+	}
+
+	// The portal's room is to be merged and isn't yet (its picture still being taken, or the player
+	// not near enough): its doorway keeps its stand-in, and the portal pass draws only the capture
+	// camera's picture. Shown meanwhile, the portal pass's room was flat and far brighter than merged
+	// (Dragonsreach for the 3 s its picture was waited for), then changed at the merge. The
+	// street seen from inside has no stand-in and keeps the portal pass.
+	bool MergePending()
+	{
+		const auto portal = GetActive();
+		auto*      here = RE::PlayerCharacter::GetSingleton()->GetParentCell();
+		return portal && !remote.merged && portal->cell->IsInteriorCell() && Mergeable(here, portal->cell);
 	}
 
 	// A room merged into an interior: both spaces are interiors.
@@ -3369,7 +3383,7 @@ namespace Portal::Manager
 		if (const auto portal = GetActive()) {
 			remote.Update(a_delta);
 			// Also while the door is still swinging shut after the portal stopped being ready.
-			if (const auto mapping = Doors::TryCompute(*portal); mapping && (ActivePortal() || (openDoor.door == portal->sourceDoor && openDoorSwing > 0.0f))) {
+			if (const auto mapping = Doors::TryCompute(*portal); mapping && ((ActivePortal() && !MergePending()) || (openDoor.door == portal->sourceDoor && openDoorSwing > 0.0f))) {
 				OpenDoor(Lookup(portal->sourceDoor), mapping->inward, a_delta);
 			}
 			// Loaded from further out than usual (farActivate), the space is only merged where it would
@@ -3378,7 +3392,9 @@ namespace Portal::Manager
 			auto*      shownDoor = Lookup(portal->sourceDoor);
 			const bool closeBy = shownDoor && player->GetPosition().GetDistance(shownDoor->GetPosition()) <= NearRadius();
 			const bool mergeable = !remote.merged && closeBy && remote.Healthy() && remote.FullyLoaded() && Mergeable(here, portal->cell);
-			const bool waiting = WaitForPicture(*portal, here, mergeable);
+			// Not while the player is held at the doorway (WalkIntoStandIns): the picture is for later
+			// visits, the room is wanted now.
+			const bool waiting = WaitForPicture(*portal, here, mergeable) && gateHeld <= 0.0f;
 			if (mergeable && !waiting) {
 				CloseDoor();
 				try {
@@ -3909,6 +3925,11 @@ namespace Portal::Manager
 	std::optional<Active> ActivePortal()
 	{
 		return remote.merged || (RemoteCell::debugSkip & 32) ? std::nullopt : ReadyPortal();
+	}
+
+	bool PortalPassShown()
+	{
+		return ActivePortal() && !MergePending();
 	}
 
 	void SetMergeEnabled(bool a_enabled)

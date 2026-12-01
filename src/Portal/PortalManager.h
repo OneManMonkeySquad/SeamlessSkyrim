@@ -68,6 +68,9 @@ namespace Portal::Manager
 
 	// For the renderer: the portal to draw this frame, if any (none while merged).
 	[[nodiscard]] std::optional<Active> ActivePortal();
+	// The active portal's pass is shown in its doorway; not while its room waits to be merged
+	// (drawn then only for the capture camera's picture).
+	[[nodiscard]] bool PortalPassShown();
 	// The portal's door stands (at least partly) open; shut, the portal isn't drawn on it.
 	[[nodiscard]] bool DoorwayOpen();
 	// Main thread: what using the door does, for its prompt: nothing (it stands open), shut it

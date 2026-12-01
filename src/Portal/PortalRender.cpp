@@ -2999,8 +2999,10 @@ namespace
 						capture.reset();
 					}
 					capturedLastFrame = capture.has_value();
-					// The capture camera doesn't need the doorway on screen.
-					const auto doorway = file || capture ? std::optional(wholeScreen) : DoorwayOnScreen(*portal);
+					// The capture camera doesn't need the doorway on screen. A room waiting to be merged
+					// is drawn for nothing else: its doorway shows its stand-in.
+					const bool shown = Portal::Manager::PortalPassShown();
+					const auto doorway = file || capture ? std::optional(wholeScreen) : shown ? DoorwayOnScreen(*portal) : std::nullopt;
 					if (doorway) {
 						result = RenderPortal(*portal, *doorway, capture, file.has_value());
 						// Render passes found freed in the draw were left out (parts of the view
@@ -3043,7 +3045,7 @@ namespace
 				}
 			}
 
-			if (drawn && !lightDebug.skipComposite) {
+			if (drawn && !lightDebug.skipComposite && Portal::Manager::PortalPassShown()) {
 				try {
 					result.update(DrawDoorQuad(*portal));
 					composited = true;
