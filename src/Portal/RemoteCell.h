@@ -157,10 +157,6 @@ namespace Portal
 		// Testing ([Portals] iSlowLoadMs): a space counts as loaded only this long after it was
 		// attached, as on a slow computer, to see what the doorway does meanwhile.
 		static inline int slowLoadMs = 0;
-		// Testing (the menu's test switches): a space counts as loaded in the frame after its attach,
-		// whatever is still queued, as when the stuck-queue rule in Update gives up on a loader that
-		// is only slow.
-		static inline bool testReadyAtOnce = false;
 
 		// Read by the step job, written on the main thread; the lock keeps a release from
 		// detaching a cell while its world is being stepped. One entry per space kept attached, by

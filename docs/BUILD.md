@@ -330,8 +330,6 @@ Diagnostics:
 - Jail: `re_call 40655 [{player}, {form: "0002816B"}, {bool: false}, {bool: true}]` (`GoToPrison`, Riften's crime
   faction) puts the player in a cell, a help box pauses the game (`e`), then `re_call 40657 [{player}]`
   (`ServePrisonTime`) releases them outside. The console's `gotojail` and `servetime` did nothing.
-- `travel_options {releaseFirst: false}`: held spaces are let go on arrival only when the engine changes the
-  player's space itself, as before.
 - `wide_bounds {cell, radius}`: nodes of a cell's 3D with a bound wider than `radius`, with their
   farthest children (a stray child at the origin makes every bound above it span the map).
 - `portal_status` has the active portal, the remote cell, the merged rooms and the distant LOD

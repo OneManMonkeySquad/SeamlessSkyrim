@@ -5,8 +5,6 @@
 #include "Portal/DoorwaySnapshot.h"
 #include "Portal/PortalManager.h"
 #include "Portal/PortalRender.h"
-#include "Portal/RemoteCell.h"
-#include "Portal/Travel.h"
 #include "Render/Backend.h"
 #include "UI/Translation.h"
 
@@ -213,18 +211,6 @@ namespace
 				ImGui::TextUnformatted(T::Format("settings.pictures_deleted", *deleted).c_str());
 			}
 			Wrapped("settings.delete_pictures_help");
-		}
-
-		// Shown only with [Portals] bTestSwitches=1 in the ini, and never saved: each of these makes
-		// the game crash or drop the player through the floor on purpose. Not translated.
-		static const bool testSwitches = ::GetPrivateProfileIntW(L"Portals", L"bTestSwitches", 0, (Paths::PluginDirectory() / "SeamlessSkyrim.ini").c_str()) != 0;
-		if (testSwitches) {
-			ImGui::NewLine();
-			ImGui::SeparatorText("Test: force a failure (this session only)");
-			ImGui::Checkbox("Open doorways before the space behind has loaded", &Portal::RemoteCell::testReadyAtOnce);
-			ImGui::TextWrapped("%s", "A space counts as loaded the frame after it is attached. Walk up to a door whose room or street isn't loaded yet, and through it at once.");
-			ImGui::Checkbox("City gates: purge the side left while the new side loads", &Portal::Travel::testPurgeAtOnce);
-			ImGui::TextWrapped("%s", "Walk through a city gate. The side left isn't kept attached; its cells are purged in the frame after the arrival.");
 		}
 	}
 

@@ -2,8 +2,6 @@
 
 ## 0.9.3
 
-- Released from jail, fast travelled or moved by the console, the player arrives in a whole
-  world: spaces held behind doors are let go before the game changes space.
 - Rain and snow through a doorway fall by the street's wind instead of straight down.
 - With several doorways open, the light through each is measured without the others in it, and a
   doorway no longer takes the light and fog of the room shown there before.

@@ -320,28 +320,6 @@ namespace
 
 	bool seamlessTeleport = false;  // true while ID 40438 carries out a teleport we queued
 
-	// The engine changes the player's space itself (a door taken with its loading screen, fast
-	// travel, a console command, a script's move: released from jail): every call of
-	// TES::SetCurrentCell and ID 13317, and the teleport's TES::SetWorldSpace, that isn't our
-	// crossing. Whatever is held behind a door is let go first, so the engine finds every cell as it
-	// leaves them itself. Let go only on arrival (the manager's cell sink), the cells the engine had
-	// just arrived in were detached under it: released from Riften's jail with the street held
-	// behind the jail's door, the player stood in a street without its land and most of its houses.
-	bool releaseFirst = true;  // diagnostics (travel_options): false, let go on arrival only, as before
-	template <int Site>
-	struct EngineChangeHook
-	{
-		static std::uint64_t Thunk(void* a_tes, void* a_arg2, void* a_arg3, void* a_arg4)
-		{
-			if (!seamlessTeleport && releaseFirst) {
-				Portal::Manager::ReleaseAll("the engine is changing the player's space", 3.0f);
-				Portal::RemoteCell::DropKeptGrid();
-			}
-			return func(a_tes, a_arg2, a_arg3, a_arg4);
-		}
-		static inline REL::Relocation<decltype(Thunk)> func;
-	};
-
 	// ID 40438 + 0x927: after a door teleport it asks BGSSaveLoadManager (ID 35769) for the
 	// "autosave on travel". Saving stalls the next frames, which in a doorway you just walk
 	// through is a stutter; trips with a loading screen still save.
@@ -665,7 +643,7 @@ namespace
 				// handed to the other worldspace's scene.
 				Portal::RemoteCell::keepGridOnEntry = seamlessTeleport && keepStreet && Portal::RemoteCell::handOverStreet && from && !from->IsInteriorCell() &&
 				                                      tripTo && tripTo->IsInteriorCell();
-				Portal::RemoteCell::keepGateSide = seamlessTeleport && keepGate && !Portal::Travel::testPurgeAtOnce && Portal::RemoteCell::gateHooks && Portal::RemoteCell::handOverStreet ? gateSide : nullptr;
+				Portal::RemoteCell::keepGateSide = seamlessTeleport && keepGate && Portal::RemoteCell::gateHooks && Portal::RemoteCell::handOverStreet ? gateSide : nullptr;
 				if (Portal::RemoteCell::keepGridOnEntry && moveLights) {
 					Portal::RemoteCell::TakeStreetLights();
 				} else if (Portal::RemoteCell::keepGateSide) {
@@ -740,7 +718,7 @@ namespace
 						// the cell buffer (the console's "pcb"), they load again in full: once the trip's
 						// loads are done (Update), and the view back isn't attached before. The player
 						// was held in the gate for ~4 s walking back.
-						purgeDeadline = Clock::now() + (Portal::Travel::testPurgeAtOnce ? std::chrono::milliseconds(0) : kPurgeWaitMax);
+						purgeDeadline = Clock::now() + kPurgeWaitMax;
 						Portal::Manager::EndHoldoff(std::chrono::duration<float>(kPurgeWaitMax).count() + 1.0f);
 					} else {
 						Portal::Manager::Update(0.0f);
@@ -941,30 +919,6 @@ namespace Portal::Travel
 		REL::Relocation<std::uintptr_t> site{ REL::RelocationID(35565, 36564), REL::Relocate(0x53, 0x6E) };
 		Hooks::RequireCall(site.address(), REL::RelocationID(39366, 40438), "travel: teleport");
 		ProcessTeleportHook::func = SKSE::GetTrampoline().write_call<5>(site.address(), ProcessTeleportHook::Thunk);
-		{
-			// Every caller of the two changes of space, from each build's cross references: the
-			// teleport and three functions not looked into.
-			const REL::RelocationID kTeleport(39657, 40744), kCallerA(34745, 35652), kCallerB(35628, 36641), kCallerC(35629, 36642);
-			const REL::RelocationID kSetCurrentCell(13171, 13316), kIntoExterior(13172, 13317), kSetWorldSpace(13170, 13315);
-			const auto hook = [](auto a_thunk, auto& a_func, REL::RelocationID a_caller, std::ptrdiff_t a_offset, REL::RelocationID a_callee) {
-				REL::Relocation<std::uintptr_t> at{ a_caller, a_offset };
-				Hooks::RequireCall(at.address(), a_callee, std::format("travel: change of space in ID {} + {:X}", a_caller.id(), a_offset));
-				a_func = SKSE::GetTrampoline().write_call<5>(at.address(), a_thunk);
-			};
-			hook(EngineChangeHook<0>::Thunk, EngineChangeHook<0>::func, kTeleport, REL::Relocate(0x151, 0x14E), kSetCurrentCell);
-			hook(EngineChangeHook<1>::Thunk, EngineChangeHook<1>::func, kCallerB, REL::Relocate(0x25C, 0x2B1), kSetCurrentCell);
-			hook(EngineChangeHook<2>::Thunk, EngineChangeHook<2>::func, kCallerC, REL::Relocate(0x18D, 0x176), kSetCurrentCell);
-			if (REL::Module::IsAE()) {
-				// SE has no such function: three callers there.
-				hook(EngineChangeHook<3>::Thunk, EngineChangeHook<3>::func, REL::RelocationID(0, 36549), 0x1F0, kSetCurrentCell);
-			}
-			hook(EngineChangeHook<4>::Thunk, EngineChangeHook<4>::func, kTeleport, REL::Relocate(0x171, 0x16E), kIntoExterior);
-			hook(EngineChangeHook<5>::Thunk, EngineChangeHook<5>::func, kCallerA, Hooks::Offset(0x358, 0x31B, 0x31B, 0x323), kIntoExterior);
-			hook(EngineChangeHook<6>::Thunk, EngineChangeHook<6>::func, kCallerB, REL::Relocate(0x11F, 0x12A), kIntoExterior);
-			hook(EngineChangeHook<7>::Thunk, EngineChangeHook<7>::func, kCallerB, REL::Relocate(0x2B9, 0x30E), kIntoExterior);
-			// The teleport changes the worldspace before it calls ID 13317.
-			hook(EngineChangeHook<8>::Thunk, EngineChangeHook<8>::func, kTeleport, REL::Relocate(0x162, 0x15F), kSetWorldSpace);
-		}
 		static LoadingScreenSink loadingScreen;
 		RE::UI::GetSingleton()->AddEventSink<RE::MenuOpenCloseEvent>(&loadingScreen);
 		REL::Relocation<std::uintptr_t> autosave{ REL::RelocationID(39366, 40438), REL::Relocate(0x897, 0x927) };
@@ -1043,7 +997,6 @@ namespace Portal::Travel
 		skipExtraFrame = a_options.value("skipExtraFrame", skipExtraFrame);
 		spreadLights = a_options.value("spreadLights", spreadLights);
 		keepStreet = a_options.value("keepStreet", keepStreet);
-		releaseFirst = a_options.value("releaseFirst", releaseFirst);
 		keepGate = a_options.value("keepGate", keepGate);
 		Portal::RemoteCell::keepInterior = a_options.value("keepInterior", Portal::RemoteCell::keepInterior);
 		Portal::moveBodies = a_options.value("moveBodies", Portal::moveBodies);
@@ -1051,7 +1004,7 @@ namespace Portal::Travel
 		moveLights = a_options.value("moveLights", moveLights);
 		Portal::RemoteCell::moveLights = moveLights;
 		return { { "skipLoadWait", skipLoadWait }, { "skipLoadScreenClose", skipLoadScreenClose }, { "skipExtraFrame", skipExtraFrame },
-			{ "spreadLights", spreadLights }, { "keepStreet", keepStreet }, { "releaseFirst", releaseFirst }, { "keepGate", keepGate }, { "moveLights", moveLights }, { "keepInterior", Portal::RemoteCell::keepInterior }, { "moveBodies", Portal::moveBodies },
+			{ "spreadLights", spreadLights }, { "keepStreet", keepStreet }, { "keepGate", keepGate }, { "moveLights", moveLights }, { "keepInterior", Portal::RemoteCell::keepInterior }, { "moveBodies", Portal::moveBodies },
 			{ "skipAttached", Portal::skipAttached } };
 	}
 

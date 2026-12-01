@@ -1265,9 +1265,9 @@ namespace Portal
 		// Ready once, ready until released. References loading later (someone walking into the
 		// street) are drawn once the engine has attached their finished 3D; counting them as "not
 		// loaded" again blanked the whole doorway until the queues had been quiet for a while.
-		if (!ready && landPending.empty() && (quietSeconds >= quietRequired || testReadyAtOnce)) {
+		if (!ready && landPending.empty() && quietSeconds >= quietRequired) {
 			ready = true;
-			logger::info("portal: remote cell ready{}", quietSeconds >= quietRequired ? "" : " (test: with loads queued)");
+			logger::info("portal: remote cell ready");
 		}
 		if (ready && (readySeconds += a_delta) > 2.0f && !std::exchange(itemsChecked, true)) {
 			CheckLooseItems();
