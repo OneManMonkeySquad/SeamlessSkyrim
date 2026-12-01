@@ -1278,7 +1278,9 @@ namespace
 					standIn.swing = taken.amount;
 					standIn.opening = taken.opening;
 				} else if (Revealing(id)) {
+					// Held as it is until the room's own picture has faded out over it.
 					++it;
+					continue;
 				} else {
 					standIn.fade -= a_delta / kStandInFadeSeconds;
 					if (standIn.fade <= 0.0f || !real(id)) {

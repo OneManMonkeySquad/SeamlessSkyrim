@@ -5,6 +5,7 @@
 - Indoors, the street's rain is heard through an open doorway: as loud as outside in the doorway,
   fading deeper into the room and as the door swings shut. With Audio Overhaul for Skyrim's
   outdoor rain too.
+- The game no longer hangs, now and then, as a room comes into an opened doorway (since 0.9.4).
 - Loose items seen through a doorway are no longer, rarely, found in a pile somewhere else after
   walking through (a College balcony's tables in the yard).
 

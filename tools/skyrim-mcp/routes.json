@@ -2653,6 +2653,29 @@
       }
     ]
   },
+  "winterhold-countenance-yard-door-open": {
+    "note": "College of Winterhold yard, at the Hall of Countenance's door (000177F3), opened: the Hall merged into its doorway, its picture fading out over it. Was: the game hung at the merge (UpdateStandIns' loop over the stand-ins ran for ever while the room revealed).",
+    "steps": [
+      {
+        "load": "SeamlessTestCountenancePile"
+      },
+      {
+        "wait": 5
+      },
+      {
+        "activate": "000177F3"
+      },
+      {
+        "wait": 5
+      },
+      {
+        "check": {
+          "merged": true,
+          "name": "merged"
+        }
+      }
+    ]
+  },
   "winterhold-elements-two-rooms": {
     "note": "College of Winterhold, Hall of the Elements, iShownRooms 2, every door forced open (the Arch-Mage's doors 000CC81C and the Arcanaeum's 0010967F are locked, and a script locks them again). Standing by the Arcanaeum's door looking west: the Arcanaeum is the shown room, the Arch-Mage's Quarters merged beside it, drawn in its own doorway (with shown_rooms 1: its picture). Then into the Arcanaeum and back: the Arch-Mage's Quarters kept loaded across both crossings (the Arcanaeum has its own door into it), merged beside again in the hall.",
     "steps": [
