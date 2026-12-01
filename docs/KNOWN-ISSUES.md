@@ -6,3 +6,5 @@
 - Stand-in pictures in unmerged doorways count as the player's space when the light is measured
 - kGroundToView (0.2) not checked with Linear Lighting: the street's light through a door before the street is first measured
 - One crash to desktop, not repeated in 12 runs: fresh launch, a save loaded in Dragonsreach's dungeon, one in upper Whiterun 0.6 s after the portal attached, `coc whiterun` 4 s later. The engine released a texture whose D3D object was gone (ID 77322 + 0x77 under 36818, from Main::Update)
+- Rarely (once): loose items woken while the yard was seen from the Hall of Countenance (the College balcony's tables, 00008E62, ended in a pile by the yard door). What wakes them is unknown: not our position reset, nor their table disabled. Workaround: on hand-back their bodies are put back (`Unmerge`, log 'held item(s) whose body had moved'); not seen working yet. Saves `Autosave2_..._20261201190141` before, `Quicksave0_..._20261201190157` after
+- Loading a save once hung the game (not responding, no plugin line) while the Hall of Countenance was merged outside its yard door

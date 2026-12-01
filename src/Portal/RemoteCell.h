@@ -242,8 +242,16 @@ namespace Portal
 		// the player's nor shown behind the door they came in through.
 		RE::FormID keptBehind = 0;
 		float      keptAway = 0.0f;
-		// Collision objects switched to "visual only" while merged (see Merge), with their flags.
-		std::vector<std::pair<RE::NiPointer<RE::NiAVObject>, std::uint32_t>> stilledClutter;
+		// Collision objects switched to "visual only" while merged (see Merge), with their flags and
+		// whether their body was asleep then (see Unmerge).
+		struct Stilled
+		{
+			RE::NiPointer<RE::NiAVObject> object;
+			std::uint32_t                 flags;
+			bool                          asleep;
+		};
+		std::vector<Stilled> stilledClutter;
+		void                 Still(RE::NiAVObject* a_object, RE::bhkNiCollisionObject* a_collision);
 
 		// New on every attach, unique among all spaces; the renderer starts fresh render state when
 		// it changes.

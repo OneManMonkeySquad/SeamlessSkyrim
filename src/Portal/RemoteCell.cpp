@@ -969,6 +969,20 @@ namespace Portal
 		alwaysRenderHolders.clear();
 	}
 
+	namespace
+	{
+		RE::hkpRigidBody* RigidOf(RE::bhkNiCollisionObject* a_collision)
+		{
+			auto* body = a_collision->body ? a_collision->body->AsBhkRigidBody() : nullptr;
+			return body ? body->GetRigidBody() : nullptr;
+		}
+
+		bool Asleep(const RE::hkpRigidBody* a_rigid)
+		{
+			return a_rigid->simulationIsland && !a_rigid->simulationIsland->activeMark;
+		}
+	}
+
 	void RemoteCell::Unmerge()
 	{
 		auto* root = scene.get();
@@ -998,14 +1012,63 @@ namespace Portal
 		// below the room's floor, and the engine took it for fallen out of the world (ID 19826 ->
 		// ID 19799): an item dropped in the room was deleted, its form ID cleared, on walking out
 		// and back in.
-		for (auto& [object, flags] : stilledClutter) {
-			if (auto* collision = object->collisionObject ? netimmerse_cast<RE::bhkNiCollisionObject*>(object->collisionObject.get()) : nullptr) {
-				*reinterpret_cast<std::uint32_t*>(&collision->flags) = flags;
-				Pristine::FlagsBack(collision);
+		// A held item's body is not held: whatever moved it meanwhile (woken while its shelf's
+		// collision wasn't in the world yet, so it fell), handed back as it is the engine reads the
+		// item's place from it, takes it for fallen out and sets it down on one marker of its cell. A
+		// balcony's tables at the College were found in a pile in the yard after walking out of the
+		// Hall of Countenance, once, not reproduced. Such a body is put back where its item is, and
+		// back to sleep if it was asleep when taken.
+		static REL::Relocation<void (*)(RE::hkpEntity*)> deactivate{ REL::RelocationID(60097, 60850) };
+		const float                                      scale = RE::bhkWorld::GetWorldScale();
+		std::vector<RE::TESObjectREFR*>                  moved;
+		std::vector<RE::hkpRigidBody*>                   woken;
+		for (auto& [object, flags, asleep] : stilledClutter) {
+			auto* collision = object->collisionObject ? netimmerse_cast<RE::bhkNiCollisionObject*>(object->collisionObject.get()) : nullptr;
+			if (!collision) {
+				continue;
 			}
+			*reinterpret_cast<std::uint32_t*>(&collision->flags) = flags;
+			Pristine::FlagsBack(collision);
+			auto* rigid = RigidOf(collision);
+			if (!rigid) {
+				continue;
+			}
+			RE::hkVector4 at;
+			collision->body->AsBhkRigidBody()->GetPosition(at);
+			const RE::NiPoint3 bodyAt{ at.quad.m128_f32[0] / scale, at.quad.m128_f32[1] / scale, at.quad.m128_f32[2] / scale };
+			// Further than a body's offset from its node (bhkRigidBodyT) can be.
+			if (bodyAt.GetDistance(object->world.translate) > 100.0f) {
+				auto* ref = RE::TESObjectREFR::FindReferenceFor3D(object.get());
+				if (ref && std::ranges::find(moved, ref) == moved.end()) {
+					moved.push_back(ref);
+				}
+			}
+			if (asleep && !Asleep(rigid)) {
+				woken.push_back(rigid);
+			}
+		}
+		for (auto* ref : moved) {
+			ref->Update3DPosition(true);
+		}
+		if (!woken.empty()) {
+			RE::BSWriteLockGuard lock(cells.front()->GetbhkWorld()->worldLock);
+			for (auto* rigid : woken) {
+				deactivate(rigid);
+			}
+		}
+		if (!moved.empty() || !woken.empty()) {
+			logger::info("portal: {} held item(s) whose body had moved put back where they are recorded, {} body/bodies woken meanwhile put back to sleep", moved.size(), woken.size());
 		}
 		stilledClutter.clear();
 		RestoreBounds();
+	}
+
+	void RemoteCell::Still(RE::NiAVObject* a_object, RE::bhkNiCollisionObject* a_collision)
+	{
+		auto* rigid = RigidOf(a_collision);
+		stilledClutter.push_back({ RE::NiPointer<RE::NiAVObject>(a_object), a_collision->flags.underlying(), rigid && Asleep(rigid) });
+		Pristine::FlagsChanged(a_collision, a_collision->flags.underlying());
+		a_collision->flags.reset(RE::bhkNiCollisionObject::Flag::kActive, RE::bhkNiCollisionObject::Flag::kSyncOnUpdate);
 	}
 
 	void RemoteCell::Release(bool a_handOver)
@@ -1626,9 +1689,7 @@ namespace Portal
 			RE::BSVisit::TraverseScenegraphObjects(object, [&](RE::NiAVObject* a_object) {
 				auto* collision = a_object->collisionObject ? netimmerse_cast<RE::bhkNiCollisionObject*>(a_object->collisionObject.get()) : nullptr;
 				if (collision && collision->flags.any(RE::bhkNiCollisionObject::Flag::kActive)) {
-					stilledClutter.emplace_back(RE::NiPointer<RE::NiAVObject>(a_object), collision->flags.underlying());
-					Pristine::FlagsChanged(collision, collision->flags.underlying());
-					collision->flags.reset(RE::bhkNiCollisionObject::Flag::kActive, RE::bhkNiCollisionObject::Flag::kSyncOnUpdate);
+					Still(a_object, collision);
 					newlyStilled = true;
 					++stilled;
 				}
@@ -2318,9 +2379,7 @@ namespace Portal
 						}
 					}
 					if (collision && !ofActor && collision->flags.any(RE::bhkNiCollisionObject::Flag::kActive)) {
-						stilledClutter.emplace_back(RE::NiPointer<RE::NiAVObject>(a_object), collision->flags.underlying());
-						Pristine::FlagsChanged(collision, collision->flags.underlying());
-						collision->flags.reset(RE::bhkNiCollisionObject::Flag::kActive, RE::bhkNiCollisionObject::Flag::kSyncOnUpdate);
+						Still(a_object, collision);
 					}
 					return RE::BSVisit::BSVisitControl::kContinue;
 				});
