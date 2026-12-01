@@ -685,6 +685,11 @@ the end. These were expensive to find. Add new ones in the same change that need
   boxes of the world scene's graph, unless the cull mode is kAllPass or kIgnoreMultiBounds; then
   only against the view (ID 76564). A room merged behind a street's cliff was hidden by them
   through its doorway (`MergedCull` culls merged cells ignoring multibounds).
+- **Faster Objects' Hi-Z** (`SkyrimPrecombines.dll`, `[Occlusion] bHiZ`) culls fade nodes and
+  shapes against the post-prepass depth of an earlier frame (3 readback slots), whatever the cull
+  mode. A room merged into a doorway whose depth still held the unmasked street behind it lost its
+  far walls for 1-2 frames (`kRevealFrames`). The fade-node and bound state is not the cause: all
+  fine in those frames.
 - **Tree LOD in an interior's room:** the street's distant tree LOD (`BSMultiStreamInstanceTriShape`,
   shader type 9) hung in a room of the interior came into the sun's shadow map (Interior Sun)
   twice now and then: that batch's pass list then led from its last pass back to its first, and

@@ -182,6 +182,8 @@ namespace Portal::Manager
 	// Any thread: which merged room a shape is in, by its slot with the render backend (0 the shown
 	// room), or -1.
 	[[nodiscard]] int MergedRoomOf(const RE::BSGeometry* a_shape);
+	// Main thread: the slot of the room merged behind a_door, or -1.
+	[[nodiscard]] int MergedRoomBehind(RE::FormID a_door);
 	// Any thread: the light scene of the merged room in a_slot.
 	[[nodiscard]] RE::ShadowSceneNode* MergedRoomScene(int a_slot);
 	// Main thread, right before the player's view: the rooms merged beside the shown one get the

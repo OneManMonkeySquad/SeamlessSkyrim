@@ -236,8 +236,17 @@ namespace
 		std::vector<const RE::BSGeometry*>    doorShapes;
 		std::vector<Portal::Doors::OpenState> extraDoors;
 		bool                                 extraScanned = false;
+		// Updates left with its cells parked behind its doorway's picture (see Reveal).
+		int                                  revealIn = 0;
 	};
 	std::unique_ptr<MergedRoom> primaryRoom = std::make_unique<MergedRoom>();  // remote's, while merged
+
+	// A room that takes over from its doorway's picture is drawn only after this many frames merged:
+	// meanwhile the doorway is masked and the picture stays. Occlusion culling that reads earlier
+	// frames' depth (Faster Objects' Hi-Z: three frames of readback) had the street's shapes behind
+	// the doorway there, unmasked under the picture, and left out most of the room for a frame or
+	// two: the Drunken Huntsman's back wall, ladder and hearth missing, the sky in their place.
+	constexpr int kRevealFrames = 4;
 
 	// Where a space merged through a_portal stands.
 	Portal::RemoteCell::Placement PlacementOf(const Portal::Manager::Active& a_portal, const Portal::Doors::Mapping& a_mapping)
@@ -1048,7 +1057,29 @@ namespace
 		Portal::Doors::OpenState open;  // solid: the collision stays
 	};
 	std::unordered_map<RE::FormID, DoorwayStandIn> standIns;  // by the door in the player's space
-	constexpr float                                 kStandInFadeSeconds = 0.4f;
+
+	// a_room, just merged behind a_door or shown there again, waits parked behind the picture in its
+	// doorway (kRevealFrames). With no picture there (the door just come through) nothing would hide
+	// the wait: it is drawn at once.
+	void Reveal(MergedRoom& a_room, Portal::RemoteCell& a_space, RE::FormID a_door)
+	{
+		const auto it = standIns.find(a_door);
+		const bool picture = it != standIns.end() && !it->second.cameThrough;
+		a_room.revealIn = picture ? kRevealFrames : 0;
+		a_space.SetParked(picture);
+	}
+
+	// The room behind a_door is still parked behind its picture (Reveal): the picture stays opaque.
+	bool Revealing(RE::FormID a_door)
+	{
+		if (const auto portal = GetActive(); portal && portal->sourceDoor == a_door && remote.merged) {
+			return primaryRoom->revealIn > 0;
+		}
+		const auto beside = std::ranges::find(besideRooms, a_door, &BesideRoom::sourceDoor);
+		return beside != besideRooms.end() && beside->state->revealIn > 0;
+	}
+
+	constexpr float                                kStandInFadeSeconds = 0.4f;
 
 	// The doors that may stand open, found a few times a second: the references around the player
 	// within kStandInReach, the doors set to stand open always and those used, wherever they are.
@@ -1231,6 +1262,8 @@ namespace
 					const auto taken = TakeOver(standIn.swinging);
 					standIn.swing = taken.amount;
 					standIn.opening = taken.opening;
+				} else if (Revealing(id)) {
+					++it;
 				} else {
 					standIn.fade -= a_delta / kStandInFadeSeconds;
 					if (standIn.fade <= 0.0f || !real(id)) {
@@ -3357,6 +3390,7 @@ namespace Portal::Manager
 					std::size_t       children = 0;
 					auto*             parent = here->IsInteriorCell() && portal->cell->IsInteriorCell() ? InteriorBranch(Lookup(portal->sourceDoor), children) : nullptr;
 					const auto        result = remote.Merge(placement, parent);
+					Reveal(*primaryRoom, remote, portal->sourceDoor);
 					if (walkIntoRooms && !MergedOutdoors()) {
 						MergeRoomCollision(*portal, here->GetbhkWorld());
 					}
@@ -4365,6 +4399,9 @@ namespace Portal::Manager
 			auto*       source = Lookup(a_portal.sourceDoor);
 			auto*       linked = Lookup(a_portal.linkedDoor);
 			const bool primary = a_slot == 0;
+			if (a_room.revealIn > 0 && --a_room.revealIn == 0) {
+				a_space.SetParked(false);
+			}
 			// The room is placed anew, live, when its place no longer follows from this door pair: a
 			// door correction changed (the in-game menu), or the room was merged through another of
 			// its doors (an inn's kitchen door, then shown through its front door). Left where the
@@ -4913,11 +4950,12 @@ namespace Portal::Manager
 						std::size_t children = 0;
 						auto*       parent = a_here->IsInteriorCell() ? InteriorBranch(Lookup(pick.door), children) : nullptr;
 						const auto  result = pick.space->Merge(PlacementOf(portal, Doors::Compute(portal)), parent);
+						Reveal(*state, *pick.space, pick.door);
 						pick.space->Update(0.0f);
 						logger::info("portal: merged {} beside the nearest door ({}, {:.1f} ms)", Probe::DescribeCell(cell), result.dump(),
 							std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - started).count());
 					} else {
-						pick.space->SetParked(false);
+						Reveal(*state, *pick.space, pick.door);
 						logger::info("portal: {} shown beside the nearest door again", Probe::DescribeCell(cell));
 					}
 				} catch (const std::exception& e) {
@@ -5001,6 +5039,12 @@ namespace Portal::Manager
 			}
 		}
 		return cells;
+	}
+
+	int MergedRoomBehind(RE::FormID a_door)
+	{
+		const auto found = std::ranges::find_if(roomsBySlot, [&](const MergedRoom* a_room) { return a_room && a_room->door == a_door; });
+		return found != roomsBySlot.end() ? static_cast<int>(found - roomsBySlot.begin()) : -1;
 	}
 
 	int MergedRoomOf(const RE::BSGeometry* a_shape)

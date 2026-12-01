@@ -36,7 +36,9 @@ gateway up to just past the far gate. A gate set to (`[DoorFarPicture]`) shows i
 instead. Dropped: the picture for every gate. Taken from a fixed camera and reprojected with its
 depth, it never looked like the street behind (the room door's camera gave the city ~90 texels;
 one 1000 units back smeared the gatehouse from close by). A doorway's picture has the doorway's
-own shape when it is wider than three quarters of its height.
+own shape when it is wider than three quarters of its height. A room merged behind a picture stays
+parked for three frames with its doorway already masked, then the picture fades out over it
+(`Reveal`): shown at once, occlusion culling from earlier frames' depth left its far walls out.
 
 Of a pair's two doors only the player's side's is drawn, swung into the space the pair opens into
 (`OpensAway`); the other stays hidden, also while shut. Across the doorway its leaves aren't masked

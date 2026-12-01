@@ -1,5 +1,11 @@
 # Changelog
 
+## Latest
+
+- A room coming into a doorway no longer shows the sky through its missing back walls for a frame
+  or two with Faster Objects' Hi-Z occlusion: its picture stays three frames longer, then fades
+  out over the room as meant, instead of vanishing the moment the room was merged.
+
 ## 0.9.3
 
 - Rain and snow through a doorway fall by the street's wind instead of straight down.

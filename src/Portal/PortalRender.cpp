@@ -2543,9 +2543,12 @@ namespace
 			slot = Portal::Manager::MergedRoomOf(a_shape);
 			return slot >= 0 ? RE::BSVisit::BSVisitControl::kStop : RE::BSVisit::BSVisitControl::kContinue;
 		});
+		// Not at its own doorway: the room merged behind it is what the picture stands in for and
+		// fades out over. Masked there too, the picture went the moment the room was merged.
+		const int own = Portal::Manager::MergedRoomBehind(a_door);
 		for (int r = 0; r < ::Render::Backend::MergedRooms(); ++r) {
 			float raw[12];
-			if (!::Render::Backend::MergedDoor(r, raw)) {
+			if (r == own || !::Render::Backend::MergedDoor(r, raw)) {
 				continue;
 			}
 			const auto door = ::Render::Doorway::Door::From(raw);
