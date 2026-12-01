@@ -1518,9 +1518,6 @@ namespace Portal
 		static void Thunk(RE::bhkWorld* a_world, std::uint32_t a_arg)
 		{
 			Step(a_world, a_arg);
-			if (!RemoteCell::stepInJob) {
-				return;
-			}
 			std::scoped_lock lock(RemoteCell::stepLock);
 			StepAll(a_world, true);
 		}
@@ -1764,12 +1761,18 @@ namespace Portal
 	void RemoteCell::InstallStepHook(bool a_enabled)
 	{
 		stepEnabled = a_enabled;
+		// Only where a room's world is stepped in the engine's job. Stepped at the end of the frame
+		// (with Precision loaded) the hook did nothing, and its site is one other physics mods patch:
+		// a game with Precision stopped at startup over code it never needed.
+		if (!stepInJob) {
+			return;
+		}
 		// `call qword ptr [rax+0x190]` (6 bytes) at +0x18 in both jobs; rcx/edx already hold the
 		// world and the argument, so a 5-byte call to the thunk plus a nop replaces it.
 		for (const auto id : { REL::RelocationID(18440, 18870), REL::RelocationID(18466, 18897) }) {
 			REL::Relocation<std::uintptr_t> site{ id, 0x18 };
 			const auto*                     code = reinterpret_cast<const std::uint8_t*>(site.address());
-			Hooks::Require(code[0] == 0xFF && code[1] == 0x90 && *reinterpret_cast<const std::uint32_t*>(code + 2) == 0x190, std::format("portal: Havok step call in ID {}", id.id()));
+			Hooks::Require(code[0] == 0xFF && code[1] == 0x90 && *reinterpret_cast<const std::uint32_t*>(code + 2) == 0x190, std::format("portal: Havok step call in ID {} (patched by another mod? [Portals] iStepRemoteHavok=2 in SeamlessSkyrim.ini does without it)", id.id()));
 			SKSE::GetTrampoline().write_call<5>(site.address(), StepHook::Thunk);
 			REL::safe_write(site.address() + 5, std::uint8_t{ 0x90 });
 		}
