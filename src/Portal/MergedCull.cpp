@@ -346,8 +346,12 @@ namespace Portal::MergedCull
 				return;
 			}
 			// Not a room whole: it culls its portals' shared geometry (RoomCullHook), which may be
-			// seen when the room's bound isn't. Its contents are looked at one by one instead.
-			if (side == Side::kOutside && !guarded && !netimmerse_cast<RE::BSMultiBoundRoom*>(a_object)) {
+			// seen when the room's bound isn't. Nor any other multibound node: the engine's update
+			// sets its bound from its box, not from what it holds. An interior cell's box is a
+			// placeholder (the Warrens': 6144 square and flat at the cell's corner), which merged in
+			// front of the Markarth mines' door lay beside the room: the whole cell was hidden and
+			// the sky showed through the doorway. Its contents are looked at one by one instead.
+			if (side == Side::kOutside && !guarded && !a_object->AsMultiBoundNode()) {
 				Hide(a_object);
 				return;
 			}

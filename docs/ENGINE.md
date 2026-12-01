@@ -665,6 +665,9 @@ the end. These were expensive to find. Add new ones in the same change that need
   too big). `entranceRoom` / `exitRoom` are the rooms on either side; rooms have no names.
 - **A room's `worldBound`** can be huge (Understone Keep: radius ~93000, centred half way to the
   origin); its multibound (`QPointWithin`) is the one to test points with.
+- **A cell's 3D root is a `BSMultiBoundNode`** whose `worldBound` the engine's update sets from
+  its box, not from its children. An interior's box is a flat placeholder at the cell's corner
+  (the Warrens: centre (2048, 2048, 0), half size 3072, no height), nowhere near its rooms.
 - **Objects outside the rooms** (`BSPortalGraph::alwaysRenderChildren`) hang nowhere in the scene.
   The scene's cull with the graph (ID 106322) culls them one by one.
   - 3D finished after the cell's attach waits in `pendingAlwaysRenderAdds`. It is taken in only
