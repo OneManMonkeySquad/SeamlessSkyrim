@@ -9,6 +9,9 @@
   walking through (a College balcony's tables in the yard).
 - The distant mountains seen through a city gate stand in the haze again, after a room near the
   gate had been shown through its doorway.
+- The third-person camera goes through an open doorway behind the player, into the room from the
+  street or out into the street from indoors, stopping at what stands there, instead of being
+  pushed up against the player as if the doorway were shut.
 
 ## 0.9.4
 

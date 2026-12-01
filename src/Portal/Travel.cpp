@@ -1127,11 +1127,12 @@ namespace Portal::Travel
 		}
 		// Let out again as the player walks away from the doorway (see PortalManager's pull-in).
 		// Only until the doorway behind is shown again: from then on the portal's own camera stop
-		// (CameraLimit::SetPlane) keeps the camera on this side of it. Held by depth alone, the
+		// (CameraLimit::SetPlane) keeps the camera on this side of it, or, merged, the camera
+		// collides with the space behind (CameraLimit::SetMergedRoom). Held by depth alone, the
 		// camera stayed at the player's head in a small room for as long as they stood near the
 		// door (up to 20 s, then jumped out); it is let out at a steady pace instead.
 		const float held = std::max(arrival->cameraFloor, depth - kArrivalStep);
-		if (!arrival->released && Portal::Manager::ReadyPortal() && !Portal::Manager::Merged()) {
+		if (!arrival->released && Portal::Manager::ReadyPortal()) {
 			arrival->released = Clock::now();
 		}
 		if (!arrival->released) {

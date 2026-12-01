@@ -1,5 +1,6 @@
 #include "Portal/CameraLimit.h"
 
+#include "Hooks.h"
 #include "Portal/Pristine.h"
 
 namespace
@@ -82,6 +83,19 @@ namespace
 	// How far the camera may get towards the doorway's plane.
 	constexpr float kPlaneMargin = 8.0f;
 
+	struct MergedRoom
+	{
+		RE::NiPoint3                    center;
+		RE::NiPoint3                    inward;
+		float                           halfWidth = 0.0f;
+		float                           halfHeight = 0.0f;
+		std::vector<RE::TESObjectCELL*> cells;
+		RE::NiTransform                 toRoom;
+		RE::NiTransform                 toSource;
+		RE::bhkWorld*                   world = nullptr;
+	};
+	std::optional<MergedRoom> mergedRoom;
+
 	void Limit(RE::ThirdPersonState* a_state);
 
 	// Horse and dragon cameras are third-person states with vtables of their own; hooked on
@@ -110,6 +124,112 @@ namespace
 		float        maxDepth;
 	};
 	std::optional<FirstPersonStop> firstPersonStop;
+
+	RE::NiPoint3 GamePoint(const RE::hkVector4& a_havok)
+	{
+		return RE::NiPoint3{ a_havok.quad.m128_f32[0], a_havok.quad.m128_f32[1], a_havok.quad.m128_f32[2] } / RE::bhkWorld::GetWorldScale();
+	}
+
+	RE::hkVector4 HavokPoint(const RE::NiPoint3& a_point, float a_w)
+	{
+		const float scale = RE::bhkWorld::GetWorldScale();
+		return RE::hkVector4(a_point.x * scale, a_point.y * scale, a_point.z * scale, a_w);
+	}
+
+	float DepthOf(const MergedRoom& a_room, const RE::NiPoint3& a_point)
+	{
+		return (a_point - a_room.center).Dot(a_room.inward);
+	}
+
+	// Behind a merged room's doorway stands the collision of what the room is drawn in place of:
+	// the house around it, whose volume is solid, the street's ground under its floor; behind an
+	// interior's door, with the street merged in, the box that closes the interior off. None of it
+	// is seen there, but the camera's cast met it and the camera stopped in the doorway (Belethor's,
+	// 53 units in, the swung door's leaves filling the screen). Those hits are dropped when the cast
+	// goes through the doorway: when it passes the door plane in its opening, as the renderer tells
+	// whether the camera is in the room (Manager's cameraInside), or starts behind the plane. The
+	// room's own collision copied into the world (bWalkIntoRooms, RemoteCell::MergeCollision) stays.
+	bool SeeThroughDoorway(const RE::hkpCollidable& a_cast, const RE::hkpLinearCastInput& a_input, RE::hkpAllCdPointCollector& a_hits)
+	{
+		const auto& room = *mergedRoom;
+		// The cast's sphere is a phantom placed at the cast's start (ID 78771 just before the cast).
+		const auto  from = GamePoint(static_cast<const RE::hkTransform*>(a_cast.motion)->translation);
+		const auto  to = GamePoint(a_input.to);
+		const float fromDepth = DepthOf(room, from);
+		const float toDepth = DepthOf(room, to);
+		if (fromDepth < 0.0f) {
+			if (toDepth <= 0.0f) {
+				return false;
+			}
+			const auto  entry = from + (to - from) * (fromDepth / (fromDepth - toDepth));
+			const auto  offset = entry - room.center;
+			const float side = std::abs(offset.x * room.inward.y - offset.y * room.inward.x);
+			if (side > room.halfWidth || std::abs(offset.z) > room.halfHeight) {
+				return false;
+			}
+		}
+		auto&      hits = a_hits.hits;
+		const auto kept = std::remove_if(hits.begin(), hits.end(), [&](const RE::hkpRootCdPoint& a_hit) {
+			if (DepthOf(room, GamePoint(a_hit.contact.position)) <= 0.0f) {
+				return false;
+			}
+			auto* ref = RE::TESHavokUtilities::FindCollidableRef(*a_hit.rootCollidableB);
+			return !ref || !std::ranges::contains(room.cells, ref->GetParentCell());
+		});
+		hits._size = static_cast<std::int32_t>(kept - hits.begin());
+		return true;
+	}
+
+	void CastInMergedSpace(const RE::hkpCollidable& a_cast, const RE::hkpLinearCastInput& a_input, RE::hkpAllCdPointCollector& a_hits, RE::hkpCdPointCollector* a_startHits);
+
+	// PlayerCamera::CheckCameraCollision's cast (ID 33007, called from ID 50832 alone) of the camera's
+	// sphere from the player's head to where the camera is going: hkpWorld::linearCast (ID 61402),
+	// whose hits it then walks nearest first.
+	struct CameraCastHook
+	{
+		static void Thunk(RE::hkpWorld* a_world, const RE::hkpCollidable* a_cast, const RE::hkpLinearCastInput* a_input, RE::hkpAllCdPointCollector* a_hits, RE::hkpCdPointCollector* a_startHits)
+		{
+			func(a_world, a_cast, a_input, a_hits, a_startHits);
+			if (mergedRoom && SeeThroughDoorway(*a_cast, *a_input, *a_hits)) {
+				CastInMergedSpace(*a_cast, *a_input, *a_hits, a_startHits);
+			}
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+
+	// Through the doorway the camera meets what stands in the merged space, which is in that
+	// space's own Havok world: the same cast once more in that world, with its hits mapped into ours
+	// and added to the engine's. The camera then stops there as at anything else, by its sphere.
+	// Only hits beyond the doorway: in front of it that world has what closes its own door off
+	// (the box behind a room's door, the house's volume behind a street door).
+	void CastInMergedSpace(const RE::hkpCollidable& a_cast, const RE::hkpLinearCastInput& a_input, RE::hkpAllCdPointCollector& a_hits, RE::hkpCdPointCollector* a_startHits)
+	{
+		const auto& room = *mergedRoom;
+		// The phantom is put where the cast starts in that world, and back, as ID 33007 places it.
+		auto&       start = const_cast<RE::hkTransform*>(static_cast<const RE::hkTransform*>(a_cast.motion))->translation;
+		const auto  ownStart = start;
+		start = HavokPoint(room.toRoom * GamePoint(ownStart), ownStart.quad.m128_f32[3]);
+		auto input = a_input;
+		input.to = HavokPoint(room.toRoom * GamePoint(a_input.to), a_input.to.quad.m128_f32[3]);
+		auto&      hits = a_hits.hits;
+		const auto ours = hits.size();
+		{
+			RE::BSReadLockGuard lock(room.world->worldLock);
+			CameraCastHook::func(room.world->GetWorld1(), &a_cast, &input, &a_hits, a_startHits);
+		}
+		start = ownStart;
+		for (auto& hit : std::span(hits.begin() + ours, hits.end())) {
+			auto& position = hit.contact.position;
+			position = HavokPoint(room.toSource * GamePoint(position), position.quad.m128_f32[3]);
+			auto&      normal = hit.contact.separatingNormal;
+			const auto turned = room.toSource.rotate * RE::NiPoint3{ normal.quad.m128_f32[0], normal.quad.m128_f32[1], normal.quad.m128_f32[2] };
+			normal = RE::hkVector4(turned.x, turned.y, turned.z, normal.quad.m128_f32[3]);
+		}
+		const auto kept = std::remove_if(hits.begin() + ours, hits.end(), [&](const RE::hkpRootCdPoint& a_hit) {
+			return DepthOf(room, GamePoint(a_hit.contact.position)) <= 0.0f;
+		});
+		hits._size = static_cast<std::int32_t>(kept - hits.begin());
+	}
 
 	struct FirstPersonHook
 	{
@@ -227,6 +347,29 @@ namespace Portal::CameraLimit
 		UpdateHook<2>::func = dragon.write_vfunc(0x3, UpdateHook<2>::Thunk);
 		REL::Relocation<std::uintptr_t> firstPerson{ RE::VTABLE_FirstPersonState[0] };
 		FirstPersonHook::func = firstPerson.write_vfunc(0x3, FirstPersonHook::Thunk);
+		REL::Relocation<std::uintptr_t> castSite{ REL::RelocationID(32270, 33007), REL::Relocate(0x1CB, 0x1CF) };
+		Hooks::RequireCall(castSite.address(), REL::RelocationID(60554, 61402), "camera: the third-person camera's collision cast");
+		CameraCastHook::func = SKSE::GetTrampoline().write_call<5>(castSite.address(), CameraCastHook::Thunk);
+	}
+
+	void SetMergedRoom(const RE::NiPoint3& a_center, const RE::NiPoint3& a_inward, float a_halfWidth, float a_halfHeight, const std::vector<RE::TESObjectCELL*>& a_cells,
+		const RE::NiTransform& a_toRoom, RE::bhkWorld* a_world)
+	{
+		// Every frame: the cells are copied into the vector kept from the last.
+		auto& room = mergedRoom ? *mergedRoom : mergedRoom.emplace();
+		room.center = a_center;
+		room.inward = a_inward;
+		room.halfWidth = a_halfWidth;
+		room.halfHeight = a_halfHeight;
+		room.cells.assign(a_cells.begin(), a_cells.end());
+		room.toRoom = a_toRoom;
+		room.toSource = a_toRoom.Invert();
+		room.world = a_world;
+	}
+
+	void ClearMergedRoom()
+	{
+		mergedRoom.reset();
 	}
 
 	void Carry(const RE::NiPoint3& a_offsetFromPlayer, float a_seconds)
@@ -256,6 +399,10 @@ namespace Portal::CameraLimit
 	void ClearPlane()
 	{
 		plane.reset();
+	}
+
+	void ClearFirstPersonStop()
+	{
 		firstPersonStop.reset();
 	}
 

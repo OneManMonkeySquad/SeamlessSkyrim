@@ -26,10 +26,19 @@ namespace Portal::CameraLimit
 	// A portal's doorway (centre, horizontal unit normal away from the player's space): the camera
 	// is kept in front of it. ClearPlane when there is none (or the space behind is merged).
 	void SetPlane(const RE::NiPoint3& a_center, const RE::NiPoint3& a_inward, float a_halfWidth);
-	// The first-person camera's stop at the same doorway: a_maxDepth along a_inward from a_center,
-	// short of the doorway's picture by the camera's near distance. Cleared with ClearPlane.
-	void SetFirstPersonStop(const RE::NiPoint3& a_center, const RE::NiPoint3& a_inward, float a_halfWidth, float a_maxDepth);
 	void ClearPlane();
+	// The first-person camera's stop at the same doorway: a_maxDepth along a_inward from a_center,
+	// short of the doorway's picture by the camera's near distance.
+	void SetFirstPersonStop(const RE::NiPoint3& a_center, const RE::NiPoint3& a_inward, float a_halfWidth, float a_maxDepth);
+	void ClearFirstPersonStop();
+
+	// A room (or the street) merged behind a doorway (centre, horizontal unit normal into it, half
+	// width and height), its cells a_cells, a_toRoom mapping our space into theirs, a_world their Havok world:
+	// the third-person camera looking in through the doorway collides with the room, not with what
+	// stands behind the doorway in our space.
+	void SetMergedRoom(const RE::NiPoint3& a_center, const RE::NiPoint3& a_inward, float a_halfWidth, float a_halfHeight, const std::vector<RE::TESObjectCELL*>& a_cells,
+		const RE::NiTransform& a_toRoom, RE::bhkWorld* a_world);
+	void ClearMergedRoom();
 
 	// The camera's state is a RE::ThirdPersonState: on foot, on a horse or on a dragon.
 	[[nodiscard]] bool InThirdPerson();

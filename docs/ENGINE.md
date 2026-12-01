@@ -423,6 +423,14 @@ the end. These were expensive to find. Add new ones in the same change that need
   misses it. A house's own collision can close its doorway 2 units behind the door's back face
   (Sadri's Used Wares, Windhelm), a room's wall well in front of the door (Whiterun Stables: 26
   units in front of the door's centre, the player held 53 units out).
+- **Third-person camera collision:** `PlayerCamera::CheckCameraCollision` (ID 50832) calls ID 33007
+  (its only caller), which places a sphere phantom (layer 39, camera pick) at the head (ID 78771)
+  and casts it with `hkpWorld::linearCast` (ID 61402, at +0x1CF; SE +0x1CB) into an
+  `hkpAllCdPointCollector`, then walks the hits nearest first, skipping those whose node is
+  app-culled (except layer 17). A walkable door (layer 15) doesn't stop it, unlike a ray. Behind a merged room's doorway it met the house around the room (Belethor's: 53
+  units in), and from indoors the box behind the interior's door; `CameraLimit` drops those hits
+  and runs the same cast again in the merged space's own Havok world (the phantom's transform,
+  `hkpCdBody::motion`, moved there for the call), its hits mapped back into the engine's.
 - **Line of sight:** ID 37761 (observer, target, mode), called by detection and combat (IDs 39639,
   39640, 41246, among twelve callers). ID 53829 (`HasLineOfSight`) only dispatches to it.
 - **Conditions:** `GetInWorldspace` is ID 21475 and compares exactly. Conditions run through the

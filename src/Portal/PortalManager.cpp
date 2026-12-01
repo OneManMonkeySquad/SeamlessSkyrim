@@ -3252,6 +3252,8 @@ namespace Portal::Manager
 			// blended image space and the camera's stop at the door plane stayed.
 			ClearTone();
 			Portal::CameraLimit::ClearPlane();
+			Portal::CameraLimit::ClearFirstPersonStop();
+			Portal::CameraLimit::ClearMergedRoom();
 			return;
 		}
 		auto* player = RE::PlayerCharacter::GetSingleton();
@@ -3499,9 +3501,21 @@ namespace Portal::Manager
 		}
 		UpdateImageSpace();
 		bool planeSet = false;
+		bool stopSet = false;
+		bool roomSet = false;
 		if (const auto portal = ReadyPortal()) {
-			if (const auto mapping = Doors::TryCompute(*portal); mapping && (!remote.merged || MergedOutdoors())) {
+			const auto mapping = Doors::TryCompute(*portal);
+			// Merged, a room or the street, the third-person camera can be in it: drawn as the
+			// space it is in (UpdateMerged's cameraInside), it collides with that space.
+			if (mapping && remote.merged) {
+				Portal::CameraLimit::SetMergedRoom(mapping->sourceCenter, mapping->inward, mapping->halfWidth, mapping->halfHeight, remote.Cells(), mapping->toLinked,
+					remote.Cell()->GetbhkWorld());
+				roomSet = true;
+			} else if (mapping) {
 				Portal::CameraLimit::SetPlane(mapping->sourceCenter - mapping->inward * mapping->halfDepth, mapping->inward, mapping->halfWidth);
+				planeSet = true;
+			}
+			if (mapping && (!remote.merged || MergedOutdoors())) {
 				// Short of the doorway's picture by the camera's near distance (and a unit beyond
 				// where walking in carries the player through, Approach, so that still happens).
 				const auto* worldCamera = RE::Main::WorldRootCamera();
@@ -3509,11 +3523,17 @@ namespace Portal::Manager
 				const bool  gate = !here->IsInteriorCell() && !portal->cell->IsInteriorCell();
 				const float pictureDepth = gate ? -(mapping->halfDepth + 2.0f) : mapping->halfDepth + 2.0f;
 				Portal::CameraLimit::SetFirstPersonStop(mapping->sourceCenter, mapping->inward, mapping->halfWidth, pictureDepth - nearPlane - 1.0f);
-				planeSet = true;
+				stopSet = true;
 			}
 		}
 		if (!planeSet) {
 			Portal::CameraLimit::ClearPlane();
+		}
+		if (!stopSet) {
+			Portal::CameraLimit::ClearFirstPersonStop();
+		}
+		if (!roomSet) {
+			Portal::CameraLimit::ClearMergedRoom();
 		}
 		PublishOpenDoors();
 	}
