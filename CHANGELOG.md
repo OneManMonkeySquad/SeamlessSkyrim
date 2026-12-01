@@ -8,6 +8,7 @@
 - With several doorways open, the light through each is measured without the others in it, and a
   doorway no longer takes the light and fog of the room shown there before.
 - The open door's menu sliders are translated.
+- Hooks will now exit instead of silently failing.
 
 ## 0.9.2
 
