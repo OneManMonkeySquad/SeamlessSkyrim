@@ -147,7 +147,7 @@ fork's `package/Shaders`, copy it over the game's file:
 cp package/Shaders/Utility.hlsl "/e/SteamLibrary/steamapps/common/Skyrim Special Edition/Data/Shaders/"
 ```
 
-- Community Shaders 1.9.1 and 2.0.0-pr3286 only notice a change to a shader's own file. After
+- Community Shaders 1.9.1 and 2.0.1 only notice a change to a shader's own file. After
   changing an include (`Common/*.hlsli`), delete that shader's folder under
   `<game>\Data\ShaderCache\` (for example `Lighting`, `Utility`), or the old code keeps running.
   Bottled Shaders 2.0.7 (upstream `dev`'s `ShaderDDC`, `ShaderCache\DDC\`) keys each compiled

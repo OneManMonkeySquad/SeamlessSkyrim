@@ -2,6 +2,7 @@
 
 ## Latest
 
+- **The installer's patch for Community Shaders is for 2.0.1 instead of 2.0.0-pr3286.**
 - Walking out of a building is a shorter hitch: ~48 ms instead of ~55 (Belethor's), and the first
   walk out after loading a game ~72 ms instead of ~89; the cells at the edge of the loaded area come
   in over the next frames.

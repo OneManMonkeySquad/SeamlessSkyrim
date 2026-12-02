@@ -69,8 +69,8 @@
 								</dependencyType>
 							</typeDescriptor>
 						</plugin>
-						<plugin name="Community Shaders 2.0.0-pr3286">
-							<description>Installs a patch for Community Shaders 2.0.0-pr3286 that draws the rooms behind doors with their own light. SeamlessSkyrim must win its file conflicts with Community Shaders. Not for any other version of Community Shaders, nor Bottled Shaders or Open Shaders: it replaces their DLL and shaders with Community Shaders 2.0.0-pr3286's and breaks them. Community Shaders 2.0 switches itself off when Dynamic Terrain Deformation (NMN_DeformableTerrain.dll) is installed, and the rooms behind doors are then drawn by no one.</description>
+						<plugin name="Community Shaders 2.0.1">
+							<description>Installs a patch for Community Shaders 2.0.1 that draws the rooms behind doors with their own light. SeamlessSkyrim must win its file conflicts with Community Shaders. Not for any other version of Community Shaders, nor Bottled Shaders or Open Shaders: it replaces their DLL and shaders with Community Shaders 2.0.1's and breaks them. Community Shaders 2.0 switches itself off when Dynamic Terrain Deformation (NMN_DeformableTerrain.dll) is installed, and the rooms behind doors are then drawn by no one.</description>
 							<files>
 								<folder source="CommunityShaders-2.0" destination="" />
 							</files>
