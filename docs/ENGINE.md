@@ -494,6 +494,13 @@ the end. These were expensive to find. Add new ones in the same change that need
     constraints, hanging signs fell and cart wheels came off. Now re-centred from its attach.
 - **Collision filter:** `bhkCollisionFilter`'s pair filter is at vtable offset 0x10, its ray
   filter at 0x28. Havok returns `hkBool` through a hidden pointer: a `bool` signature crashed.
+  - Two bodies of one non-zero system group (filter info bits 16-31) don't collide, whatever
+    their layers: a building put in the player's controller's group lets the player through
+    while NPCs still stand on its porch. Layer 15 (non-collidable) lets everyone through: NPCs
+    on the porch dropped to the ground below and stood in it waist-deep once it came back.
+  - `NiAVObject::SetCollisionLayerAndGroup` (ID 78011) hands the new info to the Havok world
+    (ID 77794), writing it unlocked; it changes every collision object below the node too, and a
+    0 layer or group leaves that part as it is (it can't put a group back to 0).
 - **`bhkWorld::PickObject`** with a char-controller filter still hits bodies on the non-collidable
   layer (15): a door made walkable stops the ray, not the player. A ray started on a surface
   misses it. A house's own collision can close its doorway 2 units behind the door's back face

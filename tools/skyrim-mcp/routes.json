@@ -446,6 +446,148 @@
       }
     ]
   },
+  "belethors-carry-item-in-and-out": {
+    "note": "A cabbage held (the grab) walked into Belethor's from the street and out again: it must go through each door with the player and be held after ('held again'). The crossings' bursts show it in front of the player in every frame. A second cabbage for the way out: the route's instant turn round can fling the first off its springs.",
+    "steps": [
+      {
+        "load": "SeamlessTestBelethors"
+      },
+      {
+        "bridge": {
+          "cmd": "doors",
+          "force": 1
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            0,
+            -900
+          ],
+          "stop_distance": 40,
+          "timeout_seconds": 20
+        }
+      },
+      {
+        "place": "belethors-front-user"
+      },
+      {
+        "wait": 3
+      },
+      {
+        "bridge": {
+          "ahead": 60,
+          "base": "00064B3F",
+          "cmd": "item",
+          "up": 110
+        }
+      },
+      {
+        "wait": 0.3
+      },
+      {
+        "bridge": {
+          "cmd": "item",
+          "hold": true,
+          "ref": "last"
+        }
+      },
+      {
+        "wait": 0.5
+      },
+      {
+        "walk": {
+          "pos": [
+            24081.8,
+            -8285.5
+          ],
+          "stop_distance": 20,
+          "timeout_seconds": 10
+        }
+      },
+      {
+        "wait": 1
+      },
+      {
+        "check": {
+          "cell": "WhiterunBelethorsGeneralGoods",
+          "logPresent": [
+            "goes through the door 0001A6F5 with the player",
+            "held again after the door"
+          ],
+          "name": "carried-in",
+          "scene": false
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            0,
+            -450
+          ],
+          "stop_distance": 20,
+          "timeout_seconds": 10
+        }
+      },
+      {
+        "heading": 180
+      },
+      {
+        "wait": 2
+      },
+      {
+        "bridge": {
+          "cmd": "item",
+          "hold": false,
+          "ref": "last"
+        }
+      },
+      {
+        "bridge": {
+          "ahead": 60,
+          "base": "00064B3F",
+          "cmd": "item",
+          "up": 110
+        }
+      },
+      {
+        "wait": 0.3
+      },
+      {
+        "bridge": {
+          "cmd": "item",
+          "hold": true,
+          "ref": "last"
+        }
+      },
+      {
+        "wait": 0.5
+      },
+      {
+        "walk": {
+          "pos": [
+            0,
+            -800
+          ],
+          "stop_distance": 20,
+          "timeout_seconds": 10
+        }
+      },
+      {
+        "wait": 1
+      },
+      {
+        "check": {
+          "logPresent": [
+            "goes through the door 00016607 with the player",
+            "held again after the door"
+          ],
+          "name": "carried-out",
+          "scene": false
+        }
+      }
+    ]
+  },
   "belethors-dropped-item-out-and-in": {
     "note": "Belethor's: an iron dagger placed at the player's feet, walk out through the portal and back in, stand where it was dropped. It must still be there with its FF form ID (refs_near). Was: its form ID cleared (00000000) on walking back in, lost on saving: releasing the merged room gave the loose items back their physics before moving the room back from the street, and the engine took them for fallen out of the world (user/tester, 2026-11-24).",
     "steps": [
@@ -553,6 +695,137 @@
       },
       {
         "wait": 2
+      }
+    ]
+  },
+  "belethors-throw-item-in-and-out": {
+    "note": "Loose things through a merged doorway (ItemTravel): from the street a cabbage thrown into Belethor's (seen rolling on its floor), then from inside one thrown out into the street. Each must log 'passed through the door'; look at the bursts for the cabbage cut away or missing for a frame.",
+    "steps": [
+      {
+        "load": "SeamlessTestBelethors"
+      },
+      {
+        "bridge": {
+          "cmd": "doors",
+          "force": 1
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            0,
+            -900
+          ],
+          "stop_distance": 40,
+          "timeout_seconds": 20
+        }
+      },
+      {
+        "place": "belethors-front-user"
+      },
+      {
+        "wait": 3
+      },
+      {
+        "bridge": {
+          "ahead": 30,
+          "base": "00064B3F",
+          "cmd": "item",
+          "up": 90
+        }
+      },
+      {
+        "wait": 0.4
+      },
+      {
+        "frames": 40
+      },
+      {
+        "bridge": {
+          "cmd": "item",
+          "ref": "last",
+          "velocity": [
+            -390,
+            -225,
+            120
+          ]
+        }
+      },
+      {
+        "wait": 3
+      },
+      {
+        "check": {
+          "logPresent": [
+            "passed through the door 0001A6F5"
+          ],
+          "name": "thrown-in",
+          "scene": false
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            24081.8,
+            -8285.5
+          ],
+          "stop_distance": 20,
+          "timeout_seconds": 10
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            0,
+            -520
+          ],
+          "stop_distance": 15,
+          "timeout_seconds": 10
+        }
+      },
+      {
+        "heading": 180
+      },
+      {
+        "wait": 3
+      },
+      {
+        "bridge": {
+          "ahead": 40,
+          "base": "00064B3F",
+          "cmd": "item",
+          "up": 95
+        }
+      },
+      {
+        "wait": 0.4
+      },
+      {
+        "frames": 40
+      },
+      {
+        "bridge": {
+          "cmd": "item",
+          "ref": "last",
+          "velocity": [
+            0,
+            -500,
+            150
+          ]
+        }
+      },
+      {
+        "wait": 3
+      },
+      {
+        "check": {
+          "cell": "WhiterunBelethorsGeneralGoods",
+          "logPresent": [
+            "passed through the door 00016607"
+          ],
+          "name": "thrown-out",
+          "scene": false
+        }
       }
     ]
   },
@@ -2982,6 +3255,33 @@
       }
     ]
   },
+  "winterhold-frozen-hearth-porch-npc": {
+    "note": "Winterhold: load SeamlessTestFrozenHearthInside, walk out of the Frozen Hearth (0001759E) and stop in the doorway (the passage through the inn's building, 00062EB6, is open while the player stands there), place a Lydia (base 000A2C8E) on the porch beside the player. Was: the passage made the whole building non-collidable, porch included; she dropped to the ground under it at once (z about -9025) and anyone left standing there stood in the porch waist-deep for good (the user's report: NPCs at the inn's entrance). Look at, right after the route (she wanders off within seconds): the bridge's `actors` gives her z about -8955, on the porch boards.",
+    "steps": [
+      {
+        "load": "SeamlessTestFrozenHearthInside"
+      },
+      {
+        "activate": "0001759E"
+      },
+      {
+        "walk": {
+          "pos": [
+            2654,
+            -497
+          ],
+          "stop_distance": 30,
+          "timeout_seconds": 15
+        }
+      },
+      {
+        "console": "player.placeatme 000A2C8E 1"
+      },
+      {
+        "wait": 0.5
+      }
+    ]
+  },
   "winterhold-frozen-hearth-walk-out-sign": {
     "note": "Winterhold: load SeamlessTestFrozenHearthInside (first load of the session: launch to the main menu, no save), walk straight out of the Frozen Hearth (0001759E), look at its hanging sign (MSTT 0010EACF) from the yard. Was: the sign lay in the snow under its post and the cart's wheels came off (the street's Havok world never re-centred indoors; the engine's first steps broke the breakable constraints). Look at: the sign hangs from its post.",
     "steps": [
@@ -3403,279 +3703,6 @@
       },
       {
         "wait": 2
-      }
-    ]
-  },
-  "belethors-throw-item-in-and-out": {
-    "note": "Loose things through a merged doorway (ItemTravel): from the street a cabbage thrown into Belethor's (seen rolling on its floor), then from inside one thrown out into the street. Each must log 'passed through the door'; look at the bursts for the cabbage cut away or missing for a frame.",
-    "steps": [
-      {
-        "load": "SeamlessTestBelethors"
-      },
-      {
-        "bridge": {
-          "cmd": "doors",
-          "force": 1
-        }
-      },
-      {
-        "walk": {
-          "pos": [
-            0,
-            -900
-          ],
-          "stop_distance": 40,
-          "timeout_seconds": 20
-        }
-      },
-      {
-        "place": "belethors-front-user"
-      },
-      {
-        "wait": 3
-      },
-      {
-        "bridge": {
-          "cmd": "item",
-          "base": "00064B3F",
-          "ahead": 30,
-          "up": 90
-        }
-      },
-      {
-        "wait": 0.4
-      },
-      {
-        "frames": 40
-      },
-      {
-        "bridge": {
-          "cmd": "item",
-          "ref": "last",
-          "velocity": [
-            -390,
-            -225,
-            120
-          ]
-        }
-      },
-      {
-        "wait": 3
-      },
-      {
-        "check": {
-          "name": "thrown-in",
-          "scene": false,
-          "logPresent": [
-            "passed through the door 0001A6F5"
-          ]
-        }
-      },
-      {
-        "walk": {
-          "pos": [
-            24081.8,
-            -8285.5
-          ],
-          "stop_distance": 20,
-          "timeout_seconds": 10
-        }
-      },
-      {
-        "walk": {
-          "pos": [
-            0,
-            -520
-          ],
-          "stop_distance": 15,
-          "timeout_seconds": 10
-        }
-      },
-      {
-        "heading": 180
-      },
-      {
-        "wait": 3
-      },
-      {
-        "bridge": {
-          "cmd": "item",
-          "base": "00064B3F",
-          "ahead": 40,
-          "up": 95
-        }
-      },
-      {
-        "wait": 0.4
-      },
-      {
-        "frames": 40
-      },
-      {
-        "bridge": {
-          "cmd": "item",
-          "ref": "last",
-          "velocity": [
-            0,
-            -500,
-            150
-          ]
-        }
-      },
-      {
-        "wait": 3
-      },
-      {
-        "check": {
-          "name": "thrown-out",
-          "scene": false,
-          "cell": "WhiterunBelethorsGeneralGoods",
-          "logPresent": [
-            "passed through the door 00016607"
-          ]
-        }
-      }
-    ]
-  },
-  "belethors-carry-item-in-and-out": {
-    "note": "A cabbage held (the grab) walked into Belethor's from the street and out again: it must go through each door with the player and be held after ('held again'). The crossings' bursts show it in front of the player in every frame. A second cabbage for the way out: the route's instant turn round can fling the first off its springs.",
-    "steps": [
-      {
-        "load": "SeamlessTestBelethors"
-      },
-      {
-        "bridge": {
-          "cmd": "doors",
-          "force": 1
-        }
-      },
-      {
-        "walk": {
-          "pos": [
-            0,
-            -900
-          ],
-          "stop_distance": 40,
-          "timeout_seconds": 20
-        }
-      },
-      {
-        "place": "belethors-front-user"
-      },
-      {
-        "wait": 3
-      },
-      {
-        "bridge": {
-          "cmd": "item",
-          "base": "00064B3F",
-          "ahead": 60,
-          "up": 110
-        }
-      },
-      {
-        "wait": 0.3
-      },
-      {
-        "bridge": {
-          "cmd": "item",
-          "ref": "last",
-          "hold": true
-        }
-      },
-      {
-        "wait": 0.5
-      },
-      {
-        "walk": {
-          "pos": [
-            24081.8,
-            -8285.5
-          ],
-          "stop_distance": 20,
-          "timeout_seconds": 10
-        }
-      },
-      {
-        "wait": 1
-      },
-      {
-        "check": {
-          "name": "carried-in",
-          "scene": false,
-          "cell": "WhiterunBelethorsGeneralGoods",
-          "logPresent": [
-            "goes through the door 0001A6F5 with the player",
-            "held again after the door"
-          ]
-        }
-      },
-      {
-        "walk": {
-          "pos": [
-            0,
-            -450
-          ],
-          "stop_distance": 20,
-          "timeout_seconds": 10
-        }
-      },
-      {
-        "heading": 180
-      },
-      {
-        "wait": 2
-      },
-      {
-        "bridge": {
-          "cmd": "item",
-          "ref": "last",
-          "hold": false
-        }
-      },
-      {
-        "bridge": {
-          "cmd": "item",
-          "base": "00064B3F",
-          "ahead": 60,
-          "up": 110
-        }
-      },
-      {
-        "wait": 0.3
-      },
-      {
-        "bridge": {
-          "cmd": "item",
-          "ref": "last",
-          "hold": true
-        }
-      },
-      {
-        "wait": 0.5
-      },
-      {
-        "walk": {
-          "pos": [
-            0,
-            -800
-          ],
-          "stop_distance": 20,
-          "timeout_seconds": 10
-        }
-      },
-      {
-        "wait": 1
-      },
-      {
-        "check": {
-          "name": "carried-out",
-          "scene": false,
-          "logPresent": [
-            "goes through the door 00016607 with the player",
-            "held again after the door"
-          ]
-        }
       }
     ]
   }

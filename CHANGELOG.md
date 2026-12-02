@@ -3,6 +3,8 @@
 ## Latest
 
 - People no longer show in a doorway's picture.
+- People standing at a door no longer sink waist-deep into its porch or step when the player
+  walks through (the Frozen Hearth in Winterhold).
 - The street seen from inside has the same light as outside at dusk and dawn (with Sky Sync),
   instead of sunset orange after the sun has set.
 

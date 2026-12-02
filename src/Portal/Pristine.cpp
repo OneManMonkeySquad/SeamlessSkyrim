@@ -9,6 +9,7 @@ namespace
 		kTwoSided,
 		kLayer,
 		kFlags,
+		kFilter,
 	};
 
 	struct Change
@@ -17,7 +18,7 @@ namespace
 		Kind            kind;
 		RE::NiTransform before;  // kMoved
 		RE::COL_LAYER   layer;   // kLayer: before
-		std::uint32_t   flags;   // kFlags: before
+		std::uint32_t   flags;   // kFlags, kFilter: before
 	};
 
 	using CreateClone = RE::NiObject* (*)(RE::NiObject*, RE::NiCloningProcess&);
@@ -43,7 +44,7 @@ namespace
 	}
 
 	// A few of each kind: the first copies of a model come in dozens of shapes at once.
-	std::array<std::atomic<int>, 5> repairsLogged{};
+	std::array<std::atomic<int>, 6> repairsLogged{};
 
 	// NiObject::CreateClone (vfunc 0x17), hooked in the vtable of each class an object was changed
 	// in, when the first one is (Record): the copy is made there, its members copied from the
@@ -77,9 +78,12 @@ namespace
 		case Kind::kFlags:
 			*reinterpret_cast<std::uint32_t*>(&static_cast<RE::bhkNiCollisionObject*>(copy)->flags) = it->flags;
 			break;
+		case Kind::kFilter:
+			HavokBodyOf(copy)->collidable.broadPhaseHandle.collisionFilterInfo.filter = it->flags;
+			break;
 		}
 		if (repairsLogged[std::to_underlying(it->kind)]++ < 3) {
-			constexpr std::array<const char*, 5> kKinds{ "shown", "turned back", "one-sided", "collision layer put back", "collision flags put back" };
+			constexpr std::array<const char*, 6> kKinds{ "shown", "turned back", "one-sided", "collision layer put back", "collision flags put back", "collision filter put back" };
 			logger::info("portal: a copy of '{}' made as before the portal changed it ({})", a_original->GetRTTI()->name, kKinds[std::to_underlying(it->kind)]);
 		}
 		return copy;
@@ -166,5 +170,15 @@ namespace Portal::Pristine
 	void FlagsBack(RE::bhkNiCollisionObject* a_collision)
 	{
 		Forget(a_collision);
+	}
+
+	void FilterChanged(RE::NiAVObject* a_object, std::uint32_t a_before)
+	{
+		Record(BodyOf(a_object), Kind::kFilter, {}, RE::COL_LAYER::kUnidentified, a_before);
+	}
+
+	void FilterBack(RE::NiAVObject* a_object)
+	{
+		Forget(BodyOf(a_object));
 	}
 }

@@ -33,4 +33,9 @@ namespace Portal::Pristine
 	// a_collision's flags changed from a_before (made visual only: RemoteCell's stilled objects).
 	void FlagsChanged(RE::bhkNiCollisionObject* a_collision, std::uint32_t a_before);
 	void FlagsBack(RE::bhkNiCollisionObject* a_collision);
+
+	// a_object's body's whole collision filter info changed from a_before (its system group: let
+	// through by the player alone, PortalManager's passage).
+	void FilterChanged(RE::NiAVObject* a_object, std::uint32_t a_before);
+	void FilterBack(RE::NiAVObject* a_object);
 }

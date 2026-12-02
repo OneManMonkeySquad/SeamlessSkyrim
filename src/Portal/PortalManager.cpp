@@ -1611,16 +1611,27 @@ namespace
 
 	// Merged, the player walks into the doorway until the camera has followed them through it;
 	// but behind an exterior door is the building's own collision (its volume is solid). Whatever
-	// blocks the way in is made non-collidable while the player is in the doorway.
-	std::vector<Portal::Doors::OpenState> passage;
-	float                                 passageCheck = 0.0f;
+	// blocks the way in lets the player through while they are in the doorway: another door is
+	// made non-collidable as an open door is; anything else is put in the player's controller's
+	// system group, which the collision filter keeps from colliding with it (as with the player's
+	// own bones). Made non-collidable for everyone, a building's porch went from under the people
+	// standing on it too: they dropped to the ground below and stood in it waist-deep from then on
+	// (the Frozen Hearth's in Winterhold).
+	struct PassageBlocker
+	{
+		RE::FormID                                                          ref = 0;
+		Portal::Doors::OpenState                                            door;     // a door
+		std::vector<std::pair<RE::NiPointer<RE::NiAVObject>, std::uint32_t>> filters;  // anything else: its bodies' filter info as it was
+	};
+	std::vector<PassageBlocker> passage;
+	float                       passageCheck = 0.0f;
 	// How far in front of the doorway the passage was opened from (OpenPassage), and how long the
 	// player walking in has been held back short of it.
 	float passageReach = 25.0f;
 	float heldShort = 0.0f;
 
-	// With the building's collision off, its floor (the threshold, often the porch too) is gone as
-	// well, and the player dropped up to 90 units onto the ground under the building. While the
+	// With the building letting the player through, its floor (the threshold, often the porch too)
+	// does as well, and the player dropped up to 90 units onto the ground under the building. While the
 	// passage is open they are held at the height they had when it opened: no gravity, and no
 	// falling as far as the engine's fall time and damage are concerned.
 	std::optional<float> passageGravity;  // the controller's own value, to put back
@@ -1664,11 +1675,63 @@ namespace
 		}
 	}
 
+	RE::hkpCollidable& CollidableOf(RE::NiAVObject* a_object)
+	{
+		auto* body = a_object->collisionObject->AsBhkNiCollisionObject()->body->AsBhkRigidBody();
+		return static_cast<RE::hkpRigidBody*>(body->referencedObject.get())->collidable;
+	}
+
+	// Through the engine's change of a layer (ID 78011), which hands the new filter info to the
+	// Havok world (ID 77794) and keeps the system group when given none. It writes the info unlocked
+	// too. It changes every collision object below a_object as well: each is set in turn, parents
+	// first, from what was recorded before any of them changed.
+	void SetFilter(RE::NiAVObject* a_object, std::uint32_t a_filter)
+	{
+		auto& info = CollidableOf(a_object).broadPhaseHandle.collisionFilterInfo;
+		info.filter = a_filter;
+		a_object->SetCollisionLayer(info.GetCollisionLayer());
+	}
+
+	bool InPassage(RE::FormID a_ref)
+	{
+		return std::ranges::contains(passage, a_ref, &PassageBlocker::ref);
+	}
+
+	void LetPlayerThrough(RE::PlayerCharacter* a_player, RE::TESObjectREFR* a_blocker)
+	{
+		auto& blocker = passage.emplace_back();
+		blocker.ref = a_blocker->GetFormID();
+		if (a_blocker->GetBaseObject()->Is(RE::FormType::Door)) {
+			Portal::Doors::Open(a_blocker, blocker.door, false);
+			return;
+		}
+		RE::CFilter own;
+		a_player->GetCharController()->GetCollisionFilterInfo(own);
+		assert(own.GetSystemGroup() != 0);
+		RE::BSVisit::TraverseScenegraphObjects(a_blocker->Get3D(), [&](RE::NiAVObject* a_object) {
+			const auto layer = a_object->GetCollisionLayer();
+			if (layer != RE::COL_LAYER::kUnidentified && layer != RE::COL_LAYER::kNonCollidable) {
+				blocker.filters.emplace_back(RE::NiPointer<RE::NiAVObject>(a_object), CollidableOf(a_object).broadPhaseHandle.collisionFilterInfo.filter);
+			}
+			return RE::BSVisit::BSVisitControl::kContinue;
+		});
+		for (const auto& [object, before] : blocker.filters) {
+			RE::CFilter filter{ before };
+			filter.SetSystemGroup(own.GetSystemGroup());
+			SetFilter(object.get(), filter.filter);
+			Portal::Pristine::FilterChanged(object.get(), before);
+		}
+	}
+
 	void ClosePassage()
 	{
 		HoldPassageHeight(RE::PlayerCharacter::GetSingleton(), false);
-		for (auto& open : passage) {
-			Portal::Doors::Close(open);
+		for (auto& blocker : passage) {
+			Portal::Doors::Close(blocker.door);
+			for (const auto& [object, before] : blocker.filters) {
+				SetFilter(object.get(), before);
+				Portal::Pristine::FilterBack(object.get());
+			}
 		}
 		passage.clear();
 		passageReach = 25.0f;
@@ -1695,7 +1758,9 @@ namespace
 	{
 		auto* cell = a_player->GetParentCell();
 		auto* world = cell ? cell->GetbhkWorld() : nullptr;
-		if (!world) {
+		// (No controller for a frame of a crossing's teleport, see HoldPassageHeight: its system
+		// group is what lets the player through.)
+		if (!world || !a_player->GetCharController()) {
 			return;
 		}
 		// Waist and knee height across the doorway, from just in front of it to a room's depth.
@@ -1712,7 +1777,7 @@ namespace
 				}
 				const bool ofRoom = std::ranges::find(remote.Cells(), blocker->GetParentCell()) != remote.Cells().end();
 				// (The player too, from a search started where they stand, held back short of the door.)
-				if (Portal::Doors::IsOpen(blocker->GetFormID()) || ofRoom || blocker == a_player) {
+				if (Portal::Doors::IsOpen(blocker->GetFormID()) || InPassage(blocker->GetFormID()) || ofRoom || blocker == a_player) {
 					// (Also the merged room's own collision copied into the world, MergeCollision: it
 					// is meant to be there.)
 					// A door held open can still stop the ray (Whiterun's doors have a body the layer
@@ -1733,7 +1798,7 @@ namespace
 					break;
 				}
 				logger::info("portal: doorway passage through {:08X} '{}'", blocker->GetFormID(), blocker->GetBaseObject() ? blocker->GetBaseObject()->GetName() : "");
-				Portal::Doors::Open(blocker, passage.emplace_back(), false);
+				LetPlayerThrough(a_player, blocker);
 			}
 		}
 	}
