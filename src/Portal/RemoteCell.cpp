@@ -33,8 +33,24 @@ namespace
 		RE::TESObjectCELL* cell;
 		RE::NiNode*        root;
 		int                ring;
+		bool               water = false;  // its auto water left for its attach (GridWaterHook)
 	};
 	std::vector<DeferredGridCell> deferredGrid;
+
+	DeferredGridCell* Deferred(const RE::TESObjectCELL* a_cell)
+	{
+		const auto it = std::ranges::find(deferredGrid, a_cell, &DeferredGridCell::cell);
+		return it != deferredGrid.end() ? &*it : nullptr;
+	}
+
+	// An edge cell dropped unattached gets its auto water from whoever attaches it next: the engine
+	// makes it only while the cell's flag says it hasn't been made, and set it when we skipped it.
+	void DropDeferred(const DeferredGridCell& a_entry)
+	{
+		if (a_entry.water) {
+			a_entry.cell->autoWaterLoaded = false;
+		}
+	}
 
 	std::vector<RE::Actor*> ActorsIn(const RE::TESObjectCELL* a_cell)
 	{
@@ -2786,6 +2802,23 @@ namespace Portal
 			}
 			static inline REL::Relocation<decltype(Thunk)> func;
 		};
+
+		// ID 13427 + 0x1C0: right after a cell's attach (+0x13A) the grid makes the cell's auto water
+		// (sea and lakes below its land), which hangs into the cell's 3D. For an edge cell left
+		// unattached (GridAttachHook) that 3D isn't there: walking out of Winterhold's Frozen Hearth
+		// after loading a game inside crashed in it (ID 19736 + 0x22D). Made at its attach instead.
+		struct GridWaterHook
+		{
+			static void Thunk(RE::BGSAutoWater* a_water, RE::TESObjectCELL* a_cell, bool a_skipFlowMap)
+			{
+				if (auto* entry = Deferred(a_cell)) {
+					entry->water = true;
+					return;
+				}
+				func(a_water, a_cell, a_skipFlowMap);
+			}
+			static inline REL::Relocation<decltype(Thunk)> func;
+		};
 	}
 
 	namespace
@@ -2825,16 +2858,24 @@ namespace Portal
 			deferredGrid.erase(deferredGrid.begin());
 			// Only while the grid still holds it (the player may have walked across a cell border
 			// meanwhile) and nothing else has attached it.
-			if (!InGrid(next.cell)) {
+			if (!InGrid(next.cell) || !next.cell->GetRuntimeData().loadedData) {
+				DropDeferred(next);
 				continue;
 			}
 			const auto state = next.cell->cellState.get();
-			if (state == CellState::kAttached || state == CellState::kAttaching || !next.cell->GetRuntimeData().loadedData) {
+			if (state == CellState::kAttached || state == CellState::kAttaching) {
+				// Attached by someone else since, past the engine's check of its auto water.
+				if (next.water) {
+					GridWaterHook::func(RE::BGSAutoWater::GetSingleton(), next.cell, false);
+				}
 				continue;
 			}
-			// As the grid's attach (ID 13427 + 0x13A) and then its pass over the attached cells
-			// (ID 13430 + 0x2BB): finished, buffered, its 3D updated.
+			// As the grid's attach (ID 13427 + 0x13A, its auto water at +0x1C0) and then its pass over
+			// the attached cells (ID 13430 + 0x2BB): finished, buffered, its 3D updated.
 			attachCell(next.cell, next.root);
+			if (next.water) {
+				GridWaterHook::func(RE::BGSAutoWater::GetSingleton(), next.cell, false);
+			}
 			finishAttach(next.cell, true);
 			buffer(RE::TES::GetSingleton(), next.cell);
 			auto* node = cell3D(next.cell);
@@ -2851,6 +2892,7 @@ namespace Portal
 
 	void RemoteCell::ForgetDeferredGrid()
 	{
+		std::ranges::for_each(deferredGrid, DropDeferred);
 		deferredGrid.clear();
 	}
 
@@ -2938,6 +2980,9 @@ namespace Portal
 		REL::Relocation<std::uintptr_t> gridAttach{ REL::RelocationID(13276, 13427), REL::Relocate(0x153, 0x13A) };
 		Hooks::RequireCall(gridAttach.address(), REL::RelocationID(15727, 15962), "portal: attach of a grid set up anew");
 		GridAttachHook::func = SKSE::GetTrampoline().write_call<5>(gridAttach.address(), GridAttachHook::Thunk);
+		REL::Relocation<std::uintptr_t> gridWater{ REL::RelocationID(13276, 13427), REL::Relocate(0x1D6, 0x1C0) };
+		Hooks::RequireCall(gridWater.address(), REL::RelocationID(31230, 32030), "portal: auto water of a grid set up anew");
+		GridWaterHook::func = SKSE::GetTrampoline().write_call<5>(gridWater.address(), GridWaterHook::Thunk);
 		// Only with the hand-over back: the grid kept attached must be accepted again on the way out.
 		REL::Relocation<std::uintptr_t> interiorDetach{ REL::RelocationID(13172, 13317), REL::Relocate(0x8E, 0x82) };
 		Hooks::RequireCall(interiorDetach.address(), REL::RelocationID(18655, 19130), "portal: interior detach on walking out");

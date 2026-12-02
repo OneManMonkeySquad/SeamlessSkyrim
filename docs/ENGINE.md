@@ -211,7 +211,10 @@ the end. These were expensive to find. Add new ones in the same change that need
   (13288 -> 13428 -> 13430) and calls ID 13427 for *every* grid cell: `TESWorldSpace::LoadCell`
   (from the plugin files if not in memory), the attach if the cell isn't in the grid yet, then
   `GetLand()` and `LoadVertices(true, true)` on its land, which reads (ID 18748) and builds
-  (ID 18750) a land not loaded yet and leaves a built one alone. A city worldspace's cells take
+  (ID 18750) a land not loaded yet and leaves a built one alone, then the cell's auto water
+  (+0x1C0, `BGSAutoWater::GeneratePlaceableWaterForCell`, once per cell: `autoWaterLoaded`), which
+  needs the cell's 3D: for a cell whose attach was skipped it crashed (ID 19736 + 0x22D, Winterhold's
+  coast). A city worldspace's cells take
   their land from the parent's: `cellLand` is null until `GetLand()` makes it (flags 0x400 with
   the record found, 0x40F once loaded). It also demands the world map's clouds (ID 53142 + 0x272,
   `BSModelDB::Demand` into a global emptied indoors; the path from ID 20495, by default
