@@ -32,32 +32,24 @@ namespace Portal::WeatherSounds
 		// sets the volume when it changed. An interior given the sky's dome for the street merged into
 		// it (Manager::SkyDomeLent) has its sounds added with the dome: without them it would have
 		// none, and the outdoor rain played all through it where its sound has no conditions.
-		// Redirected at its start (push rsi; sub rsp, 0x30: 6 bytes, position independent), as
-		// PrecipitationUpdateHook; only the sky's update calls it.
+		// Redirected at the update's two calls of it, its only callers, not at its start: a user's
+		// game had another mod's detour there, and our check of its first bytes stopped the game.
+		// A call already redirected by another mod is chained to (Hooks::RequireCall).
+		template <int I>
 		struct SkySoundVolumeHook
 		{
 			static void Thunk(void* a_skySound, float a_volume)
 			{
-				original(a_skySound, Manager::SkyDomeLent() ? 0.0f : a_volume);
+				func(a_skySound, Manager::SkyDomeLent() ? 0.0f : a_volume);
 			}
 
-			static void Install()
+			static void Install(std::ptrdiff_t a_se, std::ptrdiff_t a_ae)
 			{
-				REL::Relocation<std::uintptr_t> target{ REL::RelocationID(25674, 26217) };
-				constexpr std::size_t           kMoved = 6;
-				static constexpr std::uint8_t   expected[kMoved] = { 0x40, 0x56, 0x48, 0x83, 0xEC, 0x30 };
-				Hooks::Require(std::memcmp(reinterpret_cast<const void*>(target.address()), expected, kMoved) == 0, "weather sounds: sky sound volume");
-				auto& trampoline = SKSE::GetTrampoline();
-				auto* stub = static_cast<std::uint8_t*>(trampoline.allocate(kMoved + 14));
-				std::memcpy(stub, expected, kMoved);
-				const std::uint8_t jump[6] = { 0xFF, 0x25, 0x00, 0x00, 0x00, 0x00 };  // jmp [rip+0]
-				std::memcpy(stub + kMoved, jump, sizeof(jump));
-				const std::uintptr_t resume = target.address() + kMoved;
-				std::memcpy(stub + kMoved + sizeof(jump), &resume, sizeof(resume));
-				original = reinterpret_cast<decltype(original)>(stub);
-				trampoline.write_branch<5>(target.address(), Thunk);
+				REL::Relocation<std::uintptr_t> site{ REL::RelocationID(25688, 26235), REL::Relocate(a_se, a_ae) };
+				Hooks::RequireCall(site.address(), REL::RelocationID(25674, 26217), "weather sounds: sky sound volume");
+				func = SKSE::GetTrampoline().write_call<5>(site.address(), Thunk);
 			}
-			static inline void (*original)(void*, float) = nullptr;
+			static inline REL::Relocation<decltype(Thunk)> func;
 		};
 
 		// As the sky's sound update has it (ID 26235), with its constants: the weather changed to
@@ -117,7 +109,9 @@ namespace Portal::WeatherSounds
 
 	void Install()
 	{
-		SkySoundVolumeHook::Install();
+		// The same offsets in all AE builds (read off 1.6.353, 1.6.1170 and 1.7.104).
+		SkySoundVolumeHook<0>::Install(0x415, 0x406);
+		SkySoundVolumeHook<1>::Install(0x557, 0x53E);
 	}
 
 	void Update()

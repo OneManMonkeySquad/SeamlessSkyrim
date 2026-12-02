@@ -737,6 +737,7 @@ the end. These were expensive to find. Add new ones in the same change that need
   weather's again (ID 26264, flags 0x80A, 0xA for thunder; `Sky::skySoundList`, entries of 0x28:
   handle, weather +0x10, type +0x18, sound form +0x1C). The sky's sound update (ID 26235, SE 25688)
   stops them in interior mode, else sets each one's volume through ID 26217 (SE 25674,
+  called only from there, at +0x406 and +0x53E in every AE build, SE +0x415 and +0x557;
   `(SkySound*, float)`: builds the handle if invalid, fade-in play over 1 s, `SetVolume` on a
   change). Rain's volume: the current weather's `(pct - begin) / (1 - begin)` past its
   precipitation begin, the last weather's `1 - pct / end` (begin, end = byte x 0.0039176475, end

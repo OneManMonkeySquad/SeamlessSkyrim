@@ -5,6 +5,8 @@
 - The log names the Skyrim and SKSE versions the game runs, at its top.
 - The game no longer stops at startup when another mod has hooked the engine's culling first
   (`EXCEPTION_BREAKPOINT` in SeamlessSkyrim.dll); both run, and the log names the other mod.
+- The game no longer stops at startup, new in 0.10.0, when another mod has hooked the sky's
+  weather sound volume.
 
 ## 0.10.0
 
