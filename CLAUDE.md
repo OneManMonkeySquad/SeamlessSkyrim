@@ -80,5 +80,14 @@ Don't call `cmake` directly: it isn't on `PATH`.
 - Remove diagnostics added for the task, or make them a bridge command worth keeping. Don't leave
   them uncommitted in the working tree.
 - A problem you found and didn't fix goes into `docs/KNOWN-ISSUES.md`; one you fixed comes out.
-- Update `CHANGELOG.md`; Add your changes to ## Latest which will be renamed to the next version
-  on release; Be precise and short.
+- Add your change to `## Latest` in `CHANGELOG.md` (renamed to the version on release). It is read
+  by players on the mod page:
+  - One line, two at most: what the player now sees or can do. Not how or why it was done.
+  - Fixes: "No crash when …", "No black doorway at …". Add "instead of …" only when the old
+    behaviour is needed to recognise the bug.
+  - Name a setup only when the change is limited to it (Open Shaders, without Community Shaders,
+    an AE version). One place in parentheses, only when it helps find the case.
+  - No engine or code terms (merge, attach, cell, hook, shader file names). Numbers only when
+    they are the point, such as a hitch's milliseconds.
+  - Several commits about one thing make one entry. Bold only the two or three headline entries
+    of a release.
