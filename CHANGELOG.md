@@ -2,6 +2,10 @@
 
 ## Latest
 
+- The log names the Skyrim and SKSE versions the game runs, at its top.
+- The game no longer stops at startup when another mod has hooked the engine's culling first
+  (`EXCEPTION_BREAKPOINT` in SeamlessSkyrim.dll); both run, and the log names the other mod.
+
 ## 0.10.0
 
 - The game no longer hangs, now and then, as a room comes into an opened doorway.

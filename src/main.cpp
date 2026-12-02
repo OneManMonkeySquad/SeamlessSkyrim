@@ -76,9 +76,14 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 	// Every line written through: a game killed on exit (a crash in another mod's shutdown) lost
 	// the end of the log, which was where a test's findings were.
 	spdlog::default_logger()->flush_on(spdlog::level::trace);
+	// First, before anything can refuse to load: a user's log is useless without the game build it
+	// came from, since hook sites and struct offsets differ per build.
+	// SKSE::Init has already written the plugin's own version.
+	logger::info("Skyrim {} ({}), SKSE {}", REL::Module::get().version().string("."), REL::Module::IsAE() ? "AE" : "SE",
+		REL::Version::unpack(a_skse->SKSEVersion()).string("."));
 	// The first AE builds were never checked against our hook sites and struct offsets.
 	if (REL::Module::IsAE() && REL::Module::get().version() < SKSE::RUNTIME_SSE_1_6_353) {
-		logger::error("{} needs Skyrim 1.5.97, or 1.6.353 or later; this is {}", SKSE::GetPluginName(), REL::Module::get().version().string());
+		logger::error("{} needs Skyrim 1.5.97, or 1.6.353 or later", SKSE::GetPluginName());
 		return false;
 	}
 	SKSE::AllocTrampoline(2048);

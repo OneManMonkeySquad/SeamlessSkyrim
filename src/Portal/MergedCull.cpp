@@ -720,15 +720,12 @@ namespace Portal::MergedCull
 	void Install()
 	{
 		REL::Relocation<std::uintptr_t> vtable{ REL::RelocationID(287733, 238170) };
-		const auto                      expected = REL::Relocation<std::uintptr_t>{ REL::RelocationID(74147, 75886) }.address();
-		const auto                      slot = *reinterpret_cast<const std::uintptr_t*>(vtable.address() + 0x34 * sizeof(std::uintptr_t));
-		Hooks::Require(slot == expected, "portal: BSMultiBoundRoom's OnVisible (ID 75886)");
+		Hooks::RequireVfunc(vtable.address(), 0x34, REL::RelocationID(74147, 75886), "portal: BSMultiBoundRoom's OnVisible (ID 75886)");
 		RoomCullHook::func = vtable.write_vfunc(0x34, RoomCullHook::Thunk);
 		// BSCullingProcess's and BSGeometryListCullingProcess's (the main view's, ID 415022) share it.
-		const auto processExpected = REL::Relocation<std::uintptr_t>{ REL::RelocationID(74804, 76553) }.address();
 		for (const auto vtableId : { REL::RelocationID(288074, 238422), REL::RelocationID(242858, 196460) }) {
 			REL::Relocation<std::uintptr_t> processVtable{ vtableId };
-			Hooks::Require(*reinterpret_cast<const std::uintptr_t*>(processVtable.address() + 0x16 * sizeof(std::uintptr_t)) == processExpected,
+			Hooks::RequireVfunc(processVtable.address(), 0x16, REL::RelocationID(74804, 76553),
 				std::format("portal: a culling process's Process (vtable ID {}, ID 76553)", vtableId.id()));
 			ProcessHook::func = processVtable.write_vfunc(0x16, ProcessHook::Thunk);
 		}

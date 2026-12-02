@@ -35,18 +35,39 @@ namespace Hooks
 		}
 	}
 
-	// The call at a_site, which we are about to redirect, must be the one we reversed: a relative
-	// call to a_callee. Checking only for the call opcode accepted any call at that spot.
-	//
-	// A call that leads out of SkyrimSE.exe is another mod's hook on the same call (Community
-	// Shaders has some of these sites: RenderWorld, SetupAndDrawPass). It is accepted: ours then
-	// goes in front of it and calls it in place of the engine's function.
-	inline void RequireCall(std::uintptr_t a_site, REL::RelocationID a_callee, std::string_view a_what)
+	// The DLL whose code a_address is, so a report of a problem in a chained hook says which mod is
+	// in it. A hook made through SKSE's trampoline leads first to a jump stub in memory no module
+	// owns (Community Shaders' RenderWorld): followed to where it jumps.
+	inline std::string ModuleOf(std::uintptr_t a_address)
 	{
-		const auto* code = reinterpret_cast<const std::uint8_t*>(a_site);
-		Require(code[0] == 0xE8, a_what);
-		const auto target = a_site + 5 + *reinterpret_cast<const std::int32_t*>(code + 1);
-		if (target == a_callee.address()) {
+		for (int hop = 0; hop < 4; ++hop) {
+			HMODULE module = nullptr;
+			if (::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(a_address), &module)) {
+				wchar_t path[MAX_PATH]{};
+				::GetModuleFileNameW(module, path, MAX_PATH);
+				return std::filesystem::path(path).filename().string();
+			}
+			const auto* code = reinterpret_cast<const std::uint8_t*>(a_address);
+			if (code[0] == 0xFF && code[1] == 0x25) {  // jmp [rip+disp32]
+				a_address = *reinterpret_cast<const std::uintptr_t*>(a_address + 6 + *reinterpret_cast<const std::int32_t*>(code + 2));
+			} else if (code[0] == 0xE9) {  // jmp rel32
+				a_address = a_address + 5 + *reinterpret_cast<const std::int32_t*>(code + 1);
+			} else {
+				break;
+			}
+		}
+		return "no module";
+	}
+
+	// A call or vtable slot we are about to redirect must lead to the function we reversed.
+	//
+	// One that leads out of SkyrimSE.exe is another mod's hook on the same spot (Community Shaders
+	// has some of these: RenderWorld, SetupAndDrawPass; a user's game stopped at BSCullingProcess's
+	// Process, hooked by some other mod). It is accepted: ours then goes in front of it and calls it
+	// in place of the engine's function.
+	inline void RequireTarget(std::uintptr_t a_target, REL::RelocationID a_expected, std::string_view a_what)
+	{
+		if (a_target == a_expected.address()) {
 			return;
 		}
 		static const auto [begin, end] = [] {
@@ -55,10 +76,25 @@ namespace Hooks
 			const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
 			return std::pair{ base, base + nt->OptionalHeader.SizeOfImage };
 		}();
-		if (target >= begin && target < end) {
-			logger::critical("hooks: {}: the call goes to {:X} instead of ID {}", a_what, target - begin, a_callee.id());
+		if (a_target >= begin && a_target < end) {
+			logger::critical("hooks: {}: leads to {:X} instead of ID {}", a_what, a_target - begin, a_expected.id());
 		}
-		Require(target < begin || target >= end, a_what);
-		logger::info("hooks: {}: the call is already redirected by another mod; chained", a_what);
+		Require(a_target < begin || a_target >= end, a_what);
+		logger::info("hooks: {}: already redirected by another mod ({}); chained", a_what, ModuleOf(a_target));
+	}
+
+	// The call at a_site must be a relative call to a_callee. Checking only for the call opcode
+	// accepted any call at that spot.
+	inline void RequireCall(std::uintptr_t a_site, REL::RelocationID a_callee, std::string_view a_what)
+	{
+		const auto* code = reinterpret_cast<const std::uint8_t*>(a_site);
+		Require(code[0] == 0xE8, a_what);
+		RequireTarget(a_site + 5 + *reinterpret_cast<const std::int32_t*>(code + 1), a_callee, a_what);
+	}
+
+	// Slot a_index of the vtable at a_vtable must hold a_function.
+	inline void RequireVfunc(std::uintptr_t a_vtable, std::size_t a_index, REL::RelocationID a_function, std::string_view a_what)
+	{
+		RequireTarget(reinterpret_cast<const std::uintptr_t*>(a_vtable)[a_index], a_function, a_what);
 	}
 }
