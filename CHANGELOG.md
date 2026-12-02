@@ -16,6 +16,8 @@
 - The game no longer crashes on saving (or any other moment a room behind a door is let go of)
   inside a building with a small interior cell buffer (`uInterior Cell Buffer`):
   the building the player stood in was unloaded.
+- Walking out of a building soon after loading a game inside, the street's hanging signs no longer
+  fall and its carts no longer lose their wheels (seen in Winterhold).
 
 ## 0.10.1
 

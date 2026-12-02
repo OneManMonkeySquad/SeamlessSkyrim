@@ -450,6 +450,9 @@ the end. These were expensive to find. Add new ones in the same change that need
     Outside it every body overlaps every other (~100 collision entries on one NPC), contacts give
     no support, and NPCs fall through the floor while a ray down still hits it. Seen from indoors
     at the College of Winterhold (x 114000) the street lay outside until re-centred (`Recenter`).
+    Re-centred only when first stepped, a street not stepped yet indoors (Winterhold, after loading
+    a game inside) still lay outside when walked out to: the engine's first steps broke breakable
+    constraints, hanging signs fell and cart wheels came off. Now re-centred from its attach.
 - **Collision filter:** `bhkCollisionFilter`'s pair filter is at vtable offset 0x10, its ray
   filter at 0x28. Havok returns `hkBool` through a hidden pointer: a `bool` signature crashed.
 - **`bhkWorld::PickObject`** with a char-controller filter still hits bodies on the non-collidable

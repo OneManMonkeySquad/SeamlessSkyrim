@@ -2919,6 +2919,47 @@
       }
     ]
   },
+  "winterhold-frozen-hearth-walk-out-sign": {
+    "note": "Winterhold: load SeamlessTestFrozenHearthInside (first load of the session: launch to the main menu, no save), walk straight out of the Frozen Hearth (0001759E), look at its hanging sign (MSTT 0010EACF) from the yard. Was: the sign lay in the snow under its post and the cart's wheels came off (the street's Havok world never re-centred indoors; the engine's first steps broke the breakable constraints). Look at: the sign hangs from its post.",
+    "steps": [
+      {
+        "load": "SeamlessTestFrozenHearthInside"
+      },
+      {
+        "activate": "0001759E"
+      },
+      {
+        "walk": {
+          "pos": [
+            2654,
+            -497
+          ],
+          "stop_distance": 30,
+          "timeout_seconds": 15
+        }
+      },
+      {
+        "move": [
+          110330,
+          101250,
+          -8950
+        ]
+      },
+      {
+        "heading": 290
+      },
+      {
+        "wait": 2
+      },
+      {
+        "check": {
+          "cell": "WinterholdExterior02",
+          "name": "frozen-hearth-sign",
+          "scene": false
+        }
+      }
+    ]
+  },
   "winterhold-hall-fly-out": {
     "note": "College of Winterhold, Hall of the Elements: collision off (tcl), flown 70 units above the floor out through the door to the yard (000175EF), every frame round the crossing. The teleport sets the player down on the yard's floor (30 down, 44 aside); the camera is eased across it. Look at: the burst's frames round the long one move on evenly. tcl survives loading a save: run it with collision on.",
     "steps": [

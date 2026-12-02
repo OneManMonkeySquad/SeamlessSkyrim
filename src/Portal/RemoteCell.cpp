@@ -148,6 +148,11 @@ namespace
 
 namespace Portal
 {
+	namespace
+	{
+		void Recenter(RE::bhkWorld* a_world, const RE::TESObjectCELL* a_cell);
+	}
+
 	RE::NiAVObject* RemoteCell::Cell3D(const RE::TESObjectCELL* a_cell)
 	{
 		auto* loaded = a_cell ? a_cell->GetRuntimeData().loadedData : nullptr;
@@ -1450,6 +1455,15 @@ namespace Portal
 		// the frame; this only says which world to step. An exterior cell's world is the whole
 		// worldspace's, which the engine leaves alone while the player is indoors (see stepExterior).
 		auto* primary = cells.front();
+		// A street's world's broadphase follows it from the moment it is attached, not from its
+		// first step: never stepped indoors (no ground found yet), it lay outside at Winterhold
+		// (x 110000), and walked out to, the engine's first steps broke its hanging signs and cart
+		// wheels off their constraints. Not the player's own world (through a city gate), which the
+		// engine centres on the player.
+		auto* here = RE::PlayerCharacter::GetSingleton()->GetParentCell();
+		if (!primary->IsInteriorCell() && (!here || primary->GetbhkWorld() != here->GetbhkWorld())) {
+			Recenter(primary->GetbhkWorld(), primary);
+		}
 		// The street seen from indoors is only simulated once there is ground under its NPCs and
 		// loose items: stepped from the moment it was attached, they fell through it (people
 		// vanishing, weapons and food missing from the street). Looked for twice a second until found.
