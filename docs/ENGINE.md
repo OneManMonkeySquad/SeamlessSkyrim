@@ -432,6 +432,18 @@ the end. These were expensive to find. Add new ones in the same change that need
   one's, `InitHavok` (the body into the new cell's world unless it is in it) and the 3D under the
   new cell's node (ID 19413). Not for a persistent cell (the reference stays in the old one too).
   `SetPosition` (ID 19790) and `SetAngle` only write the reference.
+- **A loose thing's 3D hangs under its cell's `DynamicNode` while its body is awake** (the only
+  loose things the engine updates each frame) and under the node for still things while it sleeps;
+  the engine moves it at each waking and falling asleep. `AddReference` hung a thing whose
+  collision object was stilled (`kActive` off) with the still ones: awake there, its 3D stayed put
+  while its body moved on, until it next slept and woke. ID 19414 (SE 19003; cell, ref, node)
+  hangs it under a given node. With the collision object's flags on during `AddReference`, the
+  thing landed thousands of units off (the body set from a node not yet placed). In a cell merged
+  behind a door, a thing under `DynamicNode` wasn't drawn (the user's report; the main view's cull
+  leaves that slot out, Culling): there it hangs with the still ones and goes under `DynamicNode`
+  when the space is let go (`ItemTravel`).
+- **Ownership:** a reference without an owner of its own is its cell's owner's (`GetOwner`), so
+  moved into an owned cell it becomes that owner's; `SetOwner` gives it one of its own.
 - **Body and node:** `bhkRigidBody::GetTransform` / `SetPositionAndRotation` (vfunc 0x3A / 0x37) speak
   of the node's transform in Havok units, for a `bhkRigidBodyT` too (it applies its own offset:
   body = node x offset). The sync (ID 78378) does nothing with `kSyncOnUpdate` clear; with `kReset`

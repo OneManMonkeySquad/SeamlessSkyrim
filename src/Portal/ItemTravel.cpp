@@ -274,6 +274,24 @@ namespace
 
 	// A reference with its 3D from the cell it is in into a_cell (attached), at a_pose there. Its
 	// body is out of its world meanwhile and goes into a_cell's afterwards.
+	// The engine hangs a loose thing's 3D under its cell's node for moving things ("DynamicNode", the
+	// only loose things it updates each frame) when its body wakes, and under the one for still
+	// things when it sleeps. TESObjectCELL::AddReference hangs a thing whose collision object is
+	// stilled with the still ones: given back to the engine awake, it stayed where it was put down,
+	// its body rolling on without it until it next fell asleep and woke. Only for a cell the engine
+	// draws: the main view leaves that node out of a cell's cull (ENGINE.md, Culling), and in a
+	// merged cell nothing else draws it.
+	void HangWithMoving(RE::TESObjectREFR* a_ref)
+	{
+		static REL::Relocation<void (*)(RE::TESObjectCELL*, RE::TESObjectREFR*, RE::NiNode*)> hangUnder{ REL::RelocationID(19003, 19414) };
+		auto* cell = a_ref->GetParentCell();
+		for (auto& child : cell->GetRuntimeData().loadedData->cell3D->AsNode()->GetChildren()) {
+			if (child && child->name == "DynamicNode") {
+				hangUnder(cell, a_ref, child->AsNode());
+			}
+		}
+	}
+
 	// The engine has no such move of its own: MoveTo disables the reference, which frees its 3D, and
 	// loads it again (ID 56626), and the move of a thing fallen out of its cell (ID 19799) takes the
 	// body out of every world for good. TESObjectCELL::AddReference (ID 19411) does the whole of it:
@@ -282,9 +300,16 @@ namespace
 	void MoveToCell(RE::TESObjectREFR* a_ref, RE::TESObjectCELL* a_cell, const RE::NiTransform& a_pose)
 	{
 		static REL::Relocation<void (*)(RE::TESObjectCELL*, RE::TESObjectREFR*, bool)> addReference{ REL::RelocationID(19000, 19411) };
+		auto* owner = a_ref->GetOwner();
 		a_ref->SetPosition(a_pose.translate);
 		a_ref->SetAngle(AnglesOf(a_pose.rotate));
 		addReference(a_cell, a_ref, false);
+		// A thing with no owner of its own is its cell's owner's: carried into a shop, the player's
+		// own boots were the shopkeeper's, and taking them back was stealing. Whose it was, it stays;
+		// nobody's becomes the player's, who brought it.
+		if (a_ref->GetOwner() != owner) {
+			a_ref->SetOwner(owner ? owner : RE::PlayerCharacter::GetSingleton()->GetActorBase());
+		}
 		a_ref->AddChange(RE::TESObjectREFR::ChangeFlags::kCellChanged);
 	}
 
@@ -334,17 +359,17 @@ namespace
 		auto*       cell = a_toRemote ? CellIn(space.Cells(), pose.translate) : PlayerCellAt(pose.translate);
 		// Placed while in no world: the new cell's takes it in where it belongs.
 		Havok::SetPose(a_thing.body.get(), pose);
+		auto*      collision = a_thing.Collision();
+		// What its collision object has when its body drives it: a merged space keeps them for the
+		// things it stilled.
+		const auto flags = a_fromRemote && !a_toRemote ? space.Disown(a_thing.node.get()).value_or(a_flags) : a_flags;
 		if (ref->GetParentCell() != cell) {
 			MoveToCell(ref.get(), cell, pose);
 		}
 		if (!a_thing.body->GetRigidBody()->world) {
 			a_thing.body->MoveToWorld(cell->GetbhkWorld());
 		}
-		a_thing.body->SetLinearVelocity(Havok::ToHavok(velocity));
-		a_thing.body->SetAngularVelocity(RE::hkVector4(spin.x, spin.y, spin.z, 0.0f));
-		Wake(a_thing.body.get(), cell->GetbhkWorld());
 
-		auto* collision = a_thing.Collision();
 		std::erase_if(live, [&](const Live& a_live) { return a_live.body == a_thing.body; });
 		// Under whatever it hangs in now, before its body drives it again.
 		collision->flags.reset(Flag::kActive, Flag::kSyncOnUpdate);
@@ -353,7 +378,7 @@ namespace
 		// StillLooseObjects), and gives them their flags back itself.
 		if (a_toRemote && (space.merged || !cell->IsInteriorCell())) {
 			if (!a_fromRemote) {
-				space.Adopt(a_thing.node.get(), a_flags);
+				space.Adopt(a_thing.node.get(), flags);
 			}
 			if (space.merged) {
 				auto& placed = live.emplace_back(Live{ a_thing });
@@ -362,10 +387,14 @@ namespace
 				placed.center = CenterOf(a_thing.body->GetRigidBody());
 			}
 		} else {
-			const auto flags = a_fromRemote ? space.Disown(a_thing.node.get()).value_or(a_flags) : a_flags;
+			HangWithMoving(ref.get());
+			PlaceNode(a_thing.node.get(), a_drawn.rotate, a_drawn.translate);
 			*reinterpret_cast<std::uint32_t*>(&collision->flags) = flags;
 			Pristine::FlagsBack(collision);
 		}
+		a_thing.body->SetLinearVelocity(Havok::ToHavok(velocity));
+		a_thing.body->SetAngularVelocity(RE::hkVector4(spin.x, spin.y, spin.z, 0.0f));
+		Wake(a_thing.body.get(), cell->GetbhkWorld());
 		Record(a_thing, ref.get(), pose);
 		Manager::RefreshMergedShapes(a_opening.doorway.pair.sourceDoor);
 		ShowUnmasked(a_thing.root.get(), kUnmaskedFrames);
@@ -386,14 +415,16 @@ namespace
 		}
 	}
 
-	// Back onto the side it came from, clear of the door plane: its doorway is going.
-	void SetBack(Passage& a_passage, RemoteCell& a_space)
+	// Its doorway is going: set down at the passage's end, on the side it was heading for. Set back
+	// on the side it came from, a thing let go of in the doorway a moment before the player walked
+	// through stayed behind in the space left, in sight just beyond the door plane and out of reach.
+	void Finish(Passage& a_passage, RemoteCell& a_space)
 	{
 		const auto  at = Locate(a_passage.mapping, a_passage.center);
-		const float wanted = a_passage.fromRemote ? std::max(at.depth, 2.0f) : std::min(at.depth, -2.0f);
+		const float wanted = a_passage.toRemote ? std::max(at.depth, a_passage.reach) : std::min(at.depth, -a_passage.reach);
 		a_passage.center += RE::NiPoint3{ a_passage.mapping.inward.x, a_passage.mapping.inward.y, 0.0f } * (wanted - at.depth);
 		const Opening opening{ { Manager::Active{ a_passage.door, 0, a_passage.spaceCell, 0 }, &a_space, false }, a_passage.mapping, a_passage.mapping.toLinked.Invert() };
-		Arrive(a_passage, opening, a_passage.fromRemote);
+		Arrive(a_passage, opening, a_passage.toRemote);
 	}
 
 	// a_thing, in a_opening's doorway and heading through it (a_toRemote: into the merged space),
@@ -609,6 +640,67 @@ namespace
 		}
 	}
 
+	// When the player last used the key that lets go of a held thing (or the tests did).
+	std::chrono::steady_clock::time_point letGoAt{};
+
+	struct ActivateKeySink : RE::BSTEventSink<RE::InputEvent*>
+	{
+		RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* a_event, RE::BSTEventSource<RE::InputEvent*>*) override
+		{
+			for (auto* event = a_event ? *a_event : nullptr; event; event = event->next) {
+				if (const auto* button = event->AsButtonEvent(); button && button->QUserEvent() == RE::UserEvents::GetSingleton()->activate) {
+					letGoAt = std::chrono::steady_clock::now();
+				}
+			}
+			return RE::BSEventNotifyControl::kContinue;
+		}
+	};
+
+	// The engine lets go of a held thing by itself when it strays from where it is held (ENGINE.md,
+	// Simulation), and in a doorway it did: the hold is shortened by a ray in the player's world, which
+	// ends on whatever closes that world behind the door. Let go of there without the key, the thing
+	// is taken hold of again, a few times at most. A workaround: what exactly makes the engine let go
+	// there wasn't found.
+	struct HeldThing
+	{
+		RE::ObjectRefHandle ref;
+		float               distance = 0.0f;
+		bool                through = false;
+		int                 retaken = 0;
+	};
+	HeldThing hold;
+	constexpr int kRetakes = 5;
+
+	// Returns what the player holds now.
+	RE::NiPointer<RE::TESObjectREFR> KeepHold(RE::NiPointer<RE::TESObjectREFR> a_held)
+	{
+		static ActivateKeySink sink;
+		static bool            listening = false;
+		if (!std::exchange(listening, true)) {
+			RE::BSInputDeviceManager::GetSingleton()->AddEventSink(&sink);
+		}
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		if (a_held) {
+			if (hold.ref != a_held->GetHandle()) {
+				hold = { a_held->GetHandle() };
+			}
+			hold.distance = player->GetPlayerRuntimeData().grabData.grabDistance;
+			hold.through = ghost.has_value();
+			return a_held;
+		}
+		auto       was = hold.ref.get();
+		const bool byKey = std::chrono::steady_clock::now() - letGoAt < std::chrono::milliseconds(500);
+		if (was && hold.through && !byKey && hold.retaken < kRetakes && was->Get3D() && ThingOf(was.get())) {
+			++hold.retaken;
+			Grab(was.get(), hold.distance);
+			auto now = player->GetGrabbedRef();
+			logger::info("portal: the hold on {:08X} '{}' was lost in a doorway without the key: {}", was->GetFormID(), was->GetBaseObject()->GetName(), now ? "taken again" : "not taken again");
+			return now;
+		}
+		hold = {};
+		return nullptr;
+	}
+
 	void UpdateHeld(RE::TESObjectREFR* a_held)
 	{
 		const auto thing = a_held ? ThingOf(a_held) : std::nullopt;
@@ -641,6 +733,56 @@ namespace
 	std::optional<Carried> carriedThing;
 }
 
+namespace
+{
+	void FinishPassages(RemoteCell& a_space)
+	{
+		for (std::size_t i = 0; i < passages.size();) {
+			if (passages[i].spaceCell == a_space.Cell()) {
+				auto passage = std::move(passages[i]);
+				passages.erase(passages.begin() + i);
+				if (passage.ref.get()) {
+					Finish(passage, a_space);
+				}
+			} else {
+				++i;
+			}
+		}
+	}
+
+	// A thing that went through ahead of the player lies a step past the door, where they come out:
+	// arrived on top of it, the engine pushed it out of them and it shot across the street. It is
+	// moved aside first, as far as it takes to stand clear of them.
+	void ClearArrival(RemoteCell& a_space, const Doors::Mapping& a_mapping)
+	{
+		constexpr float    kClear = 45.0f;
+		const auto         arrival = a_mapping.toLinked * RE::PlayerCharacter::GetSingleton()->GetPosition();
+		const auto         toSource = a_mapping.toLinked.Invert();
+		const RE::NiPoint3 onward = a_mapping.toLinked.rotate * RE::NiPoint3{ a_mapping.inward.x, a_mapping.inward.y, 0.0f };
+		for (auto& thing : live) {
+			auto ref = thing.ref.get();
+			if (thing.spaceCell != a_space.Cell() || !ref) {
+				continue;
+			}
+			auto       pose = Havok::PoseOf(thing.body.get());
+			const auto offset = CenterOf(thing.body->GetRigidBody()) - arrival;
+			const float apart = std::hypot(offset.x, offset.y);
+			const float clear = kClear + thing.radius;
+			if (apart >= clear || offset.z < -thing.radius || offset.z > 130.0f + thing.radius) {
+				continue;
+			}
+			const auto aside = apart > 1.0f ? RE::NiPoint3{ offset.x / apart, offset.y / apart, 0.0f } : onward;
+			pose.translate += aside * (clear - apart);
+			Havok::SetPose(thing.body.get(), pose);
+			thing.body->SetLinearVelocity(RE::hkVector4());
+			const auto drawn = toSource * pose;
+			PlaceNode(thing.node.get(), drawn.rotate, drawn.translate);
+			Record(thing, ref.get(), pose);
+			logger::info("portal: {:08X} '{}' moved {:.0f} units out of the player's way through the door", ref->GetFormID(), ref->GetBaseObject()->GetName(), clear - apart);
+		}
+	}
+}
+
 namespace Portal::ItemTravel
 {
 	void Update(const std::vector<Doorway>& a_doorways, float a_delta)
@@ -653,7 +795,7 @@ namespace Portal::ItemTravel
 		}
 		AgeUnmasked();
 		auto* player = RE::PlayerCharacter::GetSingleton();
-		auto  held = player->GetGrabbedRef();
+		auto  held = KeepHold(player->GetGrabbedRef());
 		UpdateHeld(held.get());
 		if (!openings.empty()) {
 			LookHere(player->GetParentCell()->GetbhkWorld(), held.get());
@@ -667,18 +809,20 @@ namespace Portal::ItemTravel
 
 	void SpaceLetGo(RemoteCell& a_space)
 	{
-		for (std::size_t i = 0; i < passages.size();) {
-			if (passages[i].spaceCell == a_space.Cell()) {
-				auto passage = std::move(passages[i]);
-				passages.erase(passages.begin() + i);
-				if (passage.ref.get()) {
-					SetBack(passage, a_space);
-				}
-			} else {
-				++i;
+		FinishPassages(a_space);
+		// The space goes back to where it was attached, its things' 3D with it, and perhaps to the
+		// engine (the player walking into it).
+		std::erase_if(live, [&](const Live& a_live) {
+			if (a_live.spaceCell != a_space.Cell()) {
+				return false;
 			}
-		}
-		std::erase_if(live, [&](const Live& a_live) { return a_live.spaceCell == a_space.Cell(); });
+			if (auto ref = a_live.ref.get(); ref && ref->Get3D() == a_live.root.get() && Awake(a_live.body->GetRigidBody())) {
+				const auto local = a_live.node->local;
+				HangWithMoving(ref.get());
+				a_live.node->local = local;
+			}
+			return true;
+		});
 		// Looked for again next frame, if a doorway is still there then.
 		Unghost();
 		std::erase_if(openings, [&](const Opening& a_opening) { return a_opening.doorway.space == &a_space; });
@@ -690,10 +834,18 @@ namespace Portal::ItemTravel
 		auto       held = player->GetGrabbedRef();
 		const auto thing = held ? ThingOf(held.get()) : std::nullopt;
 		auto*      space = Manager::SpaceBehind(a_portal.sourceDoor);
-		if (!thing || !space) {
+		if (!space) {
+			return;
+		}
+		FinishPassages(*space);
+		if (space->merged) {
+			ClearArrival(*space, a_mapping);
+		}
+		if (!thing) {
 			return;
 		}
 		carriedThing = Carried{ thing->ref, player->GetPlayerRuntimeData().grabData.grabDistance };
+		letGoAt = std::chrono::steady_clock::now();  // ours, not the engine's
 		Unghost();
 		player->DestroyMouseSprings();
 		const auto    drawn = Havok::PoseOf(thing->body.get());
@@ -723,11 +875,14 @@ namespace Portal::ItemTravel
 		auto*      player = RE::PlayerCharacter::GetSingleton();
 		const auto eye = RE::Main::WorldRootCamera()->world.translate;
 		Grab(a_ref, eye.GetDistance(a_ref->Get3D()->worldBound.center));
-		SEAMLESS_ASSERT(player->GetGrabbedRef().get() == a_ref);
+		if (player->GetGrabbedRef().get() != a_ref) {
+			throw std::runtime_error("not taken hold of (its body isn't in the world yet?)");
+		}
 	}
 
 	void LetGo()
 	{
+		letGoAt = std::chrono::steady_clock::now();
 		RE::PlayerCharacter::GetSingleton()->DestroyMouseSprings();
 	}
 

@@ -74,7 +74,17 @@ whose other side is merged and whose door stands open.
 - **Held by the player** it stays in the player's world: within the doorway and beyond its plane
   it collides with nothing and isn't masked. Let go of beyond the plane it goes over. At a crossing
   it is put into the cell walked into first and taken hold of again after the teleport (the
-  engine's own re-grab, ID 40555). Also through a city gate.
+  engine's own re-grab, ID 40555). Also through a city gate. In play the engine now and then let
+  go of a thing held in a doorway by itself (why wasn't found): let go of there without the
+  activate key, it is taken hold of again (`KeepHold`, a workaround).
+- **Whose it is** stays as it was across the move; a thing that was nobody's becomes the player's
+  (in a shop it would be the shopkeeper's, and taking it back stealing).
+- **Where the player comes out:** a thing that went through ahead lies a step past the door; it
+  is moved aside before the crossing (`ClearArrival`), or the engine shot it out from under them.
+- **A doorway let go of** with a thing in its passage (the player walking through a moment after
+  letting go) sets it down at the passage's end, on the side it was heading for. Set back where it
+  came from, it lay in the space left, in sight just beyond the door plane and out of reach, until
+  the door shut on it.
 - **Not done:** thrown through a city gate (the portal pass, one Havok world), things of several
   bodies (chains, bodies), arrows and spells (`docs/future/FUNCTIONAL-PORTALS.md`).
 

@@ -1,5 +1,6 @@
 - Transition physics setup (guess) failing
 - Loose things through doorways: not through a city gate when thrown; nothing with several bodies; a paused room (out of sight) holds a thing in its doorway until seen again; a thing lands past the door plane wherever the passage ends, inside furniture standing right behind the door
+- A thing held in a doorway: the engine sometimes lets go of it by itself (seen in play at Honningbrew Meadery, not with the bridge's hold); cause not found. Workaround: taken hold of again unless the activate key was used (log 'was lost in a doorway without the key')
 - Standing in the doorway just walked out of with a thing held, it is pulled close to the camera until the player steps out: the engine shortens the hold by a ray, which hits the house's shell from inside
 - `ItemTravel`'s engine calls (IDs 40555, 19411, 60849 and their SE ids) were run on AE 1.7.104 only
 - Dynamic Wind (DynamicWind.dll) drives the sky's wind outdoors only: with it, the rain through a doorway seen from a room loaded into keeps the weather's own wind speed and the last angle, and changes on walking out

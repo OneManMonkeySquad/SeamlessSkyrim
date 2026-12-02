@@ -35,7 +35,7 @@ namespace Portal::ItemTravel
 	void Update(const std::vector<Doorway>& a_doorways, float a_delta);
 
 	// Main thread: a_space is about to be put back where it was attached (unmerged, let go). Things
-	// on their way through its doorway are set down on the side they came from.
+	// on their way through its doorway are set down on the side they were heading for.
 	void SpaceLetGo(RemoteCell& a_space);
 
 	// A seamless crossing, before the spaces are let go for it: the thing the player holds goes into

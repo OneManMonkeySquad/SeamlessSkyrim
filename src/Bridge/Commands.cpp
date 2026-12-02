@@ -883,7 +883,7 @@ namespace Bridge
 				 auto* object = ref->Get3D();
 				 auto  held = player->GetGrabbedRef();
 				 return json{ { "ref", Hex(ref->GetFormID()) }, { "cell", ref->GetParentCell() ? Hex(ref->GetParentCell()->GetFormID()) : "none" }, { "pos", Vec(ref->GetPosition()) },
-					 { "drawn", object ? Vec(object->world.translate) : json() }, { "held", held.get() == ref }, { "travel", Portal::ItemTravel::Status() } };
+					 { "drawn", object ? Vec(object->world.translate) : json() }, { "held", held.get() == ref }, { "owner", ref->GetOwner() ? Hex(ref->GetOwner()->GetFormID()) : "none" }, { "travel", Portal::ItemTravel::Status() } };
 			 } } },
 			{ "move_to", { MoveTo } },
 			{ "walk_to", { WalkTo } },
