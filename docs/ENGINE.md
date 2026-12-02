@@ -203,6 +203,10 @@ the end. These were expensive to find. Add new ones in the same change that need
 - **The teleport's cost** (ID 40438, loading screen and waits skipped): 15-40 ms into an interior,
   25-60 ms out to a street seen before, ~57 ms out of Belethor's the first time after a load
   (170 ms before `RemoteCell::Prewarm`).
+- **A teleport with its loading screen** (`moveto`, `coc`, fast travel, a door taken the engine's
+  way) runs inside ID 40438 on the main thread, which waits there for the task pool; the loading
+  screen's frames are presented from another thread meanwhile. A lock held through the teleport
+  and taken in `Present` hung the game for good (a `moveto` out of the Frozen Hearth).
 - **The change into an exterior** (ID 13317) sets the grid up around the arrival cell
   (13288 -> 13428 -> 13430) and calls ID 13427 for *every* grid cell: `TESWorldSpace::LoadCell`
   (from the plugin files if not in memory), the attach if the cell isn't in the grid yet, then

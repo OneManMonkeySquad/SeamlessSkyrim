@@ -45,6 +45,10 @@ namespace
 	std::filesystem::path                  profileAllTo;
 	constexpr double                       kProfileAllSeconds = 5.0;
 	std::optional<Portal::Manager::Active> pending;
+	// `pending` for the present thread, which mustn't take `lock`: the main thread holds it through
+	// every teleport, also one with a loading screen, whose frames are presented from another thread
+	// while the main thread waits for the loads; that wait never ended (a moveto out of a building).
+	std::atomic<bool>                      pendingSet = false;
 	bool                                   pendingLimitsCamera = true;
 	float                                  pendingCameraFloor = 0.0f;
 	bool                                   pendingExact = false;  // see Request
@@ -859,6 +863,7 @@ namespace
 		SetArrivalDoorOpen(false);
 		arrival.reset();
 		pending.reset();
+		pendingSet = false;
 		exactArrival.reset();
 		mappedPlace.reset();
 		settleMapped = false;
@@ -886,6 +891,7 @@ namespace
 			if (pending) {
 				const auto portal = *pending;
 				pending.reset();
+				pendingSet = false;
 				{
 					const Perf::Scope scope("crossing begin");
 					Begin(portal, pendingLimitsCamera);
@@ -989,8 +995,7 @@ namespace Portal::Travel
 
 	bool CrossingPending()
 	{
-		std::scoped_lock guard(lock);
-		return pending.has_value();
+		return pendingSet.load();
 	}
 
 	bool ConsumeArrivalFrame()
@@ -1052,6 +1057,7 @@ namespace Portal::Travel
 	{
 		std::scoped_lock guard(lock);
 		pending = a_portal;
+		pendingSet = true;
 		pendingLimitsCamera = a_limitCamera;
 		pendingCameraFloor = a_cameraFloor;
 		pendingExact = a_exact;
