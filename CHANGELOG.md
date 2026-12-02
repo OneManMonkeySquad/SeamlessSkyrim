@@ -2,6 +2,8 @@
 
 ## Latest
 
+## 0.11.1
+
 - People no longer show in a doorway's picture.
 - People standing at a door no longer sink waist-deep into its porch or step when the player
   walks through (the Frozen Hearth in Winterhold).
