@@ -81,6 +81,10 @@ namespace
 	// measured over the next frames, and until then a pair counts as half lit. In time, not rays: a
 	// ray in a Dwemer hall's mesh costs ~3 us, and 4000 rays a frame were 12 ms.
 	constexpr double                           kBudgetMsPerFrame = 1.5;
+	// A doorway picture's capture frame (ForPicture): at 1.5 ms the Hall of Countenance's ~4200
+	// pairs took ~4 s at 26 fps, and its room was merged without a picture after 3.
+	constexpr double                           kPictureBudgetMsPerFrame = 6.0;
+	double                                     budgetThisFrame = kBudgetMsPerFrame;
 	double                                     msThisFrame = 0.0;
 	constexpr float         kUnmeasured = 0.5f;
 	// The door panel's half thickness and a little: a point on the panel is still in the room.
@@ -211,12 +215,18 @@ namespace Portal::LightOcclusion
 			++frame;
 			unmeasuredThisFrame = 0;
 			msThisFrame = 0.0;
+			budgetThisFrame = kBudgetMsPerFrame;
 			if (cachedPairs > kMaxCached) {
 				cache.clear();
 				cachedPairs = 0;
 				outsideShell.clear();
 			}
 		}
+	}
+
+	void ForPicture()
+	{
+		budgetThisFrame = kPictureBudgetMsPerFrame;
 	}
 
 	std::uint32_t UnmeasuredThisFrame()
@@ -263,7 +273,7 @@ namespace Portal::LightOcclusion
 		if (LightOutside(space, a_light)) {
 			return 0.0f;
 		}
-		if (msThisFrame >= kBudgetMsPerFrame) {
+		if (msThisFrame >= budgetThisFrame) {
 			++unmeasuredThisFrame;
 			return kUnmeasured;
 		}

@@ -2,6 +2,10 @@
 
 ## Latest
 
+- People no longer show in a doorway's picture.
+- The street seen from inside has the same light as outside at dusk and dawn (with Sky Sync),
+  instead of sunset orange after the sun has set.
+
 ## 0.11.0
 
 - **Things thrown, dropped or rolled into an open doorway come out on the other side** (not

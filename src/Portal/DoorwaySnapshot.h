@@ -1,11 +1,11 @@
 #pragma once
 
 // Pictures of doorways, for a door that swings open before the space behind it has loaded
-// (Manager::StandIn). Whenever a doorway stands fully open on the real space, what is seen through
-// it is copied out of the frame, small, and kept per door (on disk, in SeamlessSkyrim_Doorways);
-// for a door to the outdoors one per part of the day. Shown blurred, so that what changed since
-// (people, light, the angle it is seen from) doesn't show, and faded out once the real space is
-// there. A door never seen open gets a plain colour instead.
+// (Manager::StandIn). The space behind a doorway is drawn once by the portal pass from a camera of
+// its own (CaptureCamera), without its people, copied out small and kept per door (on disk, in
+// SeamlessSkyrim_Doorways); for a door to the outdoors one per part of the day. Shown blurred, so
+// that what changed since (light, the angle it is seen from) doesn't show, and faded out once the
+// real space is there. A door without one gets a plain colour instead.
 //
 // Each texel also keeps how far behind the doorway its surface was, and the picture where it was
 // taken from: drawn flat on the doorway it read as a board standing in it, nothing behind it
@@ -37,31 +37,27 @@ namespace Portal::Snapshot
 	// The doorway's corners: bottom, bottom (across), top, top (across), as Doors::Quad gives them.
 	using Corners = std::array<RE::NiPoint3, 4>;
 
-	// What the doorway's real space was drawn into this frame (ID3D11ShaderResourceViews): the main
-	// scene and its depth when the space is merged into the world, or the portal pass's own.
+	// What the portal pass drew the doorway's real space into this frame
+	// (ID3D11ShaderResourceViews). Not the main view of a merged space: its people are in that.
 	struct Source
 	{
 		void* color = nullptr;
 		void* depth = nullptr;
-		// The portal pass's (portalFar > 0): its image fills its target at any render scale, and
-		// its near plane is at the door, so its depth values mean other distances than the main
-		// view's.
+		// Its image fills its target at any render scale, and its near plane is at the door.
 		float portalNear = 0.0f;
 		float portalFar = 0.0f;
 		// The portal pass drew this frame with the capture camera (TakeCaptureRequest), not the
 		// player's view.
 		bool captureCamera = false;
-		// How bright the room's own lights were drawn in it (Manager::RoomLightScale): turned down
-		// for a room merged into the street, not in the portal pass.
-		float lightScale = 1.0f;
 	};
 
 	// A camera of its own for the doorway's picture, in front of the doorway's middle and looking
 	// straight through it, wide enough to see the room beside and above it too. A picture taken
 	// with the player's view had only what the doorway let through from where they stood, so a
-	// step aside showed the doorway's edge smeared over what the wall had hidden; and from a
-	// fixed place the picture is the same whoever takes it. The portal pass draws one frame with
-	// it into the targets not on screen (the doorway keeps the last picture for that frame).
+	// step aside showed the doorway's edge smeared over what the wall had hidden, and it had the
+	// room's people in it; from a fixed place the picture is the same whoever takes it. The portal
+	// pass draws one frame with it into the targets not on screen (the doorway keeps the last
+	// picture for that frame), the space's people hidden.
 	struct CaptureCamera
 	{
 		RE::FormID      door = 0;
@@ -71,11 +67,10 @@ namespace Portal::Snapshot
 	};
 
 	// Render (main thread), after the world is drawn into the main target and before first person:
-	// takes the doorway's picture if none was taken lately. From the portal pass it is taken with
-	// the capture camera, which Capture asks for (TakeCaptureRequest) and waits a frame; merged into
-	// the world, with the player's view if that sees the doorway well enough, unless there is a
-	// capture camera's picture already. A room is merged as soon as it has loaded, so the manager
-	// holds the merge back for a door without one (Manager::PictureWanted).
+	// takes the doorway's picture if it has none at the current size, with the capture camera,
+	// which Capture asks for (TakeCaptureRequest) and waits a frame for. A room is merged as soon as
+	// it has loaded, so the manager holds the merge back for a door without one
+	// (Manager::PictureWanted).
 	// a_gate: a city gate's doorway, taken from further back (its far side is a street, not a room).
 	void Capture(const View& a_view, const Source& a_source, RE::FormID a_door, bool a_outdoors, bool a_gate, const Corners& a_corners);
 
@@ -95,7 +90,7 @@ namespace Portal::Snapshot
 	bool CameraPictureWanted(RE::FormID a_door, const Corners& a_corners);
 
 	// How the space behind the doorway is lit as seen from the player's. A picture is drawn as
-	// bright as the real space would be (lightScale against the one it was taken under). The
+	// bright as the real space would be (lightScale; taken by the portal pass at 1). The
 	// plain colour has no light of its own to go by: by day a room seen from the street is made
 	// dark, the street seen from a room bright. A picture once had that too, and came out brighter
 	// or darker than the real space fading in over it.
@@ -109,7 +104,7 @@ namespace Portal::Snapshot
 		};
 		Kind  kind = Kind::kNone;
 		float daylight = 0.0f;    // 0 at night .. 1 in full day
-		float lightScale = 1.0f;  // the room's own lights, as Source::lightScale, right now
+		float lightScale = 1.0f;  // how bright the room's own lights are drawn right now (Manager::RoomLightScale)
 	};
 
 	// The merged doorways the picture is masked at, as the backend masks the shapes of its space:
@@ -157,8 +152,8 @@ namespace Portal::Snapshot
 	void MeasureScene(void* a_scene, float a_width, float a_height);
 	// The player's view, as an eye takes a second or so to adapt to it; none before the first reading.
 	std::optional<float> SceneBrightness();
-	// The room behind a door as drawn with its own light (its picture, divided by the light scale it
-	// was taken with). Without one, the rooms' with pictures; none before any.
+	// The room behind a door as drawn with its own light (its picture). Without one, the rooms'
+	// with pictures; none before any.
 	std::optional<float> RoomBrightness(RE::FormID a_door);
 
 	// Two interiors joined by an open doorway light each other through it, each with the light it

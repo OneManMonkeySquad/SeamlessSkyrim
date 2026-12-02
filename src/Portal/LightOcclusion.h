@@ -30,6 +30,11 @@ namespace Portal::LightOcclusion
 	// 0 = blocked, 1 = in plain view of the light (fraction of sample points that see it).
 	[[nodiscard]] float Visibility(RE::BSGeometry* a_geometry, RE::NiLight* a_light);
 
+	// Render thread: this frame draws a doorway picture's capture camera for a room waiting to be
+	// merged (its doorway shows its stand-in meanwhile), with more time for rays than a frame on
+	// screen gets: the picture waits until every pair is measured.
+	void ForPicture();
+
 	// Pairs drawn half lit so far this frame (since SetWorld), for want of rays: such a frame is
 	// no picture to keep (the doorway picture's).
 	[[nodiscard]] std::uint32_t UnmeasuredThisFrame();

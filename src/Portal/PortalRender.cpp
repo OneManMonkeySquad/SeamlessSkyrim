@@ -1791,6 +1791,9 @@ namespace
 			// NPCs of a remote interior keep NiAVObject::kNotVisible on their 3D root, and the cull
 			// skips them: in the portal the room was empty. Outdoors the flag was clear.
 			const auto actors = capturing ? HideActorsForCapture(Portal::Manager::RemoteCells()) : ShowActorsForCull(Portal::Manager::RemoteCells());
+			if (capturing) {
+				Portal::LightOcclusion::ForPicture();
+			}
 			{
 				const Perf::Scope scope("portal cull");
 				RE::BSCullingProcess::Process(context);
@@ -2684,12 +2687,6 @@ namespace
 		}
 		auto*      camera = RE::Main::WorldRootCamera();
 		const auto viewer = camera ? camera->world.translate : RE::NiPoint3{};
-		// First person only: in third person the player's own body stands in the doorway.
-		auto* playerCamera = RE::PlayerCamera::GetSingleton();
-		// Merged, the real space is drawn with the world, into the main scene; otherwise by the
-		// portal pass, which draws the picture with a camera of its own and needs no first person
-		// (in third person the player's body stands in the doorway of the main view only).
-		const bool merged = Portal::Manager::Merged();
 		if (captureDrawn && Portal::LightOcclusion::UnmeasuredThisFrame() > 0) {
 			// Lux's lights not yet known to stand clear of some of the room were half on there; the
 			// manager asks again, and the next capture frame measures further.
@@ -2705,21 +2702,12 @@ namespace
 				const Portal::Snapshot::Source source{ DrawingTargets().color.SRV, DrawingTargets().depth.depthSRV, captureDrawn->nearClip, captureDrawn->farClip, true };
 				Portal::Snapshot::Capture(view, source, captureDrawn->door, captureDrawn->outdoors, captureDrawn->gate, corners);
 			});
-		} else if (chance && a_realShown && (!merged || (playerCamera && playerCamera->IsInFirstPerson()))) {
+		} else if (chance && a_realShown && !Portal::Manager::Merged()) {
+			// Only from the portal pass, which hides the space's people for the capture camera's
+			// frame. Taken from the main view of a merged room, a picture kept whoever stood in it.
 			Guarded([&] {
-				const auto               corners = Portal::Doors::Quad(Portal::Doors::Door(chance->door), viewer, !chance->gate, chance->gate);
-				Portal::Snapshot::Source source;
-				auto*                    renderer = RE::BSGraphics::Renderer::GetSingleton();
-				if (merged) {
-					source.color = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN].SRV;
-					source.depth = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].depthSRV;
-					auto* here = RE::PlayerCharacter::GetSingleton()->GetParentCell();
-					if (!chance->outdoors && here && !here->IsInteriorCell()) {
-						source.lightScale = Portal::Manager::RoomLightScale(chance->door);
-					}
-				} else {
-					source = { ShownTargets().color.SRV, ShownTargets().depth.depthSRV, portalNear, portalFar, false };
-				}
+				const auto                     corners = Portal::Doors::Quad(Portal::Doors::Door(chance->door), viewer, !chance->gate, chance->gate);
+				const Portal::Snapshot::Source source{ ShownTargets().color.SRV, ShownTargets().depth.depthSRV, portalNear, portalFar, false };
 				Portal::Snapshot::Capture(view, source, chance->door, chance->outdoors, chance->gate, corners);
 			});
 		}
@@ -2749,8 +2737,10 @@ namespace
 			portal.reset();
 		}
 		// A door swung shut (walking away, Manager::Update) is a door: the portal's quad on its face
-		// would show the other side through it.
-		if (portal && !Portal::Manager::DoorwayOpen()) {
+		// would show the other side through it. A room waiting to be merged keeps its door to its
+		// stand-in and the pass draws no quad, only the capture camera's picture: held back here
+		// too, no picture was ever taken, and the room was merged without one after 3 s.
+		if (portal && !Portal::Manager::DoorwayOpen() && Portal::Manager::PortalPassShown()) {
 			portal.reset();
 		}
 		return portal;
@@ -2983,17 +2973,17 @@ namespace
 					// Taken here, so a pass drawn again (below) is the capture camera's too. Not for
 					// a diagnostic file, which wants the player's view; asked for again.
 					auto capture = Portal::Snapshot::TakeCaptureRequest();
-					// Every other frame at most: a room takes several to measure its lights for
-					// (see DoorwayPictures), and the doorway on screen stays still while one is drawn.
-					static bool capturedLastFrame = false;
-					if (const auto door = Portal::Manager::PictureWanted(); !capture && door == portal->sourceDoor && !capturedLastFrame) {
+					// Every frame: a room takes dozens of capture frames to measure its lights for (see
+					// DoorwayPictures), and the pass is drawn for nothing else meanwhile (its doorway
+					// shows the stand-in, Manager::MergePending). Every other frame, a hall's lights
+					// were measured in ~5 s, and its room was merged without a picture after 3.
+					if (const auto door = Portal::Manager::PictureWanted(); !capture && door == portal->sourceDoor) {
 						auto* camera = RE::Main::WorldRootCamera();
 						capture = Portal::Snapshot::CameraFor(door, Portal::Doors::Quad(Portal::Doors::Door(door), camera->world.translate, true), camera->world.translate);
 					}
 					if (capture && (file || capture->door != portal->sourceDoor)) {
 						capture.reset();
 					}
-					capturedLastFrame = capture.has_value();
 					// The capture camera doesn't need the doorway on screen. A room waiting to be merged
 					// is drawn for nothing else: its doorway shows its stand-in.
 					const bool shown = Portal::Manager::PortalPassShown();
@@ -3235,20 +3225,31 @@ namespace Portal::Render
 		return recent ? recent->sunDirection : computed;
 	}
 
-	std::optional<std::array<float, 19>> MergedLighting(RE::TESObjectCELL* a_cell, const RE::NiMatrix3& a_rotation)
+	// The sun's colour on the street outdoors, from the weather's: with Community Shaders' Sky Sync as
+	// it changes it (dimmed under the horizon, the moon's night colour), which the weather alone
+	// doesn't tell. Without, the street seen from a room at 19:30 had the weather's sunset orange
+	// (0.91, 0.47, 0.22) while outside the moon's dim blue (0.04, 0.04, 0.07) lit it.
+	RE::NiColor StreetSun(const Outdoors& a_weather, float a_altitude)
+	{
+		RE::NiColor sun = a_weather.sun;
+		::Render::Backend::StreetSunlight(a_altitude, sun);
+		return sun;
+	}
+
+	std::optional<std::array<float, 19>> MergedLighting(RE::TESObjectCELL* a_cell, const RE::NiMatrix3& a_rotation, float a_altitude)
 	{
 		if (a_cell && !a_cell->IsInteriorCell()) {
 			// The street merged into an interior: lit as the engine lit it the last time the player
 			// was out (the sky is in interior mode now and computes no sun for it).
 			// The colours from the weather, worked out as the sky does (equal to the engine's own to
-			// 1e-7, compared outdoors): the snapshot alone left the street unlit, as dark as the room
+			// 1e-7, compared outdoors), the sun's as Sky Sync changes it (StreetSun): the snapshot alone left the street unlit, as dark as the room
 			// in broad daylight, after loading a game indoors or half an hour of game time inside.
 			const auto weather = WeatherLighting();
 			if (!weather) {
 				return std::nullopt;
 			}
 			const RE::NiTransform outdoorAmbient = AmbientTransform(weather->ambient);
-			const RE::NiColor     sun = weather->sun;
+			const RE::NiColor     sun = StreetSun(*weather, a_altitude);
 			const RE::NiPoint3    towardSun = a_rotation * (StreetSunDirection(a_cell) * -1.0f);
 			std::array<float, 19> out{};
 			out[18] = 1.0f;
@@ -3317,6 +3318,12 @@ namespace Portal::Render
 			result["weather"] = { { "sun", Rgb(weather->sun) }, { "ambient", Transform(AmbientTransform(weather->ambient)) }, { "skyUpper", Rgb(weather->sky.upper) },
 				{ "fog", { weather->fogNear, weather->fogFar, weather->fogPower, weather->fogMax } }, { "fogNearColor", Rgb(weather->fogNearColor) },
 				{ "fogFarColor", Rgb(weather->fogFarColor) } };
+			// Outdoors only, where it must equal the sky's sunlight: checks StreetSun against what the
+			// street really gets. Indoors the altitude it passes would steer Sky Sync's street.
+			auto* player = RE::PlayerCharacter::GetSingleton();
+			if (auto* cell = player->GetParentCell(); cell && !cell->IsInteriorCell()) {
+				result["streetSun"] = Rgb(StreetSun(*weather, 0.0f));
+			}
 			if (auto* sky = RE::Sky::GetSingleton()) {
 				result["skyFog"] = { sky->fogNear, sky->fogFar, sky->fogPower, sky->fogClamp };
 			}
@@ -3343,7 +3350,7 @@ namespace Portal::Render
 		return RE::NiColor{ std::max(color.x, 0.0f), std::max(color.y, 0.0f), std::max(color.z, 0.0f) };
 	}
 
-	std::optional<RE::NiColor> StreetGroundLight(RE::TESObjectCELL* a_cell, float a_sunScale)
+	std::optional<RE::NiColor> StreetGroundLight(RE::TESObjectCELL* a_cell, float a_sunScale, float a_altitude)
 	{
 		const auto weather = WeatherLighting();
 		const auto above = OutdoorAmbient({ 0.0f, 0.0f, 1.0f });
@@ -3351,7 +3358,7 @@ namespace Portal::Render
 			return std::nullopt;
 		}
 		const float height = std::max(-StreetSunDirection(a_cell).z, 0.0f);
-		return *above + weather->sun * (a_sunScale * height);
+		return *above + StreetSun(*weather, a_altitude) * (a_sunScale * height);
 	}
 
 	std::optional<std::array<float, 10>> MergedFog()

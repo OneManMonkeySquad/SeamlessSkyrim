@@ -1017,13 +1017,15 @@ namespace
 	constexpr auto kPictureGiveUp = std::chrono::milliseconds(3000);
 
 	// a_mergeable: the room would be merged now.
-	bool WaitForPicture(const Portal::Manager::Active& a_portal, const RE::TESObjectCELL* a_here, bool a_mergeable)
+	bool WaitForPicture(const Portal::Manager::Active& a_portal, bool a_mergeable)
 	{
 		pictureWanted = 0;
 		if (pictureWait.door != a_portal.sourceDoor) {
 			pictureWait = { a_portal.sourceDoor };
 		}
-		if (!a_mergeable || a_here->IsInteriorCell() || !a_portal.cell->IsInteriorCell()) {
+		// Also from another interior: taken from the merged room's main view instead, a picture had
+		// its people in it.
+		if (!a_mergeable || !a_portal.cell->IsInteriorCell()) {
 			pictureWait.since.reset();
 			return false;
 		}
@@ -3408,7 +3410,7 @@ namespace Portal::Manager
 			const bool mergeable = !remote.merged && closeBy && remote.Healthy() && remote.FullyLoaded() && Mergeable(here, portal->cell);
 			// Not while the player is held at the doorway (WalkIntoStandIns): the picture is for later
 			// visits, the room is wanted now.
-			const bool waiting = WaitForPicture(*portal, here, mergeable) && gateHeld <= 0.0f;
+			const bool waiting = WaitForPicture(*portal, mergeable) && gateHeld <= 0.0f;
 			if (mergeable && !waiting) {
 				CloseDoor();
 				try {
@@ -4476,6 +4478,19 @@ namespace Portal::Manager
 			a_room.shapes.clear();
 		}
 
+		// The height above its water level of the street at a_portal's door in it, as Community Shaders'
+		// Sky Sync dips the horizon for the player's height outdoors. 0 without a street.
+		float StreetAltitude(const Active& a_portal)
+		{
+			const auto atDoor = [](RE::FormID a_door) -> std::optional<float> {
+				auto* door = Lookup(a_door);
+				auto* cell = door ? door->GetParentCell() : nullptr;
+				auto* world = cell && !cell->IsInteriorCell() ? cell->GetRuntimeData().worldSpace : nullptr;
+				return world ? std::optional(door->GetPositionZ() - world->GetDefaultWaterHeight()) : std::nullopt;
+			};
+			return atDoor(a_portal.linkedDoor).value_or(atDoor(a_portal.sourceDoor).value_or(0.0f));
+		}
+
 		// One merged room, every frame it is drawn. a_slot: its slot with the render backend, 0 for
 		// the shown room (remote), which alone can be walked into and be the street merged into an
 		// interior. a_wanted: its door swings towards open. Its cull is added to a_culls.
@@ -4664,7 +4679,7 @@ namespace Portal::Manager
 			ReturnLeavers(a_room, a_space);
 			if ((a_room.lightingTimer -= a_delta) <= 0.0f) {
 				a_room.lightingTimer = 1.0f;  // the cell's lighting doesn't change, the world's state might be reset
-				a_room.lighting = mergedOwnLighting ? Render::MergedLighting(a_portal.cell, mapping.toLinked.Invert().rotate) : std::nullopt;
+				a_room.lighting = mergedOwnLighting ? Render::MergedLighting(a_portal.cell, mapping.toLinked.Invert().rotate, StreetAltitude(a_portal)) : std::nullopt;
 			}
 			{
 				// Seen from across the street, the room is drawn as an eye used to the street sees
@@ -4715,7 +4730,7 @@ namespace Portal::Manager
 							// Not yet measured (indoors, the doorway not yet seen). Worked out from the game's
 							// colours: into the working space the measured light is in.
 							const auto* outdoors = OutdoorImageSpace();
-							if (const auto ground = Render::StreetGroundLight(streetCell, outdoors ? outdoors->hdr.sunlightScale : 1.0f).transform(::Render::Backend::ToWorking)) {
+							if (const auto ground = Render::StreetGroundLight(streetCell, outdoors ? outdoors->hdr.sunlightScale : 1.0f, StreetAltitude(a_portal)).transform(::Render::Backend::ToWorking)) {
 								light = { ground->red * kGroundToView, ground->green * kGroundToView, ground->blue * kGroundToView };
 							}
 						}

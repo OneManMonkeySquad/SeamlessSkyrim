@@ -116,6 +116,10 @@ namespace Render::Backend
 
 	// Community Shaders' Sky Sync: the sun's direction for an hour and its place on the sky.
 	bool OutdoorSunDirection(float a_hour, const float* a_position, float* a_towardSun);
+	// And the sunlight it gives the street outdoors (dimmed under the horizon, the moon's at night),
+	// from a_sunlight, the weather's as vanilla blends it; left as it is without Sky Sync.
+	// a_altitude: the street's height above its worldspace's water level.
+	void StreetSunlight(float a_altitude, RE::NiColor& a_sunlight);
 
 	// A light's colour as the game's: Community Shaders 2.0 gives the world's sun one already in
 	// Linear Lighting's working space, which a copy onto another light must not carry.

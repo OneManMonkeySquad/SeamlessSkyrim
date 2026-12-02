@@ -37,8 +37,6 @@ namespace
 	// without the room's front wall (a capture camera's of an older version is taken again). 5: the
 	// sky left out of a texel's average where anything else is in it; a gate's from further back.
 	constexpr std::uint32_t kVersion = 5;
-	// A picture is taken again at most this often (the room changes; the light outdoors does).
-	constexpr auto kRetake = std::chrono::seconds(20);
 
 	// A place in the doorway's own terms: across and up as fractions of its width and height from
 	// the bottom corner, and the distance behind it (negative in front). The door's corners move
@@ -52,7 +50,8 @@ namespace
 	constexpr float        kPlainBehindOutdoors = 3000.0f;
 
 	// The part of the door's plane a picture covers, in the doorway's widths and heights from its
-	// bottom corner: left, right, bottom, top.
+	// bottom corner: left, right, bottom, top. Just the doorway: a picture taken with the player's
+	// view of a merged room (no longer taken: the room's people were in it), or a version 1 one.
 	using Extent = std::array<float, 4>;
 	constexpr Extent kDoorwayOnly{ 0.0f, 1.0f, 0.0f, 1.0f };
 	// The capture camera's: one and a quarter doorway widths to either side, three quarters of its
@@ -83,15 +82,15 @@ namespace
 	{
 		return { 0.5f, a_shape.atEye ? std::clamp(a_eyeUp, 0.0f, 1.0f) : 0.5f, -a_shape.back };
 	}
-	// Its texels per doorway against a picture taken with the player's view: taken once and kept,
-	// and seen at more of an angle (stretched further).
+	// Its texels per doorway against the size set: taken once and kept, and seen at more of an angle
+	// than the doorway straight on (stretched further).
 	constexpr float kCameraDensity = 2.0f;
 
 	// A picture's size in texels: the doorway at the size set ([Portals] iDoorwayPictureHeight) and
 	// its shape (AspectOf), times the extent.
 	std::pair<UINT, UINT> SizeFor(const Extent& a_extent, int a_doorwayHeight, float a_aspect)
 	{
-		const float density = a_extent != kDoorwayOnly ? kCameraDensity : 1.0f;
+		constexpr float density = kCameraDensity;
 		return { static_cast<UINT>(std::lround(a_doorwayHeight * a_aspect * density * (a_extent[1] - a_extent[0]))),
 			static_cast<UINT>(std::lround(a_doorwayHeight * density * (a_extent[3] - a_extent[2]))) };
 	}
@@ -106,10 +105,8 @@ namespace
 		// Its own: one loaded from disk or taken before the size was changed keeps the old one.
 		UINT         width = 0;
 		UINT         height = 0;
-		bool         depth = false;  // false: a version 1 picture
 		DoorwayPlace takenFrom{};
 		Extent        extent = kDoorwayOnly;
-		float         lightScale = 1.0f;  // Source::lightScale when taken
 		std::uint32_t version = kVersion;
 		float         brightness = 0.0f;  // RoomBrightness; 0 until its texels have been on the CPU
 	};
@@ -123,7 +120,6 @@ namespace
 		UINT             height = 0;
 		DoorwayPlace     takenFrom{};
 		Extent           extent{};
-		float            lightScale = 1.0f;
 		int              frames = 0;
 		std::chrono::steady_clock::time_point taken{};  // the picture's Picture::taken
 	};
@@ -307,7 +303,7 @@ namespace
 	// RoomBrightness of a picture's texels (RGBA16F, alpha how far behind the doorway).
 	// Every fourth texel each way: all of them were ~10 ms of the first frame after walking out of
 	// Belethor's, for the pictures of the doors around read from disk in that frame.
-	float Brightness(const void* a_texels, UINT a_width, UINT a_height, std::size_t a_rowPitch, float a_lightScale)
+	float Brightness(const void* a_texels, UINT a_width, UINT a_height, std::size_t a_rowPitch)
 	{
 		using DirectX::PackedVector::XMConvertHalfToFloat;
 		constexpr UINT kStep = 4;
@@ -326,7 +322,7 @@ namespace
 				++count;
 			}
 		}
-		return count ? static_cast<float>(std::exp(sum / count)) / a_lightScale : 0.0f;
+		return count ? static_cast<float>(std::exp(sum / count)) : 0.0f;
 	}
 
 	// With mipmaps: where the eye's ray stretches a row of texels across the screen (leaving the
@@ -422,23 +418,21 @@ namespace
 				// No larger than the largest ever written, the capture camera's at the largest size: a
 				// damaged file's header asked for gigabytes of texels before its read could fail.
 				const auto [widest, highest] = SizeFor(kRoomCamera.extent, kMaxHeight, kWidest);  // the room's is the wider
-				if (file.read(reinterpret_cast<char*>(header), sizeof(header)) && header[0] == kMagic && header[1] >= 1 && header[1] <= kVersion && header[2] >= 1 &&
-					header[2] <= widest && header[3] >= 1 && header[3] <= highest) {
-					float      place[4]{};
-					Extent     extent = kDoorwayOnly;
-					const bool depth = header[1] >= 2;
-					if (!depth || (file.read(reinterpret_cast<char*>(place), sizeof(place)) && file.read(reinterpret_cast<char*>(extent.data()), sizeof(extent)))) {
-						std::vector<std::uint16_t> texels(std::size_t{ header[2] } * header[3] * 4);
-						if (file.read(reinterpret_cast<char*>(texels.data()), texels.size() * sizeof(std::uint16_t)) && MakeView(a_device, picture, texels.data(), header[2], header[3])) {
-							picture.depth = depth;
-							picture.takenFrom = { place[0], place[1], place[2] };
-							picture.extent = extent;
-							// 0 in the pictures taken before it was written.
-							picture.lightScale = place[3] > 0.0f ? place[3] : 1.0f;
-							picture.version = header[1];
-							if (!a_outdoors) {
-								picture.brightness = Brightness(texels.data(), header[2], header[3], header[2] * 8, picture.lightScale);
-							}
+				// From version 2 on, with where it was taken from and its extent. One of the doorway
+				// alone (or a version 1 one, before the extent) was taken with the player's view, the
+				// room's people in it: the plain colour until the capture camera's replaces it.
+				float  place[4]{};
+				Extent extent = kDoorwayOnly;
+				if (file.read(reinterpret_cast<char*>(header), sizeof(header)) && header[0] == kMagic && header[1] >= 2 && header[1] <= kVersion && header[2] >= 1 &&
+					header[2] <= widest && header[3] >= 1 && header[3] <= highest && file.read(reinterpret_cast<char*>(place), sizeof(place)) &&
+					file.read(reinterpret_cast<char*>(extent.data()), sizeof(extent)) && extent != kDoorwayOnly) {
+					std::vector<std::uint16_t> texels(std::size_t{ header[2] } * header[3] * 4);
+					if (file.read(reinterpret_cast<char*>(texels.data()), texels.size() * sizeof(std::uint16_t)) && MakeView(a_device, picture, texels.data(), header[2], header[3])) {
+						picture.takenFrom = { place[0], place[1], place[2] };
+						picture.extent = extent;
+						picture.version = header[1];
+						if (!a_outdoors) {
+							picture.brightness = Brightness(texels.data(), header[2], header[3], header[2] * 8);
 						}
 					}
 				}
@@ -450,7 +444,7 @@ namespace
 		return nullptr;
 	}
 
-	constexpr std::size_t kCaptureConstants = 52;
+	constexpr std::size_t kCaptureConstants = 20;
 	constexpr std::size_t kDrawConstants = 216;
 
 	bool EnsurePipeline(ID3D11Device* a_device)
@@ -458,9 +452,9 @@ namespace
 		if (pipeline.captureVS || pipeline.failed) {
 			return !pipeline.failed;
 		}
-		// Capture: each texel of the picture is the doorway's rectangle at that place, as the frame
-		// shows it, averaged over 4x4 points (at the default size the doorway covers
-		// dozens of pixels per texel). Alpha: how far behind the doorway the surface seen there is.
+		// Capture: each texel of the picture is the capture camera's view of the door's plane at that
+		// place, averaged over 4x4 points. Alpha: how far behind the doorway the surface seen there
+		// is.
 		static const char captureSource[] = R"(
 			Texture2D<float4> Scene : register(t0);
 			Texture2D<float>  Depth : register(t1);
@@ -470,17 +464,9 @@ namespace
 				float4 Corner0;  // clip space: the picture's bottom
 				float4 Corner1;  // bottom, across
 				float4 Corner2;  // top
-				// xy: the scene's viewport in pixels; zw: a viewport pixel's size in the texture (the
-				// main scene's viewport is the top-left part of its texture at a render scale below
-				// 1; the portal pass's image always fills its target).
-				float4 Sizes;
 				float4 Out;      // xy: the picture's size; z: depth runs 1 near to 0 far (Render::SceneDepthReversed)
-				row_major float4x4 InverseViewProj;
-				float4 WColumn;  // a camera-relative point's distance along the view axis: dot(p, xyz) + w
-				float4 Origin;   // the doorway's bottom corner, camera-relative
-				float4 Inward;   // the doorway's normal, away from the eye
-				// x, y: the portal pass's near and far; z: 1 = Depth is the portal pass's; w: the capture
-				// camera's distance to the doorway (looking along its normal), 0 = the player's view
+				// x, y: the portal pass's near and far; w: the capture camera's distance to the doorway
+				// (looking along its normal)
 				float4 Portal;
 			};
 			// The sky and what is too far to tell apart from it; within half precision.
@@ -490,34 +476,22 @@ namespace
 				float2 p = float2((id << 1) & 2, id & 2);
 				return float4(p * float2(2, -2) + float2(-1, 1), 0, 1);
 			}
-			float Behind(float2 ndc, float2 pixel)
+			// a_uv: in the portal pass's target, which its image fills at any render scale.
+			float Behind(float2 a_uv)
 			{
 				float2 size;
 				Depth.GetDimensions(size.x, size.y);
-				float  depth = Depth.Load(int3(clamp(pixel * Sizes.zw * size, 0, size - 1), 0));
-				float3 world;
-				if (Portal.z > 0.5) {
-					// As the doorway quad reads it (PortalRender): the distance along the view axis, then
-					// the point on this pixel's ray. The portal pass's target is made like the scene's
-					// depth, reversed with it (read as it is: 1 - depth rounds to 1 far away).
-					const bool reversed = Out.z > 0.5;
-					if (reversed ? depth <= 0 : depth >= 1)
-						return kFar;
-					float  viewDistance = reversed ? Portal.x * Portal.y / max(Portal.x + depth * (Portal.y - Portal.x), 1e-3) :
-					                                 Portal.x * Portal.y / max(Portal.y - depth * (Portal.y - Portal.x), 1e-3);
-					if (Portal.w > 0)
-						return clamp(viewDistance - Portal.w, 1, kFar);
-					float4 p = mul(float4(ndc, 0.5, 1), InverseViewProj);
-					p.xyz /= p.w;
-					world = p.xyz * viewDistance / (dot(p.xyz, WColumn.xyz) + WColumn.w);
-				} else {
-					if (Out.z > 0.5 ? depth <= 0.000001 : depth >= 0.999999)
-						return kFar;
-					float4 p = mul(float4(ndc, depth, 1), InverseViewProj);
-					world = p.xyz / p.w;
-				}
+				float depth = Depth.Load(int3(clamp(a_uv * size, 0, size - 1), 0));
+				// As the doorway quad reads it (PortalRender): the distance along the view axis. The
+				// portal pass's target is made like the scene's depth, reversed with it (read as it
+				// is: 1 - depth rounds to 1 far away).
+				const bool reversed = Out.z > 0.5;
+				if (reversed ? depth <= 0 : depth >= 1)
+					return kFar;
+				float viewDistance = reversed ? Portal.x * Portal.y / max(Portal.x + depth * (Portal.y - Portal.x), 1e-3) :
+				                                Portal.x * Portal.y / max(Portal.y - depth * (Portal.y - Portal.x), 1e-3);
 				// In front of the doorway (its frame, a leaf swung towards the eye): at it.
-				return clamp(dot(world - Origin.xyz, Inward.xyz), 1, kFar);
+				return clamp(viewDistance - Portal.w, 1, kFar);
 			}
 			float4 PS(float4 position : SV_Position) : SV_Target
 			{
@@ -530,9 +504,9 @@ namespace
 					float2 uv = (floor(position.xy) + (float2(i, j) + 0.5) / 4) / Out.xy;
 					float4 clip = Corner0 + uv.x * (Corner1 - Corner0) + (1 - uv.y) * (Corner2 - Corner0);
 					float2 ndc = clip.xy / clip.w;
-					float2 pixel = float2((ndc.x * 0.5 + 0.5) * Sizes.x, (0.5 - ndc.y * 0.5) * Sizes.y);
-					float3 color = Scene.SampleLevel(Linear, pixel * Sizes.zw, 0).rgb;
-					float  behind = Behind(ndc, pixel);
+					float2 at = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+					float3 color = Scene.SampleLevel(Linear, at, 0).rgb;
+					float  behind = Behind(at);
 					sum += color;
 					if (behind < kFar) {
 						nearSum += color;
@@ -1047,7 +1021,8 @@ namespace
 				std::filesystem::create_directories(path.parent_path(), error);
 				std::ofstream file(path, std::ios::binary | std::ios::trunc);
 				const std::uint32_t header[4]{ kMagic, kVersion, it->width, it->height };
-				const float         place[4]{ it->takenFrom[0], it->takenFrom[1], it->takenFrom[2], it->lightScale };
+				// The fourth was the light scale a picture of the player's view was taken under.
+				const float         place[4]{ it->takenFrom[0], it->takenFrom[1], it->takenFrom[2], 1.0f };
 				file.write(reinterpret_cast<const char*>(header), sizeof(header));
 				file.write(reinterpret_cast<const char*>(place), sizeof(place));
 				file.write(reinterpret_cast<const char*>(it->extent.data()), sizeof(it->extent));
@@ -1057,7 +1032,7 @@ namespace
 				// Taken again meanwhile: the newer one's texels decide.
 				const auto found = pictures.find(it->key);
 				if (found != pictures.end() && found->second.taken == it->taken && it->key.ends_with("#inside")) {
-					found->second.brightness = Brightness(mapped.pData, it->width, it->height, mapped.RowPitch, it->lightScale);
+					found->second.brightness = Brightness(mapped.pData, it->width, it->height, mapped.RowPitch);
 				}
 				a_context->Unmap(it->staging, 0);
 				if (!file) {
@@ -1539,69 +1514,34 @@ namespace Portal::Snapshot
 		if (!context || !device || !a_source.color || !a_source.depth || !EnsurePipeline(device)) {
 			return;
 		}
+		SEAMLESS_ASSERT(a_source.portalFar > 0.0f);
 		WriteReadbacks(context);
 		const Frame frame(a_corners, a_view.eye);
-		// Merged into the world, the space is only in the frame the player sees, and the walls
-		// around the doorway are the player's space's: the picture is of the doorway, as seen.
-		const bool withCamera = a_source.portalFar > 0.0f;
-		const auto extent = withCamera ? shape.extent : kDoorwayOnly;
-		const auto cameraPlace = a_source.captureCamera && wantedFrom.first == a_door ? wantedFrom.second : PlaceOf(shape, frame.PlaceOf(a_view.eye)[1]);
-		std::array<std::array<float, 4>, 4> clip;
-		if (withCamera) {
-			const auto camera = CameraFor(a_door, frame, shape, cameraPlace);
-			for (int i = 0; i < 4; ++i) {
-				clip[i] = CameraClip(camera, frame, extent[i & 1], extent[2 + (i >> 1)]);
-			}
-		} else {
-			// Seen well enough: the whole doorway on screen, from in front, big enough to fill the
-			// picture.
-			auto toDoorway = (a_corners[0] + a_corners[3]) * 0.5f - a_view.eye;
-			toDoorway.Unitize();
-			if (frame.inward.Dot(toDoorway) < 0.8f) {
-				return;
-			}
-			for (int i = 0; i < 4; ++i) {
-				clip[i] = ToClip(a_view, a_corners[i]);
-				if (clip[i][3] <= 1.0f || std::abs(clip[i][0] / clip[i][3]) > 0.95f || std::abs(clip[i][1] / clip[i][3]) > 0.95f) {
-					return;
-				}
-			}
-			if (std::abs(clip[2][1] / clip[2][3] - clip[0][1] / clip[0][3]) < 0.5f) {
-				return;
-			}
-		}
+		const auto& extent = shape.extent;
+		const auto  cameraPlace = a_source.captureCamera && wantedFrom.first == a_door ? wantedFrom.second : PlaceOf(shape, frame.PlaceOf(a_view.eye)[1]);
 
 		const auto key = KeyOf(a_door, a_outdoors, PartOfDay());
 		auto&      picture = pictures[key];
 		picture.used = std::chrono::steady_clock::now();
-		// The player's view sees less than the capture camera did.
-		if (!withCamera && picture.view && picture.extent != kDoorwayOnly) {
-			return;
-		}
-		const auto now = std::chrono::steady_clock::now();
 		const auto [width, height] = SizeFor(extent, pictureHeight.load(), AspectOf(a_corners));
 		// One at another size or extent (the size was changed since, or it was taken with the
-		// player's view) is taken again at once. The capture camera's is kept: from its fixed place
-		// it comes out the same.
+		// player's view) is taken again at once. Otherwise it is kept: from its fixed place it comes
+		// out the same.
 		const bool sized = picture.width == width && picture.height == height && picture.extent == extent && picture.version == kVersion;
-		if (picture.view && sized && (withCamera || now - picture.taken < kRetake)) {
+		if (picture.view && sized) {
 			return;
 		}
-		if (withCamera && !a_source.captureCamera) {
+		if (!a_source.captureCamera) {
 			captureWanted = CameraFor(a_door, frame, shape, cameraPlace);
 			wantedFrom = { a_door, cameraPlace };
 			return;
 		}
-
-		auto*                 sceneView = static_cast<ID3D11ShaderResourceView*>(a_source.color);
-		ID3D11Resource*       sceneResource = nullptr;
-		D3D11_TEXTURE2D_DESC  sceneDesc{};
-		sceneView->GetResource(&sceneResource);
-		if (!sceneResource) {
-			return;
+		const auto camera = CameraFor(a_door, frame, shape, cameraPlace);
+		std::array<std::array<float, 4>, 3> clip;
+		for (int i = 0; i < 3; ++i) {
+			clip[i] = CameraClip(camera, frame, extent[i & 1], extent[2 + (i >> 1)]);
 		}
-		static_cast<ID3D11Texture2D*>(sceneResource)->GetDesc(&sceneDesc);
-		sceneResource->Release();
+
 		if (!EnsureTarget(device, width, height)) {
 			return;
 		}
@@ -1618,29 +1558,12 @@ namespace Portal::Snapshot
 			for (int i = 0; i < 3; ++i) {
 				std::memcpy(constants + i * 4, clip[i].data(), sizeof(float) * 4);
 			}
-			constants[12] = a_view.width;
-			constants[13] = a_view.height;
-			const bool fillsTarget = a_source.portalFar > 0.0f;
-			constants[14] = 1.0f / (fillsTarget ? a_view.width : sceneDesc.Width);
-			constants[15] = 1.0f / (fillsTarget ? a_view.height : sceneDesc.Height);
-			constants[16] = static_cast<float>(width);
-			constants[17] = static_cast<float>(height);
-			constants[18] = ::Render::SceneDepthReversed(a_view.viewProj) ? 1.0f : 0.0f;
-			std::memcpy(constants + 20, a_view.viewProjInverse, sizeof(float) * 16);
-			for (int row = 0; row < 4; ++row) {
-				constants[36 + row] = a_view.viewProj[row * 4 + 3];
-			}
-			const auto origin = frame.origin - a_view.eye;
-			constants[40] = origin.x;
-			constants[41] = origin.y;
-			constants[42] = origin.z;
-			constants[44] = frame.inward.x;
-			constants[45] = frame.inward.y;
-			constants[46] = frame.inward.z;
-			constants[48] = a_source.portalNear;
-			constants[49] = a_source.portalFar;
-			constants[50] = fillsTarget ? 1.0f : 0.0f;
-			constants[51] = withCamera ? shape.back : 0.0f;
+			constants[12] = static_cast<float>(width);
+			constants[13] = static_cast<float>(height);
+			constants[14] = ::Render::SceneDepthReversed(a_view.viewProj) ? 1.0f : 0.0f;
+			constants[16] = a_source.portalNear;
+			constants[17] = a_source.portalFar;
+			constants[19] = shape.back;
 			Upload(context, pipeline.captureConstants, constants, sizeof(constants));
 			// The scene may still be bound as a target.
 			ID3D11RenderTargetView* noTargets[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};
@@ -1658,7 +1581,7 @@ namespace Portal::Snapshot
 			context->DSSetShader(nullptr, nullptr, 0);
 			context->IASetInputLayout(nullptr);
 			context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-			ID3D11ShaderResourceView* sources[2]{ sceneView, static_cast<ID3D11ShaderResourceView*>(a_source.depth) };
+			ID3D11ShaderResourceView* sources[2]{ static_cast<ID3D11ShaderResourceView*>(a_source.color), static_cast<ID3D11ShaderResourceView*>(a_source.depth) };
 			context->PSSetShaderResources(0, 2, sources);
 			context->PSSetSamplers(0, 1, &pipeline.sampler);
 			context->PSSetConstantBuffers(0, 1, &pipeline.captureConstants);
@@ -1668,20 +1591,18 @@ namespace Portal::Snapshot
 		}
 		context->CopySubresourceRegion(picture.texture, 0, 0, 0, 0, pipeline.target, 0, nullptr);
 		context->GenerateMips(picture.view);
-		picture.taken = now;
+		picture.taken = std::chrono::steady_clock::now();
 		picture.diskTried = true;
-		picture.depth = true;
-		picture.takenFrom = withCamera ? cameraPlace : frame.PlaceOf(a_view.eye);
+		picture.takenFrom = cameraPlace;
 		picture.extent = extent;
-		picture.lightScale = std::max(a_source.lightScale, 0.01f);
 		picture.version = kVersion;
 		D3D11_TEXTURE2D_DESC staging{ width, height, 1, 1, DXGI_FORMAT_R16G16B16A16_FLOAT, { 1, 0 }, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ, 0 };
 		ID3D11Texture2D*     copy = nullptr;
 		if (SUCCEEDED(device->CreateTexture2D(&staging, nullptr, &copy))) {
 			context->CopyResource(copy, pipeline.target);
-			readbacks.push_back({ key, copy, width, height, picture.takenFrom, extent, picture.lightScale, 0, picture.taken });
+			readbacks.push_back({ key, copy, width, height, picture.takenFrom, extent, 0, picture.taken });
 		}
-		logger::info("doorway snapshot: {} taken ({}x{}, {})", key, width, height, withCamera ? "capture camera" : "the player's view");
+		logger::info("doorway snapshot: {} taken ({}x{})", key, width, height);
 	}
 
 	void Draw(const View& a_view, RE::FormID a_door, bool a_outdoors, bool a_gate, const Corners& a_corners, float a_alpha, const RE::NiColor& a_plain, const Adaptation& a_adaptation, const Mask& a_mask)
@@ -1735,14 +1656,14 @@ namespace Portal::Snapshot
 			constants[61] = picture ? 1.0f / picture->width : 0.0f;
 			constants[62] = picture ? 1.0f / picture->height : 0.0f;
 			const Frame frame(a_corners, a_view.eye);
-			const auto  takenFrom = picture && picture->depth ? picture->takenFrom : kPlainEye;
+			const auto  takenFrom = picture ? picture->takenFrom : kPlainEye;
 			const auto  put = [&](int a_at, const RE::NiPoint3& a_value, float a_w) {
 				constants[a_at] = a_value.x;
 				constants[a_at + 1] = a_value.y;
 				constants[a_at + 2] = a_value.z;
 				constants[a_at + 3] = a_w;
 			};
-			put(72, frame.origin - a_view.eye, picture && picture->depth ? 1.0f : 0.0f);
+			put(72, frame.origin - a_view.eye, picture ? 1.0f : 0.0f);
 			put(76, frame.across, 1.0f / frame.across.SqrLength());
 			put(80, frame.up, 1.0f / frame.up.SqrLength());
 			put(84, frame.inward, takenFrom[2]);
@@ -1750,7 +1671,7 @@ namespace Portal::Snapshot
 			constants[92] = static_cast<float>(std::to_underlying(a_adaptation.kind));
 			constants[93] = std::clamp(a_adaptation.daylight, 0.0f, 1.0f);
 			constants[94] = a_outdoors ? 1.0f : 0.0f;
-			constants[95] = picture ? a_adaptation.lightScale / picture->lightScale : 1.0f;
+			constants[95] = picture ? a_adaptation.lightScale : 1.0f;
 			const auto& extent = picture ? picture->extent : kDoorwayOnly;
 			std::memcpy(constants + 96, extent.data(), sizeof(float) * 4);
 			constants[100] = a_gate ? 1.0f : 0.0f;

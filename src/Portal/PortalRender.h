@@ -54,8 +54,9 @@ namespace Portal::Render
 
 	// Render-merge: an interior's directional light and directional ambient as the patched Community
 	// Shaders takes them (SeamlessPortal_SetMergedLighting), rotated by a_rotation (the interior's
-	// placement in the world). Main thread.
-	[[nodiscard]] std::optional<std::array<float, 19>> MergedLighting(RE::TESObjectCELL* a_cell, const RE::NiMatrix3& a_rotation);
+	// placement in the world). Main thread. a_altitude: for the street (a_cell exterior), its height
+	// above its water level at the door (StreetSun).
+	[[nodiscard]] std::optional<std::array<float, 19>> MergedLighting(RE::TESObjectCELL* a_cell, const RE::NiMatrix3& a_rotation, float a_altitude);
 
 	// The outdoors' distance fog for the street merged into an interior (the interior's fog,
 	// a few thousand units deep and dark, turned the distant mountains black): near, far, power,
@@ -66,7 +67,8 @@ namespace Portal::Render
 	// The light on the street's ground at a_cell (exterior): the outdoor ambient from above and the
 	// sun by its height, times a_sunScale (the image space's sunlight scale, as the street is lit).
 	// The street's light through a doorway before the street has been measured as drawn.
-	[[nodiscard]] std::optional<RE::NiColor> StreetGroundLight(RE::TESObjectCELL* a_cell, float a_sunScale);
+	// a_altitude as MergedLighting's.
+	[[nodiscard]] std::optional<RE::NiColor> StreetGroundLight(RE::TESObjectCELL* a_cell, float a_sunScale, float a_altitude);
 	// The same for a room merged into the street: the interior's own fog (its lighting, or its
 	// lighting template's where it inherits), laid out as MergedFog.
 	[[nodiscard]] std::optional<std::array<float, 10>> CellFog(RE::TESObjectCELL* a_cell);

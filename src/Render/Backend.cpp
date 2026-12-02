@@ -29,6 +29,7 @@ namespace
 		void (*beginPass)(RE::NiDirectionalLight*, bool) = nullptr;
 		void (*endPass)() = nullptr;
 		bool (*outdoorSunDirection)(float, const float*, float*) = nullptr;
+		bool (*streetSunlight)(float, float*) = nullptr;
 		void (*gameLightColor)(const RE::NiLight*, float*) = nullptr;
 		void (*setStreetSky)(RE::TESWorldSpace*, const float*) = nullptr;
 	} fork;
@@ -54,6 +55,7 @@ namespace
 		Find(a_module, "SeamlessPortal_BeginPass", fork.beginPass);
 		Find(a_module, "SeamlessPortal_EndPass", fork.endPass);
 		Find(a_module, "SeamlessPortal_OutdoorSunDirection", fork.outdoorSunDirection);
+		Find(a_module, "SeamlessPortal_StreetSunlight", fork.streetSunlight);
 		Find(a_module, "SeamlessPortal_GameLightColor", fork.gameLightColor);
 		Find(a_module, "SeamlessPortal_SetStreetSky", fork.setStreetSky);
 	}
@@ -548,6 +550,13 @@ namespace Render::Backend
 	bool OutdoorSunDirection(float a_hour, const float* a_position, float* a_towardSun)
 	{
 		return kind == Kind::kCommunityShaders && fork.outdoorSunDirection && fork.outdoorSunDirection(a_hour, a_position, a_towardSun);
+	}
+
+	void StreetSunlight(float a_altitude, RE::NiColor& a_sunlight)
+	{
+		if (kind == Kind::kCommunityShaders && fork.streetSunlight) {
+			fork.streetSunlight(a_altitude, &a_sunlight.red);
+		}
 	}
 
 	RE::NiColor GameLightColor(const RE::NiLight* a_light)

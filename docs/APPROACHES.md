@@ -39,7 +39,11 @@ depth, it never looked like the street behind (the room door's camera gave the c
 one 1000 units back smeared the gatehouse from close by). A doorway's picture has the doorway's
 own shape when it is wider than three quarters of its height. A room loaded but not merged yet
 (its picture being taken, `MergePending`) keeps the picture; the portal pass draws only for the
-capture camera then. A room merged behind a picture stays
+capture camera then, every frame, with the light measuring's budget raised to 6 ms
+(`LightOcclusion::ForPicture`): the Hall of Countenance's ~4200 pairs otherwise outlast the 3 s
+wait. Pictures come only from the capture camera, which hides the space's people; taken from the
+player's view of a merged room (dropped), they kept whoever stood in it. Doors between two
+interiors wait for their picture too. A room merged behind a picture stays
 parked for three frames with its doorway already masked, then the picture fades out over it
 (`Reveal`): shown at once, occlusion culling from earlier frames' depth left its far walls out.
 
