@@ -88,6 +88,22 @@ namespace Hooks
 	inline void RequireCall(std::uintptr_t a_site, REL::RelocationID a_callee, std::string_view a_what)
 	{
 		const auto* code = reinterpret_cast<const std::uint8_t*>(a_site);
+		if (code[0] != 0xE8) {
+			// A user's log said only that RenderWorld's call wasn't there: the bytes tell a game build
+			// whose offset we never read (an instruction from the middle of the function) from another
+			// mod's patch (a jump, leading into its DLL).
+			std::string bytes;
+			for (int i = 0; i < 8; ++i) {
+				bytes += std::format("{:02X} ", code[i]);
+			}
+			std::string into = "no jump";
+			if (code[0] == 0xE9) {
+				into = ModuleOf(a_site + 5 + *reinterpret_cast<const std::int32_t*>(code + 1));
+			} else if (code[0] == 0xFF && (code[1] == 0x15 || code[1] == 0x25)) {  // call/jmp [rip+disp32]
+				into = ModuleOf(*reinterpret_cast<const std::uintptr_t*>(a_site + 6 + *reinterpret_cast<const std::int32_t*>(code + 2)));
+			}
+			logger::critical("hooks: {}: {}at the call site ({})", a_what, bytes, into);
+		}
 		Require(code[0] == 0xE8, a_what);
 		RequireTarget(a_site + 5 + *reinterpret_cast<const std::int32_t*>(code + 1), a_callee, a_what);
 	}
