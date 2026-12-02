@@ -140,6 +140,17 @@ namespace Portal
 		// to every mod's sink twice per crossing and its lights were made anew.
 		static inline bool keepInteriorOnExit = false;
 		static inline bool keepInterior = true;    // diagnostics (travel_options)
+		// The first walk out after loading a game indoors sets the grid up anew and attaches the
+		// cells beyond the nine the street hands over: ~20 ms of the crossing's frame, most of it
+		// other mods' work on each reference's attach (DynDOLOD). Set by the crossing for its
+		// teleport: those on the grid's edge are attached one a frame afterwards
+		// (AttachDeferredGrid), nearest first; the distant land stands in for them meanwhile.
+		static inline bool deferGridEdge = false;
+		static inline bool deferGrid = true;  // diagnostics (travel_options)
+		// One cell a frame; a_all: every one now (another crossing begins).
+		static void AttachDeferredGrid(bool a_all);
+		// A save loaded or a loading screen: the grid is set up anew by the engine.
+		static void ForgetDeferredGrid();
 		// After the teleport: a room handed over that the engine never took is given back detached.
 		static void ReturnHandedRoom();
 		static inline bool moveLights = true;  // diagnostics (travel_options): off, lights are made anew

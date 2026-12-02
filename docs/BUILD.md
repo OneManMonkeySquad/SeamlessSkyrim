@@ -104,7 +104,11 @@ tools\deploy-vortex-mod.ps1 -Build   # -Build: both DLLs first
 
 ## Community Shaders fork
 
-`tools\build.ps1 -CommunityShaders` does the two steps below. By hand: the build tree is
+`tools\build.ps1 -CommunityShaders` does the two steps below. Its fork is 1.9.1's unless
+`-CsFork` names another: the game on this machine runs the Open Shaders fork (log
+`OpenShaders.log`; `-CsFork E:\projects\OpenShaders-Seamless-2.23`). The wrong fork's DLL in the
+game found the shader cache "outdated", emptied it and compiled everything anew (hours under 1.9.1;
+11 minutes back under Open Shaders). By hand: the build tree is
 `build/ALL` (Visual Studio generator), and only the `CommunityShaders` target is needed:
 
 ```sh
@@ -288,6 +292,9 @@ town falls between screenshots):
 - The odd-frame score only finds what lasts a single frame. Something wrong for several frames in
   a row (a weapon drawn black for four) has to be seen.
 - Not while measuring stutter or timing anything: writing a burst out stalls the game ~2.5 s.
+- With frame generation on, a burst's frames were the ones recorded on screen in the same places
+  (the first frame after a crossing, 2026-12-02).
+- A screen recording of a locked Windows session is the lock screen; check a grabbed frame.
 - The bursts are the frames the game draws, not what reaches the screen: frame generation (FSR,
   Community Shaders' `frameGenerationMode`) puts a frame of its own between every two, and a
   broken one (the user's "seen from another place for one frame" on walking into Belethor's) is
@@ -357,7 +364,14 @@ Frame rate:
   frame marked by the count `crossing`; its parts are `crossing begin` (`release kept`,
   `release shown`), `teleport` (the engine's) and `arrival`, then `attach`, `merge`,
   `lights: world` / `lights: other`. The crossing is carried out after its frame's present, so it
-  lands in the frame marked.
+  lands in the frame marked. Each row also has the frame's GPU sections (`gpu frame`,
+  `gpu world draw`; the newest few frames' aren't read back yet) and `at mm:ss`, the minutes and
+  seconds of the clock at its present, to find the plugin log's lines of a long frame.
+  - A long `present` two frames after a frame with a long `gpu world draw` is the GPU behind, not
+    the CPU. With Community Shaders' frame generation on (`frameGenerationMode`, the default)
+    such a GPU spike turns into a present stall 2-4 times as long; without it the queue absorbs it.
+  - Recording the screen (`ddagrab`, below) adds present stalls of its own: measure without it.
+  - The first walk out or in after loading a save differs from later ones (reload before each).
 - Route `whiterun-gate-attach` (save `SeamlessTestWhiterunGateOutside`): launched with it, the gate's
   attach queues WhiterunWorld's persistent references (log: `queued for loading`, `attach took`);
   loaded again later in the same session there is nothing to queue.
@@ -500,6 +514,10 @@ Visual Studio's `VC/Tools/MSVC/*/bin/Hostx64/x64`).
   and they are deleted when RenderDoc closes them, so copy them out first.
 - From an agent: turn on "Enable RenderDoc Capture" in Community Shaders' `SettingsUser.json`,
   launch, then bridge `renderdoc_capture`. FSR frame generation breaks afterwards; relaunch.
+  Community Shaders 1.9.1 then compiles every shader again with debug information before the
+  main menu (its estimate: 3.5 hours), and writes over some of `ShaderCache`'s named entries
+  (`Lighting/*.pso`, `DistantTree`, `Sky`, ...) as it goes: after stopping it, delete the files it
+  wrote (newer than the launch, not the hashed `*.hlsl.*` ones) so that they are compiled anew.
 - Without Community Shaders (SE 1.5.97): launch with `SEAMLESS_AGENT_RENDERDOC=C:\Program
   Files\RenderDoc\renderdoc.dll`; the plugin loads it before the game creates its device, and
   bridge `renderdoc_capture` works the same. Captures land in `%TEMP%\RenderDoc` (~1 GB each).

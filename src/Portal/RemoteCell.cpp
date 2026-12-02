@@ -14,6 +14,16 @@ namespace
 	// Set around our own attach of a remote cell (RemoteCell::AttachOne, AttachGraphHook).
 	bool attachingRemote = false;
 
+	// The grid's edge cells left for after a walk out (RemoteCell::deferGridEdge). ring: how far
+	// from the grid's centre, in cells along x plus along y.
+	struct DeferredGridCell
+	{
+		RE::TESObjectCELL* cell;
+		RE::NiNode*        root;
+		int                ring;
+	};
+	std::vector<DeferredGridCell> deferredGrid;
+
 	std::vector<RE::Actor*> ActorsIn(const RE::TESObjectCELL* a_cell)
 	{
 		std::vector<RE::Actor*> actors;
@@ -1898,6 +1908,31 @@ namespace Portal
 			return;
 		}
 		if (auto* geometry = a_root->AsGeometry()) {
+			// A skinned shape is drawn where its bones are, and its model bound is empty: worked out
+			// from its own node, a person's body and clothes got a bound of radius 0 beside them,
+			// and the first frame in a room walked into was drawn without them (Belethor a head
+			// over his counter) until the next animation update made it again. The union of each
+			// bone's bound where the bone is. A shape whose bones aren't set yet (the person still
+			// loading) is taken as any other.
+			auto*      skin = geometry->GetGeometryRuntimeData().skinInstance.get();
+			auto*      data = skin ? skin->skinData.get() : nullptr;
+			const bool boned = data && data->GetBoneCount() > 0 && skin->bones && std::all_of(skin->bones, skin->bones + data->GetBoneCount(), [](const RE::NiAVObject* a_bone) { return a_bone != nullptr; });
+			if (boned) {
+				RE::NiBound bound{};
+				bool        first = true;
+				for (std::uint32_t i = 0; i < data->GetBoneCount(); ++i) {
+					const auto&  bone = skin->bones[i]->world;
+					const auto&  local = data->GetBoneDataBound(i);
+					RE::NiBound  placed{ bone * local.center, local.radius * bone.scale };
+					if (std::exchange(first, false)) {
+						bound = placed;
+					} else {
+						MergeBound(bound, placed);
+					}
+				}
+				a_root->worldBound = bound;
+				return;
+			}
 			const auto& model = geometry->GetModelData().modelBound;
 			a_root->worldBound.center = a_root->world * model.center;
 			a_root->worldBound.radius = model.radius * a_root->world.scale;
@@ -2724,7 +2759,14 @@ namespace Portal
 				const auto* raw = static_cast<const std::uint8_t*>(a_grid);
 				const auto  size = *reinterpret_cast<const std::uint32_t*>(raw + 0x10);
 				auto*       cell = (*reinterpret_cast<RE::TESObjectCELL* const* const*>(raw + 0x18))[a_x * size + a_y];
-				if (!skipAttached || cell->cellState.get() != CellState::kAttached || std::ranges::find(RemoteCell::HandedOver(), cell) == RemoteCell::HandedOver().end()) {
+				const bool  handed = cell->cellState.get() == CellState::kAttached && std::ranges::find(RemoteCell::HandedOver(), cell) != RemoteCell::HandedOver().end();
+				const bool  edge = a_x == 0 || a_y == 0 || a_x + 1 == size || a_y + 1 == size;
+				if (!handed && edge && RemoteCell::deferGridEdge && RemoteCell::deferGrid) {
+					const int centre = static_cast<int>(size) / 2;
+					deferredGrid.push_back({ cell, a_root, std::abs(static_cast<int>(a_x) - centre) + std::abs(static_cast<int>(a_y) - centre) });
+					return;
+				}
+				if (!skipAttached || !handed) {
 					func(a_grid, a_root, a_x, a_y);
 					return;
 				}
@@ -2737,6 +2779,72 @@ namespace Portal
 			}
 			static inline REL::Relocation<decltype(Thunk)> func;
 		};
+	}
+
+	namespace
+	{
+		bool InGrid(const RE::TESObjectCELL* a_cell)
+		{
+			const auto* grid = RE::TES::GetSingleton()->gridCells;
+			if (!grid) {
+				return false;
+			}
+			const auto* raw = reinterpret_cast<const std::uint8_t*>(grid);
+			const auto  size = *reinterpret_cast<const std::uint32_t*>(raw + 0x10);
+			const auto* cells = *reinterpret_cast<RE::TESObjectCELL* const* const*>(raw + 0x18);
+			return std::find(cells, cells + size * size, a_cell) != cells + size * size;
+		}
+	}
+
+	void RemoteCell::AttachDeferredGrid(bool a_all)
+	{
+		if (deferredGrid.empty()) {
+			return;
+		}
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		auto* here = player->GetParentCell();
+		if (!here || here->IsInteriorCell()) {
+			return;
+		}
+		const Perf::Scope scope("attach deferred grid");
+		std::ranges::stable_sort(deferredGrid, {}, &DeferredGridCell::ring);
+		REL::Relocation<void (*)(RE::TESObjectCELL*, RE::NiNode*)>             attachCell{ REL::RelocationID(18518, 18976) };
+		REL::Relocation<std::uint8_t (*)(RE::TESObjectCELL*, bool)>             finishAttach{ REL::RelocationID(18594, 19063) };
+		REL::Relocation<void (*)(RE::TES*, RE::TESObjectCELL*)>                 buffer{ REL::RelocationID(13280, 13434) };
+		REL::Relocation<RE::NiNode* (*)(RE::TESObjectCELL*)>                    cell3D{ REL::RelocationID(18520, 18978) };
+		int attached = 0;
+		while (!deferredGrid.empty() && (a_all || attached == 0)) {
+			const auto next = deferredGrid.front();
+			deferredGrid.erase(deferredGrid.begin());
+			// Only while the grid still holds it (the player may have walked across a cell border
+			// meanwhile) and nothing else has attached it.
+			if (!InGrid(next.cell)) {
+				continue;
+			}
+			const auto state = next.cell->cellState.get();
+			if (state == CellState::kAttached || state == CellState::kAttaching || !next.cell->GetRuntimeData().loadedData) {
+				continue;
+			}
+			// As the grid's attach (ID 13427 + 0x13A) and then its pass over the attached cells
+			// (ID 13430 + 0x2BB): finished, buffered, its 3D updated.
+			attachCell(next.cell, next.root);
+			finishAttach(next.cell, true);
+			buffer(RE::TES::GetSingleton(), next.cell);
+			auto* node = cell3D(next.cell);
+			if (*reinterpret_cast<const std::uint16_t*>(reinterpret_cast<const std::uint8_t*>(node) + 0x124) == 0) {
+				RE::NiUpdateData update;
+				node->Update(update);
+			}
+			++attached;
+		}
+		if (attached) {
+			logger::info("portal: {} grid cell(s) attached after the walk out, {} left", attached, deferredGrid.size());
+		}
+	}
+
+	void RemoteCell::ForgetDeferredGrid()
+	{
+		deferredGrid.clear();
 	}
 
 	namespace

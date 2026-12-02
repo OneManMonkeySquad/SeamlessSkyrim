@@ -239,6 +239,14 @@ namespace Perf
 			s.current = TicksToMs(now - since);
 			s.touched = true;
 		}
+		{
+			// When the frame was presented, in seconds within the hour of the local clock: lines up a
+			// frame with the plugin log's times (its minutes and seconds).
+			const auto local = std::chrono::current_zone()->to_local(std::chrono::system_clock::now());
+			auto&      s = Find(counts, "at mm:ss");
+			s.current = std::chrono::duration<double>(local.time_since_epoch() % std::chrono::hours(1)).count();
+			s.touched = true;
+		}
 		const auto at = frame++ % kFrames;
 		for (auto* list : { &cpu, &counts }) {
 			for (auto& s : *list) {
@@ -254,8 +262,9 @@ namespace Perf
 		slotIndex = (slotIndex + 1) % kSlots;
 		auto& next = slots[slotIndex];
 		if (next.disjoint) {
-			// From kSlots frames ago; recorded with this frame, which only shifts the window.
-			ReadBack(next, at);
+			// From kSlots - 1 frames ago, and recorded with that frame: a crossing's GPU time lines
+			// up with its CPU scopes in `last`.
+			ReadBack(next, (at + kFrames - (kSlots - 1)) % kFrames);
 		} else {
 			next.disjoint = MakeQuery(D3D11_QUERY_TIMESTAMP_DISJOINT);
 		}
@@ -272,16 +281,17 @@ namespace Perf
 		std::scoped_lock l(lock);
 		const auto       frames = std::min(frame, kFrames);
 		json             out{ { "on", on.load() }, { "frames", frames }, { "cpu", Summary(cpu, frames) }, { "counts", Summary(counts, frames) }, { "gpu", Summary(gpu, frames) } };
-		// A moment (a crossing) frame by frame rather than summed up: the CPU scopes and counts of
-		// the last `last` frames, oldest first.
+		// A moment (a crossing) frame by frame rather than summed up: the CPU scopes, counts and GPU
+		// sections of the last `last` frames, oldest first (the newest frames' GPU times aren't read
+		// back yet).
 		if (const auto last = std::min<std::size_t>(a_args.value("last", 0), frames)) {
 			json list = json::array();
 			for (std::size_t i = frame - last; i < frame; ++i) {
 				json row = json::object();
-				for (const auto* series : { &cpu, &counts }) {
+				for (const auto* series : { &cpu, &counts, &gpu }) {
 					for (const auto& s : *series) {
 						if (s.seen[i % kFrames]) {
-							row[s.name] = std::round(s.values[i % kFrames] * 100.0) / 100.0;
+							row[s.name] = std::round(s.values[i % kFrames] * 1000.0) / 1000.0;
 						}
 					}
 				}

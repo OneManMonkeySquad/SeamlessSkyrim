@@ -8,6 +8,7 @@
 #include "Hooks.h"
 #include "Paths.h"
 #include "Portal/CameraLimit.h"
+#include "Portal/CullingProcess.h"
 #include "Portal/LightScene.h"
 #include "Portal/NpcTravel.h"
 #include "Probe.h"
@@ -201,6 +202,8 @@ namespace
 	// the place the player is walking to on the other side instead of the door's marker.
 	void Begin(const Portal::Manager::Active& a_portal, bool a_limitCamera)
 	{
+		// The grid this space hands over or takes back is whole when the crossing looks at it.
+		Portal::RemoteCell::AttachDeferredGrid(true);
 		auto*                  player = RE::PlayerCharacter::GetSingleton();
 		auto*                  door = RE::TESForm::LookupByID<RE::TESObjectREFR>(a_portal.sourceDoor);
 		auto*                  base = door && door->GetBaseObject() ? door->GetBaseObject()->As<RE::TESObjectDOOR>() : nullptr;
@@ -650,7 +653,9 @@ namespace
 					Portal::RemoteCell::TakeGateSideLights();
 				}
 				Portal::RemoteCell::keepInteriorOnExit = seamlessTeleport && Portal::RemoteCell::keepInterior && from && from->IsInteriorCell();
+				Portal::RemoteCell::deferGridEdge = seamlessTeleport && from && from->IsInteriorCell();
 				func(a_player);
+				Portal::RemoteCell::deferGridEdge = false;
 				gateKept = Portal::RemoteCell::keepGateSide && Portal::RemoteCell::GridKept();
 				Portal::RemoteCell::keepGridOnEntry = false;
 				Portal::RemoteCell::keepGateSide = nullptr;
@@ -848,6 +853,7 @@ namespace
 	void ForgetArrival()
 	{
 		std::scoped_lock guard(lock);
+		Portal::RemoteCell::ForgetDeferredGrid();
 		SetArrivalDoorOpen(false);
 		arrival.reset();
 		pending.reset();
@@ -979,6 +985,12 @@ namespace Portal::Travel
 		return arrivalFrame.load();
 	}
 
+	bool CrossingPending()
+	{
+		std::scoped_lock guard(lock);
+		return pending.has_value();
+	}
+
 	bool ConsumeArrivalFrame()
 	{
 		return arrivalFrame.exchange(false);
@@ -1002,10 +1014,12 @@ namespace Portal::Travel
 		Portal::moveBodies = a_options.value("moveBodies", Portal::moveBodies);
 		Portal::skipAttached = a_options.value("skipAttached", Portal::skipAttached);
 		moveLights = a_options.value("moveLights", moveLights);
+		Portal::CullingProcess::SetFast(a_options.value("fastCulling", Portal::CullingProcess::Fast()));
+		Portal::RemoteCell::deferGrid = a_options.value("deferGrid", Portal::RemoteCell::deferGrid);
 		Portal::RemoteCell::moveLights = moveLights;
 		return { { "skipLoadWait", skipLoadWait }, { "skipLoadScreenClose", skipLoadScreenClose }, { "skipExtraFrame", skipExtraFrame },
 			{ "spreadLights", spreadLights }, { "keepStreet", keepStreet }, { "keepGate", keepGate }, { "moveLights", moveLights }, { "keepInterior", Portal::RemoteCell::keepInterior }, { "moveBodies", Portal::moveBodies },
-			{ "skipAttached", Portal::skipAttached } };
+			{ "skipAttached", Portal::skipAttached }, { "fastCulling", Portal::CullingProcess::Fast() }, { "deferGrid", Portal::RemoteCell::deferGrid } };
 	}
 
 	void ThroughDoorTo(RE::TESObjectREFR* a_door, const RE::NiPoint3& a_position, float a_yaw)
@@ -1045,6 +1059,7 @@ namespace Portal::Travel
 	{
 		Sampler::SetMainThread();
 		std::scoped_lock guard(lock);
+		Portal::RemoteCell::AttachDeferredGrid(false);
 		if (purgeDeadline && (!LoadsPending() || Clock::now() >= *purgeDeadline)) {
 			const bool timedOut = Clock::now() >= *purgeDeadline;
 			purgeDeadline.reset();

@@ -2,6 +2,14 @@
 
 ## Latest
 
+- Walking out of a building is a shorter hitch: ~48 ms instead of ~55 (Belethor's), and the first
+  walk out after loading a game ~72 ms instead of ~89; the cells at the edge of the loaded area come
+  in over the next frames.
+- No wrongly lit frame on walking through a door (the street flat and bright without shadows, a
+  room dark in the street's haze): the view before the step is shown one frame longer instead.
+- People in a room seen through a doorway, or walked into, are no longer drawn as a head without a
+  body for a frame.
+
 ## 0.10.1
 
 - The log names the Skyrim and SKSE versions the game runs, at its top.

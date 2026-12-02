@@ -142,6 +142,12 @@ only): ready ~0.2 s after the crossing, and the crossing's frame 150-200 -> 88-1
 The first walk out after loading a game indoors: the engine sets its grid up anew, and a street
 cell handed over attached is not attached a second time (`GridAttachHook`). Belethor's 105 ->
 94 ms after a reload, 193 -> ~108 ms after launching the game; Riften's jail 148 -> 112 ms.
+The sixteen cells at the grid's edge are attached one a frame after the crossing instead of in it
+(`AttachDeferredGrid`; all at once if another crossing begins first): Belethor's ~89 -> ~72 ms.
+
+The first frame drawn in the new space is lit wrongly (ENGINE.md); the frame before the crossing
+is shown again in its place (`FrameHooks`): a workaround, the view held a frame longer instead of
+a flash.
 - **Dropped: the whole grid attached beforehand** (`Prewarm` leaving its sixteen cells and the sky
   cell attached in no scene, handed over with the street). Belethor's 108 -> 130 ms (more to
   release, hang and light in the crossing's frame than the engine's attach of cells still loaded

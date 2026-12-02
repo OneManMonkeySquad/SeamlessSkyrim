@@ -7,6 +7,7 @@
 #include "Paths.h"
 
 #include "Portal/CameraLimit.h"
+#include "Portal/CullingProcess.h"
 #include "Portal/Pristine.h"
 #include "Portal/DoorPair.h"
 #include "Portal/DoorUse.h"
@@ -2812,6 +2813,7 @@ namespace Portal::Manager
 		Portal::Render::Prewarm();
 		Portal::Snapshot::Prewarm();
 		Portal::Travel::Install();
+		Portal::CullingProcess::Install();
 		Portal::CameraLimit::Install();
 		Portal::StreetLOD::Install();
 		Portal::WaterReflections::Install();

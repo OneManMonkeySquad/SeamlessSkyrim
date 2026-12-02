@@ -2919,15 +2919,10 @@ namespace
 			}
 			if (Portal::Travel::ConsumeArrivalFrame()) {
 				FrameHooks::MarkArrivalFrame();
-				// The engine brings the new space's directional ambient and sun in one frame late
-				// (Community Shaders already treats the frame as indoors / outdoors): the first
-				// frame after walking in was lit by the full outdoor ambient. Put the new space's
-				// lighting in place for this frame; from the next one on the engine's own applies.
-				auto* cell = RE::PlayerCharacter::GetSingleton()->GetParentCell();
-				auto* world = RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0];
-				if (cell && world) {
-					ApplyRemoteLighting(world, cell);
-				}
+				// The new space's sun and directional ambient are the engine's own in this frame
+				// already: the crossing runs at the end of the frame before and updates the sky
+				// (Travel). Put in again from the cell's records, a room's sun pointed another way than
+				// the engine's (Belethor's: 130 degrees apart).
 				// The picture hardly changes across the doorway, but the coordinates do: the camera and
 				// the player jump by the distance between the two spaces, and the motion vectors of
 				// this frame said so; the upscaler threw its history away. For this frame the camera

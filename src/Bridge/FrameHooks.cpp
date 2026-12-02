@@ -329,9 +329,55 @@ namespace
 		slot.filled = true;
 	}
 
+	// The first frame drawn in a new space is lit wrongly: walking out of Belethor's the street had no
+	// sun shadows and was flat and bright, walking in the room was darker and stood in the street's
+	// haze; from the next frame on both are right. What in it is stale isn't found yet (the camera,
+	// the sun and ambient, the sun shadow light's cascades, the lights and the shapes' tags with the
+	// doorway are the new space's in it). In its place the last frame drawn before the crossing is
+	// shown once more: the doorway seen from the space left, as the player was just looking at it.
+	Microsoft::WRL::ComPtr<ID3D11Texture2D> lastBeforeCrossing;
+	bool                                    lastBeforeCrossingHeld = false;
+
+	void HoldOverArrival(IDXGISwapChain* a_swapChain, bool a_arrival)
+	{
+		const bool restore = a_arrival && std::exchange(lastBeforeCrossingHeld, false);
+		// Held for a crossing that didn't come (Begin found the door pair unusable): let go.
+		if (!restore && !Portal::Travel::CrossingPending()) {
+			return;
+		}
+		Microsoft::WRL::ComPtr<ID3D11Texture2D> backBuffer;
+		SEAMLESS_ASSERT(SUCCEEDED(a_swapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(backBuffer.GetAddressOf()))));
+		auto* context = reinterpret_cast<ID3D11DeviceContext*>(RE::BSGraphics::Renderer::GetSingleton()->GetRuntimeData().context);
+		if (restore) {
+			context->CopyResource(backBuffer.Get(), lastBeforeCrossing.Get());
+			return;
+		}
+		D3D11_TEXTURE2D_DESC desc{};
+		backBuffer->GetDesc(&desc);
+		D3D11_TEXTURE2D_DESC have{};
+		if (lastBeforeCrossing) {
+			lastBeforeCrossing->GetDesc(&have);
+		}
+		if (!lastBeforeCrossing || have.Width != desc.Width || have.Height != desc.Height || have.Format != desc.Format) {
+			desc.BindFlags = 0;
+			desc.MiscFlags = 0;
+			desc.CPUAccessFlags = 0;
+			desc.Usage = D3D11_USAGE_DEFAULT;
+			ID3D11Device* device = nullptr;
+			context->GetDevice(&device);
+			lastBeforeCrossing.Reset();
+			const bool made = SUCCEEDED(device->CreateTexture2D(&desc, nullptr, lastBeforeCrossing.GetAddressOf()));
+			device->Release();
+			SEAMLESS_ASSERT(made);
+		}
+		context->CopyResource(lastBeforeCrossing.Get(), backBuffer.Get());
+		lastBeforeCrossingHeld = true;
+	}
+
 	HRESULT STDMETHODCALLTYPE PresentThunk(IDXGISwapChain* a_swapChain, UINT a_syncInterval, UINT a_flags)
 	{
 		const bool arrival = arrivalPresent.exchange(false);
+		HoldOverArrival(a_swapChain, arrival);
 		if (brightnessOn) {
 			SampleBrightness(a_swapChain, arrival);
 		}

@@ -228,6 +228,14 @@ the end. These were expensive to find. Add new ones in the same change that need
       it is kAttached.
     - ID 13430 + 0x364 (ID 18234 on `TESWorldSpace` + 0x250) then moves the worldspace's
       persistent actors into their cells (ID 20541 -> 19411).
+    - The attach in a slot is ID 15962 (grid, root, x, y), which calls ID 18976 (cell, root); ID
+      13430 then finishes each cell left kAttaching (6): ID 19063 (cell, flag at ID 400336 == 0),
+      ID 13434, and an update of the cell's 3D (ID 18978) when its word at + 0x124 is 0. Mods'
+      attach sinks (DynDOLOD) make it ~1 ms a cell in Whiterun. The first walk out leaves the
+      grid's edge to one cell a frame afterwards (`RemoteCell::AttachDeferredGrid`): ~89 -> ~72 ms.
+    - What remains of that frame is mostly the player's cell change sent to every mod
+      (ID 19411 + 0x257 -> 40466 -> DynDOLOD, ~16 ms for the nine cells handed over) and a wait
+      for a job list (ID 13291 + 0x205 on ID 400397, ~8 ms).
   - Coming from an interior it first detaches it (+0x82: ID 19130 (cell, true)), then, the cell
     found in the interior buffer, demotes its actors (ID 19046), or else unloads it (ID 13721).
     With `bPreemptivelyUnloadCells:General` set (off by default) and more than
@@ -337,6 +345,16 @@ the end. These were expensive to find. Add new ones in the same change that need
   crossing, holding back a frame drawn almost white on the first walk outdoors of a session. That
   frame no longer came (two fresh launches walking out of Belethor's, brightness logged, 2026-11-30)
   and the guard is gone: 35 ms over the 10 frames after walking in, 18 ms after walking out.
+- **The first frame drawn in the new space is lit wrongly**, the next one right: walking out of
+  Belethor's the street had no sun shadows and was flat and bright (dark with the upscaler's
+  history blended in), walking in the room was darker and stood in the street's haze. Seen on
+  screen as well (recorded). In that frame the camera, its projection, the sun and directional
+  ambient, the sun shadow light's cascades, the lights and the shapes' doorway tags are the new
+  space's. Not the cause: Faster Shadows, the upscaler's history (reset in the fork for a test),
+  the lights' spread, the player's 3D and camera update at arrival. The sun shadow light's
+  `sunVector` still points the old space's way in it (the engine takes it from its light in its
+  next update); set at arrival, nothing changed. `FrameHooks` shows the frame before again in its
+  place.
 - **Each trip through Riften's south gate leaks about 2.5 GB of GPU textures** in the test load
   order (private bytes 15 GB after loading, 31 GB after ten trips; crashes after many trips came
   with the machine's memory nearly used up). Not SeamlessSkyrim's: the same with the engine's own
@@ -721,6 +739,18 @@ the end. These were expensive to find. Add new ones in the same change that need
   Objects); the original is ID 76556.
 - **A switch node's hidden child** (`NiSwitchNode`, a coin bag or mushroom picked or not) is never
   updated: its world transform stays at the origin, and the switch node's bound takes it in.
+- **A skinned shape's model bound is empty** (radius 0): its world bound is the union of each
+  bone's bound (`NiSkinData` bone data, in bone space) placed by the bone, made anew by the
+  animation update. Worked out from the shape's own node after a move, a person's body and clothes
+  were culled for one frame, their head (`BSFaceGenNiNodeSkinned`) still drawn. A shape's bones can
+  still be null while the person loads.
+- **`BSCullingProcess`'s constructor** (AE ID 76551; SE ID 74802, its list in ID 74824) builds a
+  free list of 4096 entries in the new object, each pushed onto a lock-free ring of 8192 slots
+  (ring at +0x140 + 0x20010, indices from there +0x10004 tail, +0x10008 commit, +0x1000C reserve)
+  with two locked compare-exchanges: ~8 ms of the frame walking out of Belethor's, ~2.7 ms walking
+  in, for the land's water (ID 32179 + 0xEEF, from `BGSTerrainChunk::AttachWater`), the lights
+  taken in (ID 106401) and each new `ShadowSceneNode`. Written directly (`CullingProcess.cpp`):
+  0.1 ms.
 
 ## The outdoors seen from indoors
 

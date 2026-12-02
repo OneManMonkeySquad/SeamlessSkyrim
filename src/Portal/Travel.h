@@ -46,6 +46,8 @@ namespace Portal::Travel
 	[[nodiscard]] bool ConsumeArrivalFrame();
 	// The next frame drawn is the first in a new space (not consumed).
 	[[nodiscard]] bool ArrivalFramePending();
+	// A crossing is carried out right after the frame being drawn now is presented.
+	[[nodiscard]] bool CrossingPending();
 
 	// The door the player last came out of through a seamless crossing, in the space they are in;
 	// 0 once they have walked away from it.
