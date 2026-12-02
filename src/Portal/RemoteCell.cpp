@@ -14,6 +14,18 @@ namespace
 	// Set around our own attach of a remote cell (RemoteCell::AttachOne, AttachGraphHook).
 	bool attachingRemote = false;
 
+	// Set around our own detach of a cell (KeepHeld).
+	bool detachingRemote = false;
+
+	// The engine's detach (ID 19130), for a cell we let go of while the player stays where they are.
+	void DetachCell(RE::TESObjectCELL* a_cell, bool a_arg)
+	{
+		static REL::Relocation<void (*)(RE::TESObjectCELL*, bool)> detach{ REL::RelocationID(18655, 19130) };
+		detachingRemote = true;
+		detach(a_cell, a_arg);
+		detachingRemote = false;
+	}
+
 	// The grid's edge cells left for after a walk out (RemoteCell::deferGridEdge). ring: how far
 	// from the grid's centre, in cells along x plus along y.
 	struct DeferredGridCell
@@ -162,7 +174,6 @@ namespace Portal
 		}
 		// As the engine would have on the way in (TES::SetCurrentCell + 0x50E, + 0x58E) or out (ID 13317
 		// + 0x82, + 0x1F3), their 3D under its root.
-		REL::Relocation<void (*)(RE::TESObjectCELL*, bool)>       detachCell{ REL::RelocationID(18655, 19130) };
 		REL::Relocation<void (*)(RE::TESObjectCELL*, bool, bool)> demoteActors{ REL::RelocationID(18577, 19046) };
 		for (auto* cell : keptGrid) {
 			RE::NiPointer<RE::NiAVObject> cell3D(Cell3D(cell));
@@ -170,10 +181,10 @@ namespace Portal
 				keptRoot->DetachChild(cell3D.get());
 				RE::TES::GetSingleton()->objRoot->AttachChild(cell3D.get(), true);
 				if (cell->IsInteriorCell()) {
-					detachCell(cell, true);
+					DetachCell(cell, true);
 					demoteActors(cell, true, false);
 				} else {
-					detachCell(cell, cell->GetRuntimeData().worldSpace->GetSkyCell() == cell);
+					DetachCell(cell, cell->GetRuntimeData().worldSpace->GetSkyCell() == cell);
 				}
 			}
 		}
@@ -219,10 +230,9 @@ namespace Portal
 		}
 		RE::NiPointer<RE::NiAVObject> cell3D(Cell3D(cell));
 		if (cell->cellState.get() == CellState::kAttached && cell3D->parent == keptRoot.get()) {
-			REL::Relocation<void (*)(RE::TESObjectCELL*, bool)> detachCell{ REL::RelocationID(18655, 19130) };
 			keptRoot->DetachChild(cell3D.get());
 			RE::TES::GetSingleton()->objRoot->AttachChild(cell3D.get(), true);
-			detachCell(cell, true);
+			DetachCell(cell, true);
 		}
 		LightScene::Dispose(handedRoomLights);
 		handedRoomShadowLights.clear();
@@ -1187,8 +1197,7 @@ namespace Portal
 				// crashed seconds later (S2f). If the engine has meanwhile re-parented the cell (the
 				// player walked in normally), it owns it now and we only forget it.
 				root->DetachChild(cell3D);
-				REL::Relocation<void (*)(RE::TESObjectCELL*, bool)> detachCell{ REL::RelocationID(18655, 19130) };
-				detachCell(cell, true);
+				DetachCell(cell, true);
 			} else {
 				logger::info("portal: forgot {} (taken over by the engine)", Probe::DescribeCell(cell));
 			}
@@ -1205,8 +1214,7 @@ namespace Portal
 				engineRoot->AttachChild(cell3D.get(), true);
 				handedOver.push_back(cell);
 			} else {
-				REL::Relocation<void (*)(RE::TESObjectCELL*, bool)> detachCell{ REL::RelocationID(18655, 19130) };
-				detachCell(cell, true);
+				DetachCell(cell, true);
 			}
 		}
 		outer.clear();
@@ -1489,7 +1497,6 @@ namespace Portal
 			REL::Relocation<bool (*)(RE::TESObjectCELL*)>               loadTempData{ REL::RelocationID(18637, 19111) };
 			REL::Relocation<void (*)(RE::TESObjectCELL*, RE::NiNode*)> attachCell{ REL::RelocationID(18518, 18976) };
 			REL::Relocation<std::uint8_t (*)(RE::TESObjectCELL*, bool)> finishAttach{ REL::RelocationID(18594, 19063) };
-			REL::Relocation<void (*)(RE::TESObjectCELL*, bool)>         detachCell{ REL::RelocationID(18655, 19130) };
 			loadTempData(cell);
 			attachingRemote = true;
 			attachCell(cell, scene.get());
@@ -1497,7 +1504,7 @@ namespace Portal
 			attachingRemote = false;
 			// Off our root before the engine's detach, as in Release.
 			scene->DetachChild(Cell3D(cell));
-			detachCell(cell, true);
+			DetachCell(cell, true);
 		}
 		prewarmLand = cell;
 	}
@@ -2859,8 +2866,19 @@ namespace Portal
 		// ID 13721 has some 25 callers, and hooked at the buffer's eviction alone the same crash
 		// came from another (walking about Dawnstar with the White Hall kept behind its door): the
 		// hook sits at its entry.
+		//
+		// The engine puts an interior in the buffer as the player enters it, so the one the player is
+		// in is never the one falling off the end; ours puts in a room let go of while the player
+		// stays. With a small buffer (uInterior Cell Buffer) that unloaded the interior the player
+		// stood in, its Havok world with it, and the player's animation graph, still pointing at that
+		// world, crashed the game on its next event (BShkbAnimationGraph + 0x238, ID 63591 + 0xED).
+		// The player's interior is left loaded too then; the engine buffers it again when they leave.
 		bool KeepHeld(RE::TESObjectCELL* a_cell)
 		{
+			if (detachingRemote && a_cell == RE::PlayerCharacter::GetSingleton()->GetParentCell()) {
+				logger::info("portal: {} kept loaded, not unloaded by the engine (the player is in it)", Probe::DescribeCell(a_cell));
+				return true;
+			}
 			if (!RemoteCell::Holds(a_cell)) {
 				return false;
 			}

@@ -129,6 +129,17 @@ namespace
 				{ "cell", CellJson(cell) },
 				{ "worldspace", world ? Hex(world->GetFormID()) : "" },
 			};
+			// The Havok world each of the player's animation graphs sends its events through, against
+			// their cell's: a graph left with a world the engine has since destroyed crashes the game on
+			// the player's next animation event (BShkbAnimationGraph + 0x238, ID 63591 + 0xED).
+			RE::BSTSmartPointer<RE::BSAnimationGraphManager> manager;
+			json                                             graphs = json::array();
+			if (player->GetAnimationGraphManager(manager) && manager) {
+				for (const auto& graph : manager->graphs) {
+					graphs.push_back(std::format("{:X}", reinterpret_cast<std::uintptr_t>(graph->physicsWorld)));
+				}
+			}
+			state["player"]["havok"] = { { "cellWorld", std::format("{:X}", reinterpret_cast<std::uintptr_t>(cell->GetbhkWorld())) }, { "graphWorlds", graphs } };
 		}
 		return state;
 	}

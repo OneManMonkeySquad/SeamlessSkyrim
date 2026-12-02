@@ -94,7 +94,7 @@ namespace Render::Backend
 	void CameraCut();
 	// The player was carried into another space without a loading screen: what the shaders build
 	// up over frames for the space they are in starts afresh (the fork's dynamic cubemaps), and IBL
-	// keeps the street's light from inside until it has the outdoors (Open Shaders fork).
+	// keeps the street's light from inside until it has the outdoors (the fork).
 	void SpaceChanged();
 
 	// Around the portal pass. a_sun: the light scene's sun, already carrying the other space's
