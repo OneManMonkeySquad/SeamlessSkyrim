@@ -2,6 +2,8 @@
 
 ## Latest
 
+## 0.11.0
+
 - **Loose things pass through open doorways.** A thing thrown, dropped or rolling into the doorway
   of a room or street shown behind it (not a city gate) comes out on the other side and moves on
   there; one thrown into a room is seen landing in it.
@@ -30,6 +32,10 @@
   instead of standing black or dark (Shroud Hearth Barrow), from outside and from inside.
 - The game no longer crashes loading a save while a room is shown behind a door, in the camera's
   collision with that room.
+- The game no longer hangs on a trip with a loading screen (moveto, coc, fast travel, a door taken
+  the engine's way).
+- The game no longer crashes walking out of a building within seconds of loading a game inside,
+  nor by the sea (Winterhold's Frozen Hearth) the first time after loading a game inside.
 
 ## 0.10.1
 
