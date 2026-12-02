@@ -45,6 +45,12 @@ the end. These were expensive to find. Add new ones in the same change that need
   the end is unloaded by ID 13721. ID 13721 has about 25 callers, and a cell we still hold must
   not go through any of them: hooked at its entry (`RemoteCell::InstallGridHook`). A held cell
   unloaded the same way crashed in ID 13292.
+  - Its size is `uInterior Cell Buffer` (ID 358814). Entering an interior puts it at the front
+    (`TES::SetCurrentCell` + 0x778), so the engine never pushes out the player's own. Our detach
+    of a room let go of while the player stays can: at size 1, the next frame crashed (the sky
+    update, or the player's animation graph, whose Havok world at `BShkbAnimationGraph` + 0x238
+    was the unloaded cell's). Kept loaded too while we detach (`KeepHeld`). `get_state` shows
+    `player.havok`: the cell's world and each graph's, which must match.
 - **Persistent references** (a town's houses, porches, paving) belong to the worldspace's
   persistent cell. The grid hangs their 3D under the cell they stand in, and takes it off some
   frames after the player goes inside.

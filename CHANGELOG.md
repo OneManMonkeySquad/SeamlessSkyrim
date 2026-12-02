@@ -13,6 +13,9 @@
   walking out of a building the street keeps the light it had through the doorway instead of going
   dark for a few frames (the weapon in hand black, then blue): it changes once the reflections
   have caught up with the outdoors.
+- The game no longer crashes on saving (or any other moment a room behind a door is let go of)
+  inside a building with a small interior cell buffer (`uInterior Cell Buffer`):
+  the building the player stood in was unloaded.
 
 ## 0.10.1
 
