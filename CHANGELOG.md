@@ -9,6 +9,9 @@
   room dark in the street's haze): the view before the step is shown one frame longer instead.
 - People in a room seen through a doorway, or walked into, are no longer drawn as a head without a
   body for a frame.
+- With Open Shaders' Image Based Lighting, walking out of a building the street keeps the light
+  it had through the doorway instead of going dark for a few frames (the weapon in hand black, then
+  blue): it changes once the reflections have caught up with the outdoors.
 
 ## 0.10.1
 

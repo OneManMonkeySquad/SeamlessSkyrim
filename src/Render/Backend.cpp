@@ -22,6 +22,7 @@ namespace
 		void (*setInteriorSun)(bool) = nullptr;
 		void (*settleSkylighting)() = nullptr;
 		void (*cameraCut)() = nullptr;
+		void (*spaceChanged)() = nullptr;
 		void (*setPortalShadows)(RE::BSShadowDirectionalLight*, void*, void*) = nullptr;
 		void (*setPortalWorldspace)(RE::TESWorldSpace*) = nullptr;
 		void (*setPortalCamera)(float, float) = nullptr;
@@ -46,6 +47,7 @@ namespace
 		Find(a_module, "SeamlessPortal_SetInteriorSun", fork.setInteriorSun);
 		Find(a_module, "SeamlessPortal_SettleSkylighting", fork.settleSkylighting);
 		Find(a_module, "SeamlessPortal_CameraCut", fork.cameraCut);
+		Find(a_module, "SeamlessPortal_SpaceChanged", fork.spaceChanged);
 		Find(a_module, "SeamlessPortal_SetPortalShadows", fork.setPortalShadows);
 		Find(a_module, "SeamlessPortal_SetPortalWorldspace", fork.setPortalWorldspace);
 		Find(a_module, "SeamlessPortal_SetPortalCamera", fork.setPortalCamera);
@@ -476,6 +478,13 @@ namespace Render::Backend
 		// Frame generation is Community Shaders' (FSR's): without it every frame is a rendered one.
 		if (kind == Kind::kCommunityShaders && fork.cameraCut) {
 			fork.cameraCut();
+		}
+	}
+
+	void SpaceChanged()
+	{
+		if (kind == Kind::kCommunityShaders && fork.spaceChanged) {
+			fork.spaceChanged();
 		}
 	}
 

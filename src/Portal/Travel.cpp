@@ -12,6 +12,7 @@
 #include "Portal/LightScene.h"
 #include "Portal/NpcTravel.h"
 #include "Probe.h"
+#include "Render/Backend.h"
 
 namespace
 {
@@ -667,6 +668,7 @@ namespace
 				}
 			}
 			if (std::exchange(seamlessTeleport, false)) {
+				::Render::Backend::SpaceChanged();
 				// The engine only resets the flag after its own short teleports. Ours is done now;
 				// left set until the trace ended (3 s), a save loaded or a fast travel in that time
 				// went without a loading screen.

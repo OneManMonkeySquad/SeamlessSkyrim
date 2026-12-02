@@ -92,6 +92,10 @@ namespace Render::Backend
 	void SettleSkylighting();
 	// The camera was carried through a doorway into the other space for this frame.
 	void CameraCut();
+	// The player was carried into another space without a loading screen: what the shaders build
+	// up over frames for the space they are in starts afresh (the fork's dynamic cubemaps), and IBL
+	// keeps the street's light from inside until it has the outdoors (Open Shaders fork).
+	void SpaceChanged();
 
 	// Around the portal pass. a_sun: the light scene's sun, already carrying the other space's
 	// light. The clip plane (unit normal, offset; pixels with dot(P, n) < offset are cut) is set
