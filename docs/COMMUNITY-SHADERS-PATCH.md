@@ -199,6 +199,10 @@ Shaders. Where it differs from 2.0:
 - Light Limit Fix: `ProcessLight(bsLight, niLight)`, then `SetPointLightTypeFlags` (spot or
   omni, which the shader reads); `eyePositionCached` is per eye. Only `LightFlags::Shadow` exists.
 - Frame generation: `needsReset` is stored every present (`hdrParamsChanged || cameraCut`).
+- `DistantTree.hlsl` (Open Shaders only so far): with the street merged into an interior
+  (`SeamlessParams().w`), every distant tree is the street's (an interior has no LOD), so it takes
+  the street's directional colour, ambient and outdoor IBL (`GetStreetDiffuseIBL`), no tag needed.
+  Lit by the interior's, the forest behind Whiterun Stables' doorway was black.
 - `cmake --install` refuses any prefix but `build/ALL/aio` (it empties the prefix first), and
   compares it as a string: give none.
 
