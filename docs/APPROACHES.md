@@ -11,6 +11,7 @@ Read this before proposing a new approach. The engine facts behind it are in ENG
 | Interior ↔ interior | The room merged into the interior the player is in (3, `[Portals] bMergeInteriors`, on), up to four at once as outdoors, beside the street merged in too |
 | Exterior ↔ exterior (city gates) | The portal pass (1); through a city gate the world's own shapes are masked as far as the portal pass draws (`UpdateGateMask`) |
 | A room's doorway before its merge | A picture taken with the portal pass, kept per door. From inside a building, none of the street: its door stays shut until the street is shown live (`StreetShownLive`) |
+| A loose thing through a merged doorway (thrown, rolling, held) | Taken out of its world short of the door plane, flown through by hand, put into the other cell and world past it (`ItemTravel`, below) |
 | A pair with a door lying in a floor or ceiling (trapdoor, hatch) | Nothing: an ordinary door with its loading screen (`Doors::LiesFlat`). It is climbed, not walked through, and its far end is a ladder |
 
 Crossing is the engine's own door teleport without its loading screen (2). A doorway standing
@@ -56,6 +57,26 @@ the door plane. City gates keep that rule (two gates
 stand-in (`UpdateStandIns`), the portal (`OpenDoor`), the merged room (`UpdateMerged`); let go,
 `LetGoOf` keeps it 3 s for the next. The door walked out of is hidden until its portal is ready
 (`Travel`'s `SetArrivalDoorOpen`).
+
+## Loose things through a doorway (`ItemTravel`)
+
+For anything with one loose physics body that isn't a person or an arrow in flight, at a doorway
+whose other side is merged and whose door stands open.
+- **The passage:** each world is closed behind its door (the house's shell, the box behind a
+  room's door) and has no floor there. A thing heading into the doorway is taken out of its world
+  its own radius short of the door plane, moved by hand (its speed, gravity, the threshold as its
+  floor) and put into the other side's cell and world as far past the plane
+  (`TESObjectCELL::AddReference`, ENGINE.md), keeping its 3D and its speed. A workaround for the
+  collision hole a doorway would need: in the passage it touches nothing but the threshold.
+- **On the far side** its body is in that space's coordinates and its 3D is drawn with the merged
+  space, so the 3D is placed from the body each frame while it is awake, and so are the things it
+  knocks into. Other loose things of a merged space stay still as before.
+- **Held by the player** it stays in the player's world: within the doorway and beyond its plane
+  it collides with nothing and isn't masked. Let go of beyond the plane it goes over. At a crossing
+  it is put into the cell walked into first and taken hold of again after the teleport (the
+  engine's own re-grab, ID 40555). Also through a city gate.
+- **Not done:** thrown through a city gate (the portal pass, one Havok world), things of several
+  bodies (chains, bodies), arrows and spells (`docs/future/FUNCTIONAL-PORTALS.md`).
 
 ## Overview
 

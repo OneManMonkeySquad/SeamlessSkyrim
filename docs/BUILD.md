@@ -271,6 +271,12 @@ town falls between screenshots):
   that differ from the one before and the one after, which resemble each other. A route step
   `{"frames": n}` starts a burst at that point of the route. An NPC carried through the portal's
   door starts an `npc` burst (60 frames).
+- Loose things through a door: bridge `item {base, ahead, up}` puts one in front of the player,
+  `item {ref | "last", velocity: [x, y, z]}` throws it, `hold: true|false` takes hold of it as the
+  grab key does (within ~0.4 s of placing it, before it falls: taken off the ground the springs
+  fling it) and lets go; the reply and `portal_status` `itemTravel` say where it is. Routes
+  `belethors-throw-item-in-and-out`, `belethors-carry-item-in-and-out`. A route's instant
+  `heading` turn can fling a held thing off its springs.
 - NPCs walking through a door: route `bannered-mare-npcs-evening` (Whiterun at 19:48, timescale
   60: three or four walk into the Bannered Mare within 30 s). Papyrus `Actor.PathToReference`
   dispatched through the VM (`DispatchMethodCall1`) didn't move anyone; the schedules do.

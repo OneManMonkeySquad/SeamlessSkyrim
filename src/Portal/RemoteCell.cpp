@@ -1,5 +1,8 @@
 #include "Portal/RemoteCell.h"
 
+#include "Portal/Havok.h"
+#include "Portal/ItemTravel.h"
+
 #include "Bridge/Perf.h"
 #include "Hooks.h"
 #include "Portal/DoorPair.h"
@@ -1028,6 +1031,8 @@ namespace Portal
 	{
 		auto* root = scene.get();
 		auto* here = RE::PlayerCharacter::GetSingleton()->GetParentCell();
+		// While the space still stands where its doorway shows it.
+		ItemTravel::SpaceLetGo(*this);
 		UnmergeCollision();
 		if (std::exchange(merged, false)) {
 			const Perf::Scope scope("release: unmerge cells");
@@ -1110,6 +1115,22 @@ namespace Portal
 		stilledClutter.push_back({ RE::NiPointer<RE::NiAVObject>(a_object), a_collision->flags.underlying(), rigid && Asleep(rigid) });
 		Pristine::FlagsChanged(a_collision, a_collision->flags.underlying());
 		a_collision->flags.reset(RE::bhkNiCollisionObject::Flag::kActive, RE::bhkNiCollisionObject::Flag::kSyncOnUpdate);
+	}
+
+	void RemoteCell::Adopt(RE::NiAVObject* a_object, std::uint32_t a_flags)
+	{
+		stilledClutter.push_back({ RE::NiPointer<RE::NiAVObject>(a_object), a_flags, false });
+	}
+
+	std::optional<std::uint32_t> RemoteCell::Disown(RE::NiAVObject* a_object)
+	{
+		const auto found = std::ranges::find(stilledClutter, a_object, [](const Stilled& a_stilled) { return a_stilled.object.get(); });
+		if (found == stilledClutter.end()) {
+			return std::nullopt;
+		}
+		const auto flags = found->flags;
+		stilledClutter.erase(found);
+		return flags;
 	}
 
 	void RemoteCell::Release(bool a_handOver)
@@ -2136,45 +2157,6 @@ namespace Portal
 
 	namespace
 	{
-		// A rotation matrix (column vectors, as NiMatrix3 and Havok both use) as Havok's quaternion
-		// (x, y, z, w).
-		RE::hkQuaternion ToQuaternion(const float a_m[3][3])
-		{
-			float      x, y, z, w;
-			const float trace = a_m[0][0] + a_m[1][1] + a_m[2][2];
-			if (trace > 0.0f) {
-				const float s = std::sqrt(trace + 1.0f) * 2.0f;
-				w = 0.25f * s;
-				x = (a_m[2][1] - a_m[1][2]) / s;
-				y = (a_m[0][2] - a_m[2][0]) / s;
-				z = (a_m[1][0] - a_m[0][1]) / s;
-			} else if (a_m[0][0] > a_m[1][1] && a_m[0][0] > a_m[2][2]) {
-				const float s = std::sqrt(1.0f + a_m[0][0] - a_m[1][1] - a_m[2][2]) * 2.0f;
-				w = (a_m[2][1] - a_m[1][2]) / s;
-				x = 0.25f * s;
-				y = (a_m[0][1] + a_m[1][0]) / s;
-				z = (a_m[0][2] + a_m[2][0]) / s;
-			} else if (a_m[1][1] > a_m[2][2]) {
-				const float s = std::sqrt(1.0f + a_m[1][1] - a_m[0][0] - a_m[2][2]) * 2.0f;
-				w = (a_m[0][2] - a_m[2][0]) / s;
-				x = (a_m[0][1] + a_m[1][0]) / s;
-				y = 0.25f * s;
-				z = (a_m[1][2] + a_m[2][1]) / s;
-			} else {
-				const float s = std::sqrt(1.0f + a_m[2][2] - a_m[0][0] - a_m[1][1]) * 2.0f;
-				w = (a_m[1][0] - a_m[0][1]) / s;
-				x = (a_m[0][2] + a_m[2][0]) / s;
-				y = (a_m[1][2] + a_m[2][1]) / s;
-				z = 0.25f * s;
-			}
-			RE::hkQuaternion q;
-			q.vec = RE::hkVector4(x, y, z, w);
-			return q;
-		}
-	}
-
-	namespace
-	{
 		// a_copy put where a_original is, carried through a_map (one space's coordinates into the other's).
 		void PlaceMapped(RE::bhkRigidBody* a_copy, RE::bhkRigidBody* a_original, const RE::NiTransform& a_map)
 		{
@@ -2192,7 +2174,7 @@ namespace Portal
 			const auto&        t = original.translation.quad.m128_f32;
 			const RE::NiPoint3 at = a_map.rotate * RE::NiPoint3{ t[0], t[1], t[2] } + a_map.translate * scale;
 			RE::hkVector4      position(at.x, at.y, at.z, 0.0f);
-			auto               rotation = ToQuaternion(rotated);
+			auto               rotation = Havok::ToQuaternion(rotated);
 			a_copy->SetPositionAndRotation(position, rotation);
 		}
 

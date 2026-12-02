@@ -55,6 +55,11 @@ Most spells are missile projectiles and come with this.
 
 ## Phase 3: loose physics objects
 
+Done another way (`ItemTravel`, APPROACHES.md): no collision copied; a thing is flown through
+the doorway by hand between the two worlds. Its lookup of the open doorways (`ItemTravel::Doorway`,
+main thread only) is a start of phase 0. Left of the plan below: every awake thing of a merged
+space shown moving, not only those a thrown one touches.
+
 1. **Visible motion:** replace the stilling with a sync that places a moving object's 3D in the
    merged space. This also fixes clutter kicked by a room's own people.
 2. **Threshold collision:** copy each side's fixed collision within about 150 units of the doorway

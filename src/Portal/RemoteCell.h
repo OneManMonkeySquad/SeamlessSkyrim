@@ -263,6 +263,11 @@ namespace Portal
 		};
 		std::vector<Stilled> stilledClutter;
 		void                 Still(RE::NiAVObject* a_object, RE::bhkNiCollisionObject* a_collision);
+		// A loose thing that came into this space through its doorway (ItemTravel), its collision
+		// object made visual only already: it gets a_flags back with the rest.
+		void Adopt(RE::NiAVObject* a_object, std::uint32_t a_flags);
+		// One that left the same way: no longer this space's to give its flags back, which are returned.
+		std::optional<std::uint32_t> Disown(RE::NiAVObject* a_object);
 
 		// New on every attach, unique among all spaces; the renderer starts fresh render state when
 		// it changes.

@@ -424,6 +424,30 @@ the end. These were expensive to find. Add new ones in the same change that need
   created item (FF id) has its form ID cleared there (ID 36459) and isn't saved. Put a moved cell
   back with its loose items stilled, give them their flags back afterwards, and put a body that
   moved meanwhile back at its item (`Unmerge`).
+- **Moving a loose thing with its 3D into another attached cell:** `MoveTo` (ID 56626) disables a
+  non-actor, which frees its 3D, and enables it again (a reload). ID 19799 (ref, interior, worldspace)
+  keeps the 3D but ends with `DetachHavok` (vfunc 0x65), the body in no world; the engine uses it
+  for actors and for things crossing exterior cells (one world). `TESObjectCELL::AddReference` (ID
+  19411, SE 19000; cell, ref, false) does the whole move: out of the old cell's lists, into the new
+  one's, `InitHavok` (the body into the new cell's world unless it is in it) and the 3D under the
+  new cell's node (ID 19413). Not for a persistent cell (the reference stays in the old one too).
+  `SetPosition` (ID 19790) and `SetAngle` only write the reference.
+- **Body and node:** `bhkRigidBody::GetTransform` / `SetPositionAndRotation` (vfunc 0x3A / 0x37) speak
+  of the node's transform in Havok units, for a `bhkRigidBodyT` too (it applies its own offset:
+  body = node x offset). The sync (ID 78378) does nothing with `kSyncOnUpdate` clear; with `kReset`
+  it sets the body from the node; with `kActive` the node from the body (ID 78177 -> 78382, which
+  writes the local transform against the parent's world with `kSetLocal`, and calls ID 19826 only
+  with `kNotify`). ID 19826 changes a thing's cell only while the player is outdoors.
+- **The player's hold on a loose thing** (the grab key): `PlayerCharacter::StartGrabObject` (ID
+  40552) takes the crosshair's reference and calls ID 40555 (SE 39478; player, ref, type 1, distance,
+  false), which makes one `bhkMouseSpringAction` in the world of the *reference's* cell, on the
+  crosshair's `targetCollider` if it has one (whoever's body that is), else where a ray from the
+  eye lands on the reference, and measures `grabDistance` anew. It changes nothing on the body (no
+  layer, no motion type). The update (ID 40556, from `PlayerCharacter::Update` with grab type 1)
+  sets the springs' target to eye + direction x `grabDistance`, shortened by a ray in the
+  *player's* world, and lets go (`DestroyMouseSprings`, ID 40557) when the handle is gone, the
+  player stands on the thing, or the thing is too far from the target. Nothing on the teleport's
+  path lets go. After loading a save the engine takes hold again with ID 40555 (ID 40542).
 - **High process:** `Actor::MoveToHigh()` on a remote cell's actors is accepted, and they aren't
   demoted while the cell stays attached.
 - **An NPC's graph `Speed` is pulled, not set:** each graph update reads it from the actor's

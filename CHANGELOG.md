@@ -2,6 +2,11 @@
 
 ## Latest
 
+- **Loose things pass through open doorways.** A thing thrown, dropped or rolling into the doorway
+  of a room or street shown behind it (not a city gate) comes out on the other side and moves on
+  there; one thrown into a room is seen landing in it.
+- **What the player holds comes along through a door** (the grab key), still held on the other
+  side, and can be held out through an open doorway and let go there.
 - **The installer's patch for Community Shaders is for 2.0.1 instead of 2.0.0-pr3286.**
 - Walking out of a building is a shorter hitch: ~48 ms instead of ~55 (Belethor's), and the first
   walk out after loading a game ~72 ms instead of ~89; the cells at the edge of the loaded area come

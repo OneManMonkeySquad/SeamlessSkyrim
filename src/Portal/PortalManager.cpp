@@ -12,6 +12,7 @@
 #include "Portal/DoorPair.h"
 #include "Portal/DoorUse.h"
 #include "Portal/DoorwaySnapshot.h"
+#include "Portal/ItemTravel.h"
 #include "Portal/LightOcclusion.h"
 #include "Portal/LightScene.h"
 #include "Portal/MergedCull.h"
@@ -242,6 +243,8 @@ namespace
 		int                                  revealIn = 0;
 	};
 	std::unique_ptr<MergedRoom> primaryRoom = std::make_unique<MergedRoom>();  // remote's, while merged
+	// How far a door has swung before loose things pass its doorway (ItemTravel).
+	constexpr float kPassableSwing = 0.8f;
 
 	// A room that takes over from its doorway's picture is drawn only after this many frames merged:
 	// meanwhile the doorway is masked and the picture stays. Occlusion culling that reads earlier
@@ -3504,6 +3507,18 @@ namespace Portal::Manager
 		} else {
 			NpcTravel::Reset();
 		}
+		{
+			std::vector<ItemTravel::Doorway> doorways;
+			if (const auto portal = ReadyPortal(); portal && remote.merged) {
+				doorways.push_back({ *portal, &remote, primaryRoom->swing >= kPassableSwing });
+			}
+			for (const auto& beside : besideRooms) {
+				if (auto* space = KeptSpace(beside.cell); space && space->merged && !beside.paused) {
+					doorways.push_back({ Active{ beside.sourceDoor, beside.linkedDoor, beside.cell, space->Generation() }, space, beside.state->swing >= kPassableSwing });
+				}
+			}
+			ItemTravel::Update(doorways, a_delta);
+		}
 		UpdateImageSpace();
 		bool planeSet = false;
 		bool stopSet = false;
@@ -5182,9 +5197,18 @@ namespace Portal::Manager
 		return playerShapes.contains(a_shape);
 	}
 
+	RemoteCell* SpaceBehind(RE::FormID a_sourceDoor)
+	{
+		if (active && active->sourceDoor == a_sourceDoor && remote.Attached()) {
+			return &remote;
+		}
+		const auto beside = std::ranges::find(besideRooms, a_sourceDoor, &BesideRoom::sourceDoor);
+		return beside != besideRooms.end() ? KeptSpace(beside->cell) : nullptr;
+	}
+
 	bool IsUnmaskedShape(const RE::BSGeometry* a_shape)
 	{
-		return playerShapes.contains(a_shape) || std::ranges::contains(openDoorShapes, a_shape) ||
+		return playerShapes.contains(a_shape) || ItemTravel::IsUnmaskedShape(a_shape) || std::ranges::contains(openDoorShapes, a_shape) ||
 		       std::ranges::any_of(roomsBySlot, [&](const MergedRoom* a_room) { return a_room && std::ranges::contains(a_room->doorShapes, a_shape); });
 	}
 
@@ -5523,6 +5547,7 @@ namespace Portal::Manager
 			{ "mergedCull", MergedCull::Describe() },
 			{ "render", ::Render::Backend::Describe() },
 			{ "npcTravel", NpcTravel::Status() },
+			{ "itemTravel", ItemTravel::Status() },
 			// Which Havok world the engine steps (*ID 400440) against the player's and the remote one.
 			{ "havok", [] {
 				 static REL::Relocation<RE::bhkWorld**> current{ REL::RelocationID(514280, 400440) };

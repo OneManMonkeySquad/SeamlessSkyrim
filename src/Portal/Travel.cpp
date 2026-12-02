@@ -9,6 +9,7 @@
 #include "Paths.h"
 #include "Portal/CameraLimit.h"
 #include "Portal/CullingProcess.h"
+#include "Portal/ItemTravel.h"
 #include "Portal/LightScene.h"
 #include "Portal/NpcTravel.h"
 #include "Probe.h"
@@ -243,6 +244,8 @@ namespace
 		// The cell goes back to the engine first: the teleport attaches it as the current cell.
 		// Into, out of or within a building: the rooms kept behind the other doors of the space left
 		// stay. Through a city gate they go, as before: the land behind the gate is a load of its own.
+		// While the space walked into is still behind its door.
+		Portal::ItemTravel::BeforeCrossing(a_portal, mapping);
 		auto* leaving = player->GetParentCell();
 		const bool keepRooms = leaving && a_portal.cell && (leaving->IsInteriorCell() || a_portal.cell->IsInteriorCell());
 		Portal::Manager::ReleaseAll("player walked through the doorway", 3.0f, a_portal.cell != nullptr, keepRooms);
@@ -841,6 +844,7 @@ namespace
 					Portal::Manager::EndHoldoff(cell && cell->IsInteriorCell() && !Portal::Manager::MergeEnabled() ? 0.15f : 0.0f);
 				}
 				ResetClothPhysics();
+				Portal::ItemTravel::AfterCrossing();
 				arrivalFrame = true;
 				Note(std::format("camera updated ({:.1f} ms)", Ms(Clock::now() - cameraStart)));
 			}

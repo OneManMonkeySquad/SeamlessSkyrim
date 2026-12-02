@@ -5,6 +5,11 @@ struct IDXGISwapChain;
 // Runs the door portals: picks the load door the player is approaching, keeps the cell behind it
 // alive (RemoteCell), shows it in the doorway (merged into the world, or drawn by PortalRender)
 // and carries the player through without a loading screen when they walk in (Travel).
+namespace Portal
+{
+	class RemoteCell;
+}
+
 namespace Portal::Manager
 {
 	struct Active
@@ -224,6 +229,9 @@ namespace Portal::Manager
 	// Diagnostics: false lights the merged space like the world (no own directional / ambient).
 	void SetMergedOwnLighting(bool a_own);
 
+	// Main thread: the space attached behind a_sourceDoor (the portal's, or a room's merged beside
+	// it), or null.
+	[[nodiscard]] RemoteCell* SpaceBehind(RE::FormID a_sourceDoor);
 	// Main thread: every cell kept alive behind the portal (the door's cell first).
 	[[nodiscard]] const std::vector<RE::TESObjectCELL*>& RemoteCells();
 

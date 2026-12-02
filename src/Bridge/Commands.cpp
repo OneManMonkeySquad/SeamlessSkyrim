@@ -10,6 +10,7 @@
 #include "Portal/DoorUse.h"
 #include "Portal/WeatherSounds.h"
 #include "Portal/DoorwaySnapshot.h"
+#include "Portal/ItemTravel.h"
 #include "Portal/LightScene.h"
 #include "Portal/MergedCull.h"
 #include "Portal/PortalManager.h"
@@ -845,6 +846,45 @@ namespace Bridge
 				 return list;
 			 } } },
 			{ "activate", { Activate } },
+			// Tests of loose things through doorways (Portal::ItemTravel). `item {base}` puts one in
+			// front of the player's eyes (its 3D comes a few frames later); `item {ref}` says where
+			// one is (`"last"`: the one put there last); with `velocity` it is set moving,
+			// `hold: true|false` takes hold or lets go.
+			{ "item", { [](const json& a) {
+				 static RE::ObjectRefHandle last;
+				 auto*                      player = RequirePlayer();
+				 RE::TESObjectREFR*         ref = nullptr;
+				 if (a.contains("base")) {
+					 auto* base = RE::TESForm::LookupByID<RE::TESBoundObject>(ParseFormID(a.at("base")));
+					 if (!base) {
+						 throw std::runtime_error("no such base object");
+					 }
+					 const auto  placed = player->PlaceObjectAtMe(base, false);
+					 const float yaw = player->GetAngleZ();
+					 const float ahead = a.value("ahead", 80.0f);
+					 placed->SetPosition(player->GetPosition() + RE::NiPoint3{ std::sin(yaw) * ahead, std::cos(yaw) * ahead, a.value("up", 100.0f) });
+					 ref = placed.get();
+					 last = placed->GetHandle();
+				 } else if (a.at("ref") == "last") {
+					 ref = last.get().get();
+					 if (!ref) {
+						 throw std::runtime_error("no item placed, or it is gone");
+					 }
+				 } else {
+					 ref = RequireRef(a);
+				 }
+				 if (a.contains("velocity")) {
+					 const auto& v = a.at("velocity");
+					 Portal::ItemTravel::Push(ref, { v.at(0).get<float>(), v.at(1).get<float>(), v.at(2).get<float>() });
+				 }
+				 if (a.contains("hold")) {
+					 a.at("hold").get<bool>() ? Portal::ItemTravel::Hold(ref) : Portal::ItemTravel::LetGo();
+				 }
+				 auto* object = ref->Get3D();
+				 auto  held = player->GetGrabbedRef();
+				 return json{ { "ref", Hex(ref->GetFormID()) }, { "cell", ref->GetParentCell() ? Hex(ref->GetParentCell()->GetFormID()) : "none" }, { "pos", Vec(ref->GetPosition()) },
+					 { "drawn", object ? Vec(object->world.translate) : json() }, { "held", held.get() == ref }, { "travel", Portal::ItemTravel::Status() } };
+			 } } },
 			{ "move_to", { MoveTo } },
 			{ "walk_to", { WalkTo } },
 			{ "walk_stop", { WalkStop } },

@@ -1,4 +1,7 @@
 - Transition physics setup (guess) failing
+- Loose things through doorways: not through a city gate when thrown; nothing with several bodies; a paused room (out of sight) holds a thing in its doorway until seen again; a thing lands past the door plane wherever the passage ends, inside furniture standing right behind the door
+- Standing in the doorway just walked out of with a thing held, it is pulled close to the camera until the player steps out: the engine shortens the hold by a ray, which hits the house's shell from inside
+- `ItemTravel`'s engine calls (IDs 40555, 19411, 60849 and their SE ids) were run on AE 1.7.104 only
 - Dynamic Wind (DynamicWind.dll) drives the sky's wind outdoors only: with it, the rain through a doorway seen from a room loaded into keeps the weather's own wind speed and the last angle, and changes on walking out
 - In a storm (0010A241) the street through the Bannered Mare's doorway is dark and clear, outside it is bright with fog (`bannered-mare-rain-walk-out`)
 - Stand-in pictures in unmerged doorways count as the player's space when the light is measured
