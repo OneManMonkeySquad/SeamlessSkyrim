@@ -214,7 +214,10 @@ the end. These were expensive to find. Add new ones in the same change that need
   (ID 18750) a land not loaded yet and leaves a built one alone, then the cell's auto water
   (+0x1C0, `BGSAutoWater::GeneratePlaceableWaterForCell`, once per cell: `autoWaterLoaded`), which
   needs the cell's 3D: for a cell whose attach was skipped it crashed (ID 19736 + 0x22D, Winterhold's
-  coast). A city worldspace's cells take
+  coast). Each frame every cell in the grid, attached or not, gets a job that reads its references
+  (ID 15963 -> 18871 -> 18889 + 0x14A, `loadedData`): a grid cell still loading (kDataLoaded, after
+  a walk out soon after loading a game with the load waits skipped) and left unattached crashed it.
+  A city worldspace's cells take
   their land from the parent's: `cellLand` is null until `GetLand()` makes it (flags 0x400 with
   the record found, 0x40F once loaded). It also demands the world map's clouds (ID 53142 + 0x272,
   `BSModelDB::Demand` into a global emptied indoors; the path from ID 20495, by default

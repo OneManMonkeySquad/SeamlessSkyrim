@@ -2784,7 +2784,12 @@ namespace Portal
 				auto*       cell = (*reinterpret_cast<RE::TESObjectCELL* const* const*>(raw + 0x18))[a_x * size + a_y];
 				const bool  handed = cell->cellState.get() == CellState::kAttached && std::ranges::find(RemoteCell::HandedOver(), cell) != RemoteCell::HandedOver().end();
 				const bool  edge = a_x == 0 || a_y == 0 || a_x + 1 == size || a_y + 1 == size;
-				if (!handed && edge && RemoteCell::deferGridEdge && RemoteCell::deferGrid) {
+				// Only a cell built and waiting for its attach (kUnattached): each frame the grid's every
+				// cell gets a job that reads its references (ID 15963 -> 18871 -> 18889 + 0x14A), and with
+				// the engine's wait for its loads skipped (GridLoadWaitHook) a cell walked out too soon
+				// after loading a game is still loading (kDataLoaded, none yet); the engine's attach
+				// finishes that. One left so crashed the walk out of Winterhold's Frozen Hearth.
+				if (!handed && edge && RemoteCell::deferGridEdge && RemoteCell::deferGrid && cell->cellState.get() == CellState::kUnattached) {
 					const int centre = static_cast<int>(size) / 2;
 					deferredGrid.push_back({ cell, a_root, std::abs(static_cast<int>(a_x) - centre) + std::abs(static_cast<int>(a_y) - centre) });
 					return;
@@ -2858,10 +2863,11 @@ namespace Portal
 			deferredGrid.erase(deferredGrid.begin());
 			// Only while the grid still holds it (the player may have walked across a cell border
 			// meanwhile) and nothing else has attached it.
-			if (!InGrid(next.cell) || !next.cell->GetRuntimeData().loadedData) {
+			if (!InGrid(next.cell)) {
 				DropDeferred(next);
 				continue;
 			}
+			SEAMLESS_ASSERT(next.cell->GetRuntimeData().loadedData);
 			const auto state = next.cell->cellState.get();
 			if (state == CellState::kAttached || state == CellState::kAttaching) {
 				// Attached by someone else since, past the engine's check of its auto water.
