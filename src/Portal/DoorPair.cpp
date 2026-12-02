@@ -47,6 +47,12 @@ namespace Portal::Doors
 		};
 		std::unordered_map<RE::FormID, SwungReach> swungReach;
 		std::unordered_map<RE::FormID, std::vector<LeafBox>> swungLeaves;
+		// MatchHinges: doors whose leaf swings around its other end, so
+		// that the pair's two doors hinge on the same jamb. And the pairs already compared.
+		std::vector<RE::FormID>    flippedHinge;
+		std::vector<std::uint64_t> hingesCompared;
+
+		bool Flipped(RE::FormID a_door) { return std::ranges::find(flippedHinge, a_door) != flippedHinge.end(); }
 
 		const RE::NiTransform* ClosedLocal(RE::FormID a_door, const RE::NiAVObject* a_node)
 		{
@@ -565,7 +571,7 @@ namespace Portal::Doors
 			const float low = wideX ? leaf.box.min.x : leaf.box.min.y;
 			const float high = wideX ? leaf.box.max.x : leaf.box.max.y;
 			const float pivot = wideX ? leaf.pivot.x : leaf.pivot.y;
-			const bool  hingeHigh = node != door3D && std::abs(pivot - high) < std::abs(pivot - low);
+			const bool  hingeHigh = (node != door3D && std::abs(pivot - high) < std::abs(pivot - low)) != Flipped(id);
 			const float        hingeEnd = hingeHigh ? high : low;
 			const float        span = (high - low) * (hingeHigh ? -1.0f : 1.0f);
 			const float        thinMiddle = wideX ? 0.5f * (leaf.box.min.y + leaf.box.max.y) : 0.5f * (leaf.box.min.x + leaf.box.max.x);
@@ -1045,8 +1051,86 @@ namespace Portal::Doors
 		return a_source < a_linked ? a_source : a_linked;
 	}
 
+	namespace
+	{
+		struct Latch
+		{
+			RE::FormID a, b;  // the pair, lower ID first
+			RE::FormID into;  // the door of the space it opens into
+		};
+		std::mutex         latchLock;
+		std::vector<Latch> latches;  // a door or two at a time
+
+		std::vector<Latch>::iterator FindLatch(RE::FormID a_door, RE::FormID a_linked)
+		{
+			const auto a = std::min(a_door, a_linked), b = std::max(a_door, a_linked);
+			return std::ranges::find_if(latches, [&](const Latch& l) { return l.a == a && l.b == b; });
+		}
+	}
+
+	void LatchSwing(RE::FormID a_door, RE::FormID a_linked, RE::FormID a_into)
+	{
+		std::scoped_lock lock(latchLock);
+		const auto       it = FindLatch(a_door, a_linked);
+		if (it != latches.end()) {
+			latches.erase(it);
+		}
+		if (a_into == a_door || a_into == a_linked) {
+			latches.push_back({ std::min(a_door, a_linked), std::max(a_door, a_linked), a_into });
+		}
+	}
+
+	RE::FormID LatchedSwing(RE::FormID a_door, RE::FormID a_linked)
+	{
+		std::scoped_lock lock(latchLock);
+		const auto       it = FindLatch(a_door, a_linked);
+		return it != latches.end() ? it->into : 0;
+	}
+
+	std::vector<LeafEdge> LeafEdges(RE::TESObjectREFR* a_door)
+	{
+		std::vector<LeafEdge> edges;
+		auto*                 door3D = a_door ? a_door->Get3D() : nullptr;
+		if (!door3D || !a_door->GetBaseObject()) {
+			return edges;
+		}
+		std::scoped_lock lock(geometryLock);
+		const auto&      geometry = GeometryOf(a_door);
+		const auto*      swung = [&]() -> const std::vector<SwungLeaf>* {
+			const auto it = swungClosed.find(a_door->GetFormID());
+			return it != swungClosed.end() ? &it->second : nullptr;
+		}();
+		RE::NiTransform upright;
+		upright.rotate = geometry.upright;
+		const auto toWorld = ClosedWorld(a_door, door3D) * upright.Invert();
+		const float scale = ClosedWorld(a_door, door3D).scale;
+		const bool  wideX = !geometry.thinX;
+		for (std::size_t i = 0; i < geometry.leaves.size(); ++i) {
+			const auto& leaf = geometry.leaves[i];
+			// As Swing finds the hinge: the end the leaf's animation turns it around.
+			const auto* node = swung && i < swung->size() ? (*swung)[i].node.get() : leaf.node.get();
+			const float low = wideX ? leaf.box.min.x : leaf.box.min.y;
+			const float high = wideX ? leaf.box.max.x : leaf.box.max.y;
+			const float pivot = wideX ? leaf.pivot.x : leaf.pivot.y;
+			const bool  hingeHigh = (node != door3D && std::abs(pivot - high) < std::abs(pivot - low)) != Flipped(a_door->GetFormID());
+			const float hingeEnd = hingeHigh ? high : low;
+			const float freeEnd = hingeHigh ? low : high;
+			const float thinMiddle = wideX ? 0.5f * (leaf.box.min.y + leaf.box.max.y) : 0.5f * (leaf.box.min.x + leaf.box.max.x);
+			const float zMiddle = 0.5f * (leaf.box.min.z + leaf.box.max.z);
+			const auto  at = [&](float a_along) {
+                return toWorld * (wideX ? RE::NiPoint3{ a_along, thinMiddle, zMiddle } : RE::NiPoint3{ thinMiddle, a_along, zMiddle });
+			};
+			const float thinHalf = wideX ? 0.5f * (leaf.box.max.y - leaf.box.min.y) : 0.5f * (leaf.box.max.x - leaf.box.min.x);
+			edges.push_back({ at(hingeEnd), at(freeEnd), 0.5f * (leaf.box.max.z - leaf.box.min.z) * scale, thinHalf * scale });
+		}
+		return edges;
+	}
+
 	RE::FormID SwingingDoor(RE::FormID a_source, bool a_sourceOutdoors, RE::FormID a_linked, bool a_linkedOutdoors)
 	{
+		if (const auto latched = LatchedSwing(a_source, a_linked)) {
+			return latched;
+		}
 		const auto key = CorrectionDoor(a_source, a_sourceOutdoors, a_linked, a_linkedOutdoors);
 		return OpensInward(key) == (key == a_source) ? a_linked : a_source;
 	}
@@ -1354,6 +1438,71 @@ namespace Portal::Doors
 			return std::nullopt;
 		}
 		return Compute(a_portal);
+	}
+
+	void MatchHinges(const Manager::Active& a_portal)
+	{
+		const auto pair = (std::uint64_t{ std::min(a_portal.sourceDoor, a_portal.linkedDoor) } << 32) | std::max(a_portal.sourceDoor, a_portal.linkedDoor);
+		{
+			std::scoped_lock lock(geometryLock);
+			if (std::ranges::find(hingesCompared, pair) != hingesCompared.end()) {
+				return;
+			}
+		}
+		const auto mapping = TryCompute(a_portal);
+		if (!mapping) {
+			return;  // a door still loading: compared once both are there
+		}
+		auto* source = Door(a_portal.sourceDoor);
+		auto* linked = Door(a_portal.linkedDoor);
+		struct Ends
+		{
+			RE::NiPoint3 hinge, freeEnd;  // in the door's cell's own coordinates, as the mesh has them
+		};
+		// A single animated leaf's ends (as Swing finds the hinge, unflipped). Double doors hinge on
+		// both jambs from either side, and an unanimated door's hinge is only a guess: left as they are.
+		const auto endsOf = [](RE::TESObjectREFR* a_door) -> std::optional<Ends> {
+			std::scoped_lock lock(geometryLock);
+			const auto&      geometry = GeometryOf(a_door);
+			if (geometry.leaves.size() != 1 || geometry.leaves.front().node.get() == a_door->Get3D()) {
+				return std::nullopt;
+			}
+			const auto& leaf = geometry.leaves.front();
+			const bool  wideX = !geometry.thinX;
+			const float low = wideX ? leaf.box.min.x : leaf.box.min.y;
+			const float high = wideX ? leaf.box.max.x : leaf.box.max.y;
+			const float pivot = wideX ? leaf.pivot.x : leaf.pivot.y;
+			const bool  hingeHigh = std::abs(pivot - high) < std::abs(pivot - low);
+			const float thinMiddle = wideX ? 0.5f * (leaf.box.min.y + leaf.box.max.y) : 0.5f * (leaf.box.min.x + leaf.box.max.x);
+			const auto  at = [&](float a_along) { return wideX ? RE::NiPoint3{ a_along, thinMiddle, 0.0f } : RE::NiPoint3{ thinMiddle, a_along, 0.0f }; };
+			const auto  frame = DoorFrame(a_door);
+			return Ends{ frame * at(hingeHigh ? high : low), frame * at(hingeHigh ? low : high) };
+		};
+		const auto here = endsOf(source);
+		const auto there = endsOf(linked);
+		std::scoped_lock lock(geometryLock);
+		hingesCompared.push_back(pair);
+		std::erase(flippedHinge, a_portal.sourceDoor);
+		std::erase(flippedHinge, a_portal.linkedDoor);
+		if (!here || !there) {
+			return;
+		}
+		// The far door's hinge, brought over the doorway: at this door's hinge end, or its free end.
+		const auto flat = [](const RE::NiPoint3& a_v) { return RE::NiPoint3{ a_v.x, a_v.y, 0.0f }.Length(); };
+		const auto thereHinge = mapping->toLinked.Invert() * there->hinge;
+		const float toHinge = flat(thereHinge - here->hinge);
+		const float toFree = flat(thereHinge - here->freeEnd);
+		const float width = flat(here->freeEnd - here->hinge);
+		if (toFree >= toHinge || toHinge - toFree < 0.25f * width) {
+			return;  // they agree, or the two doorways don't line up well enough to tell
+		}
+		// The pair's correction door (the outdoor one) keeps its hinge; the other swings around its
+		// other end. Seen crossing, the door drawn changes to the other side's: hinged on the other
+		// jamb, its leaf jumped across the doorway in the middle of its swing.
+		auto*      keeps = CorrectionDoor(source, linked);
+		const auto flips = keeps == source ? a_portal.linkedDoor : a_portal.sourceDoor;
+		flippedHinge.push_back(flips);
+		logger::info("portal: door {:08X} hinges on the other jamb from {:08X}: swung around its other end", flips, keeps->GetFormID());
 	}
 
 	namespace
