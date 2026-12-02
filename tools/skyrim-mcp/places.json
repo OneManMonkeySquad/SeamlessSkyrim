@@ -208,6 +208,17 @@
       11496.474609375
     ]
   },
+  "shroud-hearth-barrow-door": {
+    "cell": "ShroudHearthBarrowExterior",
+    "headingDeg": 231.5899658203125,
+    "interior": false,
+    "note": "Outside Shroud Hearth Barrow (Ivarstead), facing its door. The inside door is scaled 1.5, the outside 1.0. Doors force 1 to see the doorway.",
+    "pos": [
+      80063.5234375,
+      -61840.921875,
+      11185.6572265625
+    ]
+  },
   "solitude-castle-dour-door": {
     "cell": "SolitudeCastleDourDistrict02",
     "headingDeg": 290.0,

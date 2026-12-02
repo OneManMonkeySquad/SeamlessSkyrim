@@ -18,6 +18,10 @@
   the building the player stood in was unloaded.
 - Walking out of a building soon after loading a game inside, the street's hanging signs no longer
   fall and its carts no longer lose their wheels (seen in Winterhold).
+- The open doorways of Nordic barrows with the small iron double door show the barrow behind
+  instead of standing black or dark (Shroud Hearth Barrow), from outside and from inside.
+- The game no longer crashes loading a save while a room is shown behind a door, in the camera's
+  collision with that room.
 
 ## 0.10.1
 

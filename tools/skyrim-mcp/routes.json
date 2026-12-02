@@ -1584,6 +1584,69 @@
       }
     ]
   },
+  "shroud-hearth-barrow-walk-in-look-back": {
+    "note": "Shroud Hearth Barrow (Ivarstead): the inside door is scaled 1.5, the outside 1.0; NorDoorSmLoad01's black effect box covered the doorway. Look from outside, walk in, look back out.",
+    "steps": [
+      {
+        "load": "SeamlessTestShroudHearthOutside"
+      },
+      {
+        "bridge": {
+          "cmd": "doors",
+          "force": 1
+        }
+      },
+      {
+        "wait": 5
+      },
+      {
+        "check": {
+          "name": "outside",
+          "scene": false
+        }
+      },
+      {
+        "move": [
+          79900,
+          -61980,
+          11190
+        ]
+      },
+      {
+        "walk": {
+          "pos": [
+            79679,
+            -62155
+          ],
+          "stop_distance": 20,
+          "timeout_seconds": 10
+        }
+      },
+      {
+        "wait": 2
+      },
+      {
+        "move": [
+          1180,
+          9472,
+          -736
+        ]
+      },
+      {
+        "heading": 90
+      },
+      {
+        "wait": 4
+      },
+      {
+        "check": {
+          "cell": "ShroudHearthBarrow01",
+          "name": "inside-looking-out",
+          "scene": false
+        }
+      }
+    ]
+  },
   "solitude-castle-dour-walk-in": {
     "note": "Solitude, Castle Dour's courtyard door (SDoorJail02Load.nif, modelled lying down, its reference stood up by a turn about x): look at it, walk in. Was: a leaf swung down across the doorway's foot, a brick wall in the doorway.",
     "steps": [

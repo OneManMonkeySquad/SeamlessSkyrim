@@ -348,6 +348,9 @@ Diagnostics:
     parent, and each node's physics body (flags, motion type, where the physics has it, its
     constraints);
   - `find_nodes {name}`: nodes by name in the world's and the portal's scene;
+  - `ref_3d` also gives each shape's space for the doorway mask (`room 0..3`, `-1` the player's,
+    `unmasked`); `ref_node_cull {ref, name, culled}` hides a reference's nodes by name, to find
+    the shape that draws something (a doorway covered black: the far door's unlit box);
   - `world_occluders {action?}`: the world scene's occlusion planes and boxes; `"clear"` takes
     them out of its list (to see whether they hide something), `"restore"` puts them back;
   - `orphans {cell?}`: the remote cells' references whose 3D hangs nowhere, and each portal

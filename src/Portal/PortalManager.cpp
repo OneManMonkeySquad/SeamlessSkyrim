@@ -3187,6 +3187,9 @@ namespace Portal::Manager
 		Portal::StreetLOD::Hide();
 		SetActive(std::nullopt);
 		SetShownCells(false);
+		// The camera casts into the space's Havok world until the next update sets it again: on
+		// loading a save the camera moved before that, into the world of a cell already unloaded.
+		Portal::CameraLimit::ClearMergedRoom();
 		remote.Release(a_handOver);
 		PublishRooms();
 	}

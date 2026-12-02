@@ -820,7 +820,14 @@ namespace Portal::Doors
 				// Reaching out behind the panel and nowhere in front of its face (the dragon door's box
 				// starts inside the panel's thickness); a frame reaches out on both sides.
 				const bool isBehind = frontHigh ? along(box.max) <= high + 1.0f && along(box.min) < low : along(box.min) >= low - 1.0f && along(box.max) > high;
-				if (isBehind) {
+				// An unlit box reaching further out behind than in front hides the void too, though its
+				// walls start in front of the panel, inside the frame: the Nordic barrows' small load
+				// door's (NorDoorSmLoad01) reaches 12 units out in front and 25 behind. Left drawn, the
+				// open doorway was veiled dark by the door's own, and black by the far door's.
+				const float inFront = frontHigh ? along(box.max) - high : low - along(box.min);
+				const float outBehind = frontHigh ? low - along(box.min) : along(box.max) - high;
+				const bool  unlit = netimmerse_cast<RE::BSEffectShaderProperty*>(shape->GetGeometryRuntimeData().shaderProperty.get()) != nullptr;
+				if (isBehind || (unlit && outBehind > inFront)) {
 					behind.push_back(shape);
 				}
 			}

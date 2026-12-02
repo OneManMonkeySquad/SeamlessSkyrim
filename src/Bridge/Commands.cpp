@@ -1318,6 +1318,22 @@ namespace Bridge
 				 search(Portal::LightScene::Get(), "portal");
 				 return json{ { "found", found } };
 			 } } },
+			// Diagnostics: hides or shows the nodes of one reference's 3D named {name}, to see which
+			// shape draws what.
+			{ "ref_node_cull", { [](const json& a) {
+				 auto*       ref = RequireRef(a);
+				 const auto  name = a.at("name").get<std::string>();
+				 const bool  culled = a.value("culled", true);
+				 json        changed = json::array();
+				 RE::BSVisit::TraverseScenegraphObjects(ref->Get3D(), [&](RE::NiAVObject* a_object) {
+					 if (name == a_object->name.c_str()) {
+						 a_object->SetAppCulled(culled);
+						 changed.push_back(a_object->name.c_str());
+					 }
+					 return RE::BSVisit::BSVisitControl::kContinue;
+				 });
+				 return json{ { "changed", changed } };
+			 } } },
 			// Diagnostics: the 3D of one reference, node by node (flags, fade, what each shape would draw).
 			{ "ref_3d", { [](const json& a) {
 				 auto* ref = RequireRef(a);
@@ -1341,6 +1357,8 @@ namespace Bridge
 							 auto* shader = shape->GetGeometryRuntimeData().shaderProperty.get();
 							 line += std::format(" shader {} alpha {:.2f} flags {:X} passes {}", shader != nullptr, shader ? shader->alpha : -1.0f,
 								 shader ? shader->flags.underlying() : 0, shader && shader->renderPassList.head != nullptr);
+							 // Which space the doorway mask takes it for: a merged room's slot, -1 the player's.
+							 line += std::format(" room {}{}", Portal::Manager::MergedRoomOf(shape), Portal::Manager::IsUnmaskedShape(shape) ? " unmasked" : "");
 						 }
 						 line += std::format(" at ({:.0f} {:.0f} {:.0f}) x{:.2f} prev ({:.0f} {:.0f} {:.0f})", a_object->world.translate.x, a_object->world.translate.y, a_object->world.translate.z,
 							 a_object->world.scale, a_object->previousWorld.translate.x, a_object->previousWorld.translate.y, a_object->previousWorld.translate.z);

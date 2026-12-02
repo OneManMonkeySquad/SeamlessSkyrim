@@ -121,7 +121,10 @@ the end. These were expensive to find. Add new ones in the same change that need
   and only the side from the marker (`Doors::Compute`).
 - **A load door's object bounds (OBND) are not its panel.** Its mesh also carries a box behind the
   panel that hides the void behind a shut door (`DoorToBlack*` shapes; textured as wood beams in a
-  PBR replacer), handles, sometimes a frame or a piece of wall. Whiterun's `WRShackDoor01` is 51
+  PBR replacer), handles, sometimes a frame or a piece of wall. The Nordic barrows' small load door
+  (`NorDoorSmLoad01`, `Object03:3`) has it as an unlit effect-shader box whose walls start 12 units
+  in front of the panel and reach 25 behind; the fork masks only Lighting and Utility shapes, so a
+  merged room's box is drawn on the street's side of the doorway. Whiterun's `WRShackDoor01` is 51
   units deep in its bounds for an 8 unit panel, Belethor's dragon door 39 for 7. The two doors of
   a pair carry the box on opposite sides, so a mapping centred on the bounds put doorways 20-30
   units off (hand-made "further in" corrections of about -20 were making up for it). The panel is
