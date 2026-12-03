@@ -919,6 +919,44 @@
       }
     ]
   },
+  "dragonsreach-look-in-walk-in": {
+    "note": "From any interior: to Dragonsreach's porch at 10:00, open the main door, look at it and the wall right of it (dark rectangle there with Bottled Shaders and an upscaler), then walk into the hall",
+    "steps": [
+      {
+        "console": "player.moveto 0001A704"
+      },
+      {
+        "wait": 3
+      },
+      {
+        "place": "dragonsreach-porch-look-in"
+      },
+      {
+        "console": "set gamehour to 10"
+      },
+      {
+        "heading": 85
+      },
+      {
+        "activate": "0001A704"
+      },
+      {
+        "wait": 8
+      },
+      {
+        "frames": 40
+      },
+      {
+        "walk": {
+          "pos": [
+            27650,
+            1035
+          ],
+          "timeout_seconds": 12
+        }
+      }
+    ]
+  },
   "drunken-huntsman-doors-after-load": {
     "note": "Loaded inside The Drunken Huntsman, then out of its side door: every door around drawn with its leaves. The inn's own doors, hidden while the street is merged, are the first dragon doors loaded, and every one loaded after was copied from them hidden (Pristine). Checked outside only: inside, the merged street's land fails the check (KNOWN-ISSUES).",
     "steps": [

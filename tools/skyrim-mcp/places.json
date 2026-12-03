@@ -76,6 +76,17 @@
       4064.342529296875
     ]
   },
+  "dragonsreach-porch-look-in": {
+    "cell": "Wilderness",
+    "headingDeg": 73.1141586303711,
+    "interior": false,
+    "note": "On Dragonsreach's porch, 350 from the main door 0001A704, looking in",
+    "pos": [
+      26910.486328125,
+      530.1150512695312,
+      -1752.9132080078125
+    ]
+  },
   "drunken-huntsman-look-in-se": {
     "cell": "WhiterunPLainsDistrict03",
     "headingDeg": 85.86518096923828,
