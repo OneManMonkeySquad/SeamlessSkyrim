@@ -2694,12 +2694,50 @@ namespace Portal
 		static inline REL::Relocation<decltype(Thunk)> func;
 	};
 
+	// The engine's attach of the room walked into tells every sink about each reference (the cell
+	// attach event, 3D loaded, then the cell fully loaded). Scripts had those when the room came up
+	// behind its door, the player still outside: one that looks for the player then (an inn's
+	// bathing or serving scripts) found nobody and was never asked again. Papyrus alone is told
+	// again on walking in: sent to all, DynDOLOD's and other DLLs' sinks did their attach work a
+	// second time, ~10 ms of the crossing. No detach before it: scripts that delete or disable
+	// on detach would take things away in front of the player.
+	void TellScriptsOfArrival(RE::TESObjectCELL* a_cell)
+	{
+		auto* vm = RE::SkyrimVM::GetSingleton();
+		auto* sources = RE::ScriptEventSourceHolder::GetSingleton();
+		auto* attachSink = static_cast<RE::BSTEventSink<RE::TESCellAttachDetachEvent>*>(vm);
+		auto* loadedSink = static_cast<RE::BSTEventSink<RE::TESObjectLoadedEvent>*>(vm);
+		// Listed first: the sinks run outside the cell's lock, as when the engine sends them.
+		std::vector<RE::NiPointer<RE::TESObjectREFR>> refs;
+		a_cell->ForEachReference([&](RE::TESObjectREFR* a_ref) {
+			refs.emplace_back(a_ref);
+			return RE::BSContainer::ForEachResult::kContinue;
+		});
+		for (const auto& ref : refs) {
+			const RE::TESCellAttachDetachEvent attached{ ref, true };
+			attachSink->ProcessEvent(&attached, sources->GetEventSource<RE::TESCellAttachDetachEvent>());
+			if (ref->Get3D()) {
+				const RE::TESObjectLoadedEvent loaded{ ref->GetFormID(), true };
+				loadedSink->ProcessEvent(&loaded, sources->GetEventSource<RE::TESObjectLoadedEvent>());
+			}
+		}
+		const auto told = refs.size();
+		// The engine sends this one itself, once, when a current cell's references have all loaded
+		// (ID 19146): not again for a room that has been the player's before.
+		if (a_cell->GetRuntimeData().loadedData->refsFullyLoaded) {
+			const RE::TESCellFullyLoadedEvent full{ a_cell };
+			static_cast<RE::BSTEventSink<RE::TESCellFullyLoadedEvent>*>(vm)->ProcessEvent(&full, sources->GetEventSource<RE::TESCellFullyLoadedEvent>());
+		}
+		logger::info("portal: scripts told of the arrival in {}: {} reference(s)", Probe::DescribeCell(a_cell), told);
+	}
+
 	// + 0x6AA: and the attach finished (ID 19063: its references' 3D queued, state Attached).
 	struct RoomFinishHook
 	{
 		static std::uint8_t Thunk(RE::TESObjectCELL* a_cell, bool a_arg2)
 		{
 			if (a_cell == std::exchange(RemoteCell::roomTaken, nullptr)) {
+				TellScriptsOfArrival(a_cell);
 				return 1;
 			}
 			return func(a_cell, a_arg2);

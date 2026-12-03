@@ -3282,6 +3282,75 @@
       }
     ]
   },
+  "winterhold-frozen-hearth-walk-in-talk": {
+    "note": "Winterhold: the Frozen Hearth never loaded by the game itself (fresh launch, a save in the College, coc to the street), walked into through its opened door (000177FB), then Dagur (0001C18D) spoken to. For a user's report (0.11.1) that conversations indoors never end and their scripts don't run; not reproduced on AE 1.7.104 with the game's own topics. Afterwards: get_state `dialogue` lists the topics; press_key e picks the first (the barter menu opens, or the room is rented: `\"0001C18D\".getav variable09` is 1). The door shuts by itself: open it and walk in the same call.",
+    "steps": [
+      {
+        "load": "SeamlessTestWinterholdArcanaeum"
+      },
+      {
+        "console": "player.additem f 500"
+      },
+      {
+        "console": "coc WinterholdExterior02"
+      },
+      {
+        "wait": 8
+      },
+      {
+        "move": [
+          110138,
+          101567,
+          -8950
+        ]
+      },
+      {
+        "heading": 68
+      },
+      {
+        "wait": 12
+      },
+      {
+        "activate": "000177FB"
+      },
+      {
+        "walk": {
+          "pos": [
+            110694,
+            101792
+          ],
+          "stop_distance": 30,
+          "timeout_seconds": 20
+        }
+      },
+      {
+        "wait": 2
+      },
+      {
+        "check": {
+          "cell": "WinterholdTheFrozenHearth",
+          "name": "inside",
+          "scene": false
+        }
+      },
+      {
+        "move": [
+          1650,
+          0,
+          0
+        ]
+      },
+      {
+        "wait": 5
+      },
+      {
+        "activate": "0001C18D"
+      },
+      {
+        "wait": 3
+      }
+    ]
+  },
   "winterhold-frozen-hearth-walk-out-sign": {
     "note": "Winterhold: load SeamlessTestFrozenHearthInside (first load of the session: launch to the main menu, no save), walk straight out of the Frozen Hearth (0001759E), look at its hanging sign (MSTT 0010EACF) from the yard. Was: the sign lay in the snow under its post and the cart's wheels came off (the street's Havok world never re-centred indoors; the engine's first steps broke the breakable constraints). Look at: the sign hangs from its post.",
     "steps": [
