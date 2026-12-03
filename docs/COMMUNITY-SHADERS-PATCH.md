@@ -144,6 +144,11 @@ of it:
   the replacement (`seamlessOwnAmbient`, `SeamlessOwnAmbientShape`: every merged room, the street
   without IBL); `DeferredCompositeCS.hlsl` and `composite.cs.hlsl` (no GI light on it) tell its
   pixels apart by `SeamlessOwnAmbientPixel`.
+  - A compute pass that turns a pixel into a position needs `FrameBuffer::DynamicResolutionParams2.xy`
+    on its uv: with an upscaler the frame is drawn into a corner of the buffer. Without it
+    `composite.cs.hlsl` took the doorway to be 1 / ratio further right and down: the wall beside
+    the door lost the GI's light (a dark rectangle), the room through the doorway got it on top
+    of its own ambient.
 - Reverse Z-Buffer (on by default): the scene's depth runs from 1 near to 0 far. Its hooks reverse
   a camera's projection when it is put into the renderer's state (`SetCameraData`, ID 77503) with
   one of its depth targets bound (the portal pass's own target is made like `kMAIN_COPY`, so it

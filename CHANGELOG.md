@@ -2,6 +2,9 @@
 
 ## Latest
 
+- Bottled Shaders with an upscaler (DLSS, FSR): no dark rectangle on the wall beside an open
+  door, and the room seen through it is no longer too bright.
+
 ## 0.11.2
 
 - Mods' scripts that start when the player enters a building (bathing, inn services) or steps
