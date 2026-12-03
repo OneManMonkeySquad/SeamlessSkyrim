@@ -313,9 +313,8 @@ the end. These were expensive to find. Add new ones in the same change that need
   a cell with form flag 0x2000). The rest is per reference (ID 19187, 19280: 3D queued, events to
   every mod's sink) and the cell's state. Both calls skipped for a room handed over attached
   (`RoomAttachHook`), the three things done by hand. Papyrus is `SkyrimVM`, a sink of its own
-  for each event (cell attach, 3D loaded, cell fully loaded: `OnCellAttach`, `OnLoad`,
-  `OnCellLoad`): its `ProcessEvent` can be called alone, the other mods' sinks left out
-  (`TellScriptsOfArrival`: 372 references of the Frozen Hearth in under 1 ms).
+  for each event: its `ProcessEvent` can be called alone, the other mods' sinks left out
+  (`TellScriptsOfArrival`, ~1.5 us a reference; EVENTS.md).
 - **Walking out, the interior's detach and its actors' demotion are two calls** (ID 13317 + 0x82:
   ID 19130 (cell, true); + 0x1F3: ID 19046 (cell, true, false), when the cell is in the interior
   buffer, which the cell the player is in always is). Both skipped (`InteriorDetachHook`), the cell

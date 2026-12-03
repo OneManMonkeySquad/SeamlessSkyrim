@@ -2,8 +2,8 @@
 
 ## Latest
 
-- Mods' scripts that start when the player enters a building (bathing, inn services) run again
-  when walking in through an open doorway.
+- Mods' scripts that start when the player enters a building (bathing, inn services) or steps
+  out into the street run again when walking through an open doorway.
 
 ## 0.11.1
 

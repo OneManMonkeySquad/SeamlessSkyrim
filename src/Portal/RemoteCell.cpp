@@ -2694,14 +2694,14 @@ namespace Portal
 		static inline REL::Relocation<decltype(Thunk)> func;
 	};
 
-	// The engine's attach of the room walked into tells every sink about each reference (the cell
-	// attach event, 3D loaded, then the cell fully loaded). Scripts had those when the room came up
-	// behind its door, the player still outside: one that looks for the player then (an inn's
-	// bathing or serving scripts) found nobody and was never asked again. Papyrus alone is told
-	// again on walking in: sent to all, DynDOLOD's and other DLLs' sinks did their attach work a
+	// The engine's attach of the space walked into tells every sink about each reference (the cell
+	// attach event, 3D loaded, then the cell fully loaded). Scripts had those when the space came up
+	// behind its door, the player still on the other side: one that looks for the player then (an
+	// inn's bathing or serving scripts) found nobody and was never asked again. Papyrus alone is told
+	// again on arrival: sent to all, DynDOLOD's and other DLLs' sinks did their attach work a
 	// second time, ~10 ms of the crossing. No detach before it: scripts that delete or disable
 	// on detach would take things away in front of the player.
-	void TellScriptsOfArrival(RE::TESObjectCELL* a_cell)
+	std::size_t TellScriptsOfArrival(RE::TESObjectCELL* a_cell)
 	{
 		auto* vm = RE::SkyrimVM::GetSingleton();
 		auto* sources = RE::ScriptEventSourceHolder::GetSingleton();
@@ -2728,7 +2728,37 @@ namespace Portal
 			const RE::TESCellFullyLoadedEvent full{ a_cell };
 			static_cast<RE::BSTEventSink<RE::TESCellFullyLoadedEvent>*>(vm)->ProcessEvent(&full, sources->GetEventSource<RE::TESCellFullyLoadedEvent>());
 		}
-		logger::info("portal: scripts told of the arrival in {}: {} reference(s)", Probe::DescribeCell(a_cell), told);
+		return told;
+	}
+
+	// A street walked back into is the whole grid kept attached, 26 cells and 6700 references at
+	// Winterhold: 10 ms told at once, in the crossing's frame. A cell or two a frame instead;
+	// scripts run frames later whenever they are told.
+	void RemoteCell::TellScriptsOfStreet()
+	{
+		scriptsToTell.clear();
+		for (auto* cell : handedOver) {
+			scriptsToTell.push_back(cell->GetFormID());
+		}
+		toldOfStreet = 0;
+		TellScriptsPending();
+	}
+
+	void RemoteCell::TellScriptsPending()
+	{
+		constexpr double kBudgetMs = 0.5;
+		const auto       before = std::chrono::steady_clock::now();
+		while (!scriptsToTell.empty() && std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before).count() < kBudgetMs) {
+			// By ID: the cell may have been let go and unloaded in the frames since.
+			auto* cell = RE::TESForm::LookupByID<RE::TESObjectCELL>(scriptsToTell.front());
+			scriptsToTell.erase(scriptsToTell.begin());
+			if (cell && cell->cellState.get() == CellState::kAttached) {
+				toldOfStreet += TellScriptsOfArrival(cell);
+			}
+			if (scriptsToTell.empty()) {
+				logger::info("portal: scripts told of the arrival in the cells handed over attached: {} reference(s)", toldOfStreet);
+			}
+		}
 	}
 
 	// + 0x6AA: and the attach finished (ID 19063: its references' 3D queued, state Attached).
@@ -2737,7 +2767,7 @@ namespace Portal
 		static std::uint8_t Thunk(RE::TESObjectCELL* a_cell, bool a_arg2)
 		{
 			if (a_cell == std::exchange(RemoteCell::roomTaken, nullptr)) {
-				TellScriptsOfArrival(a_cell);
+				logger::info("portal: scripts told of the arrival in {}: {} reference(s)", Probe::DescribeCell(a_cell), TellScriptsOfArrival(a_cell));
 				return 1;
 			}
 			return func(a_cell, a_arg2);

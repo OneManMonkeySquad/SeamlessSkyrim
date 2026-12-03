@@ -24,6 +24,7 @@ Read what the task touches, not everything.
 | `docs/APPROACHES.md` | What is in use for which doors, and what was tried and dropped, before proposing a new approach |
 | `docs/RENDER-BACKENDS.md` | Rendering work: who masks and lights, with the fork, without Community Shaders, with ENB |
 | `docs/COMMUNITY-SHADERS-PATCH.md` | Work in the fork: its exports and what each change is for. Update it with every change to the fork |
+| `docs/EVENTS.md` | What scripts and other mods' DLLs are told at a seamless crossing: as in the game, earlier, again, later, never. Update it with every change to what is sent |
 | `docs/KNOWN-ISSUES.md` | Open bugs, by kind |
 | `docs/future/` | Plans not started |
 
