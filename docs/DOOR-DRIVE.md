@@ -16,7 +16,7 @@ thread only (the driver calls it from its per-frame update). The driver keeps a 
 | Export | What it does |
 |---|---|
 | `SeamlessPortal_SetDoorDriver(bool)` | Registers a driver: the player's use of an unlocked seamless door does nothing (locked doors still go to lockpicking), and house doors set to stand open always are pushed like any other. |
-| `SeamlessPortal_DoorInfo(SeamlessDoorInfo*)` | The door of the portal the player is at: the pair, whether the space behind is ready, gate, locked, how far open and which way, the doorway (centre, through-direction, size) and each leaf's closed hinge and free edge in world space. |
+| `SeamlessPortal_DoorInfo(SeamlessDoorInfo*)` | The door of the portal the player is at: the pair, whether the space behind is ready, gate, locked, how far open and which way, the doorway (centre, through-direction, size) and each leaf's closed hinge and free edge in world space. False with no portal, or for a `version` other than this plugin's `kSeamlessDoorInfoVersion` (logged once). |
 | `SeamlessPortal_DriveDoor(door, linked, into, amount)` | The pair stands `amount` (0 .. 1) open, swung into the space of `into` (one of the pair), and is kept wanted open while above 0. `amount < 0` lets go: the door's own swing takes it from where it stands, still into the same space, and the direction is forgotten once it has swung shut. |
 
 ## What changes

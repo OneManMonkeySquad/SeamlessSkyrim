@@ -2733,7 +2733,10 @@ namespace
 					return func(a_door, a_target, a_activator, a_arg3, a_object, a_count);
 				}
 				if (doorDriver && !a_target->IsLocked()) {
-					return true;  // pushed open by walking into it (door drive), not used
+					// Pushed open by walking into it (door drive), not used. Scripts were told of this
+					// use all the same: walking through then sends no second one (TellOfWalkThrough).
+					NotePlayerUse(id, false);
+					return true;
 				}
 				if (StandsOpen(a_target, linked)) {
 					logger::info("portal: door {:08X} used: stands open", id);
@@ -6112,7 +6115,15 @@ extern "C" __declspec(dllexport) void SeamlessPortal_DriveDoor(std::uint32_t a_d
 
 extern "C" __declspec(dllexport) bool SeamlessPortal_DoorInfo(SeamlessDoorInfo* a_out)
 {
-	SEAMLESS_ASSERT(a_out->version == kSeamlessDoorInfoVersion);
+	// Another mod's DLL, built against its own copy of the header: one of another version gets no
+	// door rather than stopping the game.
+	if (a_out->version != kSeamlessDoorInfoVersion) {
+		static bool said = false;
+		if (!std::exchange(said, true)) {
+			logger::error("portal: door drive: the driver asked for door info version {}, this plugin has {}; it gets none", a_out->version, kSeamlessDoorInfoVersion);
+		}
+		return false;
+	}
 	const auto portal = GetActive();
 	if (!portal) {
 		return false;

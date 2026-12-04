@@ -24,7 +24,7 @@ struct SeamlessDoorLeaf
 
 struct SeamlessDoorInfo
 {
-	std::uint32_t version;     // set by the caller to kSeamlessDoorInfoVersion
+	std::uint32_t version;     // set by the caller to kSeamlessDoorInfoVersion; another version gets false
 	std::uint32_t sourceDoor;  // the pair's door in the player's space: the one drawn and swung
 	std::uint32_t linkedDoor;  // its other end
 	std::uint8_t  ready;       // the space behind is there: the door can open

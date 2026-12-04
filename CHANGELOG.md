@@ -2,6 +2,9 @@
 
 ## Latest
 
+- With a plugin that pushes doors open: a door's scripts run once, not twice, when the player
+  uses it and walks through, and such a plugin made for another release no longer crashes the game.
+
 ## 0.12.0
 
 - **With Helios, the street seen through an open doorway from indoors has its sun, rain and
