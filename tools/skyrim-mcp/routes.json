@@ -50,6 +50,102 @@
       }
     ]
   },
+  "bannered-mare-helios-look-out": {
+    "note": "Helios (Heliosphan's weather sync) installed: indoors the sky has Helios_SkyrimOvercastRainTU, outside SkyrimOvercastRainTU (0010A242). Front door opened from inside, looking out at the market after a load indoors. Was: no rain through the doorway, street lit by Helios's interior weather (dim sun, flat), darker than outside.",
+    "steps": [
+      {
+        "load": "SeamlessTestHeliosBanneredMare"
+      },
+      {
+        "wait": 8
+      },
+      {
+        "activate": "00016072"
+      },
+      {
+        "move": [
+          -118.8,
+          -1086.9,
+          68.3
+        ]
+      },
+      {
+        "heading": 179
+      },
+      {
+        "wait": 4
+      },
+      {
+        "frames": 12
+      }
+    ]
+  },
+  "bannered-mare-helios-sun-look-out": {
+    "note": "Helios installed, clear noon (SkyrimClearTU 0010A240, Helios_SkyrimClearTU indoors): a save loaded in the Bannered Mare, its front door open, looking out at the market. Was: no sun on the street through the doorway while outside the sun shines, then (with the image space fixed) washed out next to outside.",
+    "steps": [
+      {
+        "load": "SeamlessTestHeliosSunInsideBanneredMare"
+      },
+      {
+        "wait": 8
+      },
+      {
+        "activate": "00016072"
+      },
+      {
+        "move": [
+          -118.8,
+          -1086.9,
+          68.3
+        ]
+      },
+      {
+        "heading": 179
+      },
+      {
+        "wait": 5
+      },
+      {
+        "frames": 12
+      }
+    ]
+  },
+  "bannered-mare-helios-sun-walk-in": {
+    "note": "Helios installed, clear noon (SkyrimClearTU 0010A240, forced): outside the Bannered Mare with its door open, walk in and look back out. Was: the street through the doorway in Helios's interior weather's light and image space.",
+    "steps": [
+      {
+        "load": "SeamlessTestHeliosSunBanneredMare"
+      },
+      {
+        "wait": 6
+      },
+      {
+        "walk": {
+          "pos": [
+            25900,
+            -7638
+          ],
+          "stop_distance": 20
+        }
+      },
+      {
+        "move": [
+          -118.8,
+          -1086.9,
+          68.3
+        ]
+      },
+      {
+        "heading": 179
+      },
+      {
+        "wait": 4
+      },
+      {
+        "frames": 12
+      }
+    ]
+  },
   "bannered-mare-npcs-evening": {
     "note": "Whiterun at 19:48, timescale 60, standing at the foot of the Bannered Mare's steps looking at its door (00016072/0001A6F4, stands open): within ~20 s Brenuin, Olfina Gray-Mane and Jon Battle-Born walk in through the doorway (NpcTravel carries them; capture takes an 'npc' burst at each). Was: slid in without walking, then stood just inside the door for seconds (user, 2026-11-24).",
     "steps": [

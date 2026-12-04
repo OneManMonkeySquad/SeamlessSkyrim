@@ -362,9 +362,9 @@ The game's own renderer draws the view out at full quality.
   mask cuts it at the doorway.
   - Helios (Heliosphan's weather sync) forces a copy of the outdoor weather indoors
     (`Helios_<editor ID>`, the prefix from `Data/Luma/Heliosphan/*.json`), without rain or snow;
-    the outdoor one is only in Heliosphan's memory. The update and the doorway's rain sound are given
-    the outdoor one, paired by editor ID (`StreetWeather`). Heliosphan's API (MMSF services) is
-    undocumented and not used.
+    the outdoor one is only in Heliosphan's memory. The update, the doorway's rain sound, the
+    street's light (`WeatherLighting`) and its image space are given the outdoor one, paired by
+    editor ID (`StreetWeather`). Heliosphan's API (MMSF services) is undocumented and not used.
 - **Rain's sound** (`WeatherSounds`): the weather's own rain loops played by the plugin while a
   door onto the outdoors stands open, by distance to its doorway and how far the door is open,
   their conditions judged on the door outside (ENGINE.md, weather sounds). The sky's own sounds

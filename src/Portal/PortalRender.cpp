@@ -839,14 +839,17 @@ namespace
 	// One fixed set per part of the day (the first version) jumped at the boundaries and was far
 	// off in between. Indoors the sky still runs this blend for its dome, then overwrites the sun
 	// and ambient with the interior's (mode 2), so the weather's values have to be redone here.
+	// The outdoor weather's, also where a mod has put its own in the sky indoors (StreetWeather):
+	// Helios's has an interior's light, a harsher sun and darker ambient, and the street through the
+	// doorway looked washed out next to the one outside.
 	std::optional<Outdoors> WeatherLighting()
 	{
 		auto* sky = RE::Sky::GetSingleton();
-		auto* current = sky ? sky->currentWeather : nullptr;
+		auto* current = sky && sky->currentWeather ? Portal::StreetWeather::Outdoor(sky->currentWeather) : nullptr;
 		if (!current) {
 			return std::nullopt;
 		}
-		auto*                         last = sky->lastWeather;
+		auto*                         last = sky->lastWeather ? Portal::StreetWeather::Outdoor(sky->lastWeather) : nullptr;
 		RE::Sky::COLOR_BLEND          blend{};
 		RE::TESWeather::ColorTime     time1{};
 		RE::TESWeather::ColorTime     time2{};

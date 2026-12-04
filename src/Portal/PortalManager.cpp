@@ -1889,6 +1889,9 @@ namespace
 		if (!weather) {
 			return nullptr;
 		}
+		// Helios's copy indoors has an interior's image space: its sunlight scale left the street seen
+		// from the room without sun.
+		weather = Portal::StreetWeather::Outdoor(weather);
 		using Time = RE::TESWeather::ColorTime;
 		const float hour = sky->currentGameHour;
 		const auto  time = hour < 5.0f || hour >= 21.0f ? Time::kNight : hour < 8.0f ? Time::kSunrise : hour < 17.0f ? Time::kDay : Time::kSunset;
@@ -1903,7 +1906,8 @@ namespace
 		// weather's.
 		constexpr float kHoldsForHours = 0.5f;
 		const bool      indoors = RE::PlayerCharacter::GetSingleton()->GetParentCell()->IsInteriorCell();
-		const bool      holds = toneOutdoorsWeather && toneOutdoorsWeather == RE::Sky::GetSingleton()->currentWeather &&
+		auto* const     weather = RE::Sky::GetSingleton()->currentWeather;
+		const bool      holds = toneOutdoorsWeather && weather && toneOutdoorsWeather == Portal::StreetWeather::Outdoor(weather) &&
 		                        (!indoors || std::abs(RE::Calendar::GetSingleton()->GetHoursPassed() - toneOutdoorsHour) < kHoldsForHours);
 		return holds ? &toneOutdoors : WeatherImageSpace();
 	}
@@ -1948,7 +1952,8 @@ namespace
 				}
 			} else {
 				toneOutdoors = *runtime.currentBaseData;
-				toneOutdoorsWeather = RE::Sky::GetSingleton()->currentWeather;
+				auto* const skyWeather = RE::Sky::GetSingleton()->currentWeather;
+				toneOutdoorsWeather = skyWeather ? Portal::StreetWeather::Outdoor(skyWeather) : nullptr;
 				toneOutdoorsHour = RE::Calendar::GetSingleton()->GetHoursPassed();
 				if (!std::exchange(toneOutdoorsLogged, true)) {
 					const auto* weather = WeatherImageSpace();
