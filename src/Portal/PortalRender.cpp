@@ -16,6 +16,7 @@
 #include "Portal/NpcTravel.h"
 #include "Portal/PortalManager.h"
 #include "Portal/RemoteCell.h"
+#include "Portal/StreetWeather.h"
 #include "Render/Backend.h"
 #include "Render/DoorwayPlanes.h"
 #include "Render/SceneDepth.h"
@@ -442,15 +443,25 @@ namespace
 	// room's (the Bannered Mare's by 90 degrees): the update is given the wind's angle turned with it.
 	// The engine hands the emitter the wind only when its speed changes; here it does every frame,
 	// or the rain kept the room's angle on walking out and the street's on walking in.
+	// A weather a mod puts in the sky indoors in place of the outdoors' (StreetWeather) has no rain:
+	// the update is given the outdoor one. It makes the rain's shape anew only when the sky's
+	// weather is changed (Sky::flags bits 0 and 1; ForceWeather sets 1): it is told so when the
+	// weather it is given changes or its shape is gone, and not when only the sky's weather changed.
 	struct PrecipitationUpdateHook
 	{
 		static void Thunk(RE::Precipitation* a_precip, float a_delta)
 		{
-			auto*      sky = RE::Sky::GetSingleton();
-			const auto mode = sky->mode;
-			const auto flags = sky->flags;
-			float      angle = sky->windAngle;
+			constexpr auto kWeatherChanged = static_cast<RE::Sky::Flags>(1 << 0);
+			constexpr auto kWeatherForced = static_cast<RE::Sky::Flags>(1 << 1);
+			auto*          sky = RE::Sky::GetSingleton();
+			const auto     mode = sky->mode;
+			const auto     flags = sky->flags;
+			auto* const    current = sky->currentWeather;
+			auto* const    last = sky->lastWeather;
+			float          angle = sky->windAngle;
 			if (Portal::Manager::StreetMerged() && ::Render::Backend::MasksPrecipitation()) {
+				sky->currentWeather = Portal::StreetWeather::Outdoor(current);
+				sky->lastWeather = last ? Portal::StreetWeather::Outdoor(last) : nullptr;
 				sky->mode = RE::Sky::Mode::kFull;
 				// The engine's own wind step, the one Sky::Update has inlined.
 				static REL::Relocation<void(RE::Sky*)> updateWind{ REL::RelocationID(25687, 26234) };
@@ -459,12 +470,31 @@ namespace
 				const auto wind = Portal::Manager::StreetPlacement().rotate * RE::NiPoint3{ std::cos(angle), std::sin(angle), 0.0f };
 				sky->windAngle = std::atan2(wind.y, wind.x);
 			}
+			const bool replaced = sky->currentWeather != current;
+			if (replaced || replacedBefore) {
+				// The mod's swap (ForceWeather, through Sky::ResetWeather) takes the rain's shape away too.
+				// No weather at all after ResetWeather alone (a load).
+				const bool shapeGone = !a_precip->currentPrecip && sky->currentWeather && sky->currentWeather->precipitationData;
+				if (sky->currentWeather != given || shapeGone) {
+					sky->flags.set(kWeatherForced);
+				} else {
+					sky->flags.reset(kWeatherChanged, kWeatherForced);
+				}
+			}
+			given = sky->currentWeather;
+			replacedBefore = replaced;
 			sky->flags.set(RE::Sky::Flags::kUpdateWind);
 			original(a_precip, a_delta);
 			sky->windAngle = angle;
 			sky->flags = flags;
 			sky->mode = mode;
+			sky->currentWeather = current;
+			sky->lastWeather = last;
 		}
+
+		// The weather the last update was given, and whether it was the outdoor one in place of the sky's.
+		static inline RE::TESWeather* given = nullptr;
+		static inline bool            replacedBefore = false;
 
 		// Called from two places (Sky::Update and ID 26222), so the function itself is redirected:
 		// its first instructions (mov rax, rsp; push rbx; sub rsp, imm32: 11 bytes, position

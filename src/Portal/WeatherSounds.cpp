@@ -2,6 +2,7 @@
 
 #include "Hooks.h"
 #include "Portal/PortalManager.h"
+#include "Portal/StreetWeather.h"
 
 namespace Portal::WeatherSounds
 {
@@ -131,7 +132,8 @@ namespace Portal::WeatherSounds
 					continue;
 				}
 				const float amount = RainAmount(sky, weather);
-				for (const auto* entry : weather->sounds) {
+				// The street's rain, also where a mod has put a weather of its own in the sky indoors.
+				for (const auto* entry : StreetWeather::Outdoor(weather)->sounds) {
 					auto* sound = RE::TESForm::LookupByID<RE::BGSSoundDescriptorForm>(entry->soundFormID);
 					if (entry->type != RE::TESWeather::SoundType::kPrecip || !sound || !HeardOutside(sound, doorway->outside)) {
 						continue;

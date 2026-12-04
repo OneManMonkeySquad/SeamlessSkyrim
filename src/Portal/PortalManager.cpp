@@ -22,6 +22,7 @@
 #include "Portal/RemoteCell.h"
 #include "Portal/ShapeSet.h"
 #include "Portal/StreetLOD.h"
+#include "Portal/StreetWeather.h"
 #include "Portal/WaterReflections.h"
 #include "Portal/WeatherSounds.h"
 #include "Probe.h"
@@ -2888,6 +2889,7 @@ namespace Portal::Manager
 		Portal::StreetLOD::Install();
 		Portal::WaterReflections::Install();
 		Portal::WeatherSounds::Install();
+		Portal::StreetWeather::Load();
 		MergedCull::Install();
 		Portal::Doors::InstallPromptHook(::GetPrivateProfileIntW(L"Portals", L"bPromptNamesDoor", 1, ini.c_str()) != 0);
 		RE::ScriptEventSourceHolder::GetSingleton()->AddEventSink<RE::TESActivateEvent>(&activateSink);

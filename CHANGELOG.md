@@ -4,6 +4,8 @@
 
 - Bottled Shaders with an upscaler (DLSS, FSR): no dark rectangle on the wall beside an open
   door, and the room seen through it is no longer too bright.
+- With Helios: rain and snow fall in the street seen through an open doorway from indoors, and
+  the street's rain is heard there.
 
 ## 0.11.2
 

@@ -650,6 +650,11 @@ the end. These were expensive to find. Add new ones in the same change that need
   - The occlusion map (ID 26175, from `RenderPlayerView` after the shadow masks) is drawn every
     frame indoors too, from the main view's cull roots, as long as the weather has rain or snow.
     ID 26176 switches it (and clears it once).
+  - The update makes the shape anew (the old one becomes `lastPrecip`) only when `Sky::flags` bit 0
+    or 1 is set; `ForceWeather` (ID 26243) sets 1. Its `ResetWeather` (ID 26242) first takes both
+    shapes away (ID 26180). The shape comes from `currentWeather->precipitationData` (MNAM): none, no shape.
+  - Weathers keep no editor ID at runtime (`GetFormEditorID` is empty); `StreetWeather` reads them
+    from the plugins' WTHR groups (22 ms for 209 weathers).
   - Rain writes no depth: a picture put over the main view later covers the rain in front of it.
   - The shape's world bound is a point at the camera: the vertex shader spreads the drops over the
     cube. Drawn by `BSParticleShader` (vtable SE 305811 / AE 255421; `SetupGeometry`, slot 6, only

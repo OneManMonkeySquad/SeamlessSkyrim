@@ -16,6 +16,7 @@
 #include "Portal/PortalManager.h"
 #include "Portal/PortalRender.h"
 #include "Portal/RemoteCell.h"
+#include "Portal/StreetWeather.h"
 #include "Portal/Travel.h"
 #include "Probe.h"
 
@@ -1608,6 +1609,7 @@ namespace Bridge
 				 json  result{ { "mode", sky ? static_cast<int>(sky->mode.underlying()) : -1 }, { "precip", precip != nullptr },
 					 { "density", precip ? json{ precip->currentParticleDensity, precip->lastParticleDensity, precip->lastCubeSize } : json() },
 					 { "weather", sky && sky->currentWeather ? std::format("{:08X}", sky->currentWeather->GetFormID()) : "" },
+					 { "streetWeather", sky && sky->currentWeather ? std::format("{:08X}", Portal::StreetWeather::Outdoor(sky->currentWeather)->GetFormID()) : "" },
 					 { "wind", sky ? json{ sky->windSpeed, sky->windAngle } : json() } };
 				 if (precip) {
 					 for (const auto& [name, geometry] : { std::pair{ "current", precip->currentPrecip.get() }, std::pair{ "last", precip->lastPrecip.get() } }) {
