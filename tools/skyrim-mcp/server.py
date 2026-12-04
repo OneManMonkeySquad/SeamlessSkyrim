@@ -1344,7 +1344,7 @@ def burst_reply(directory: Path, crop: list[float] | None) -> list[Any]:
     return [json.dumps(summary), Image(data=contact_sheet(images, ms, odd), format="jpeg")]
 
 
-@mcp.tool()
+@mcp.tool(structured_output=False)  # as frames_sheet
 def capture_frames(frames: int = 16, crop: list[float] | None = None, name: str = "burst") -> list[Any]:
     """Every one of the next `frames` presented frames (at most 60), as one contact sheet.
 
