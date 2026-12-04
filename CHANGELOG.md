@@ -31,6 +31,10 @@
   through with a loading screen when used, instead of staying shut.
 - Saving, or the street being readied while indoors, no longer sets off mods' scripts in the
   street or room behind a door as if the player had left and come back.
+- Walking through a door while it stands open, its leaf no longer jumps to the other side of the
+  doorway (the Sleeping Giant Inn, the Riverwood Trader).
+- For plugin authors: another plugin can push seamless doors open and shut itself, such as a door
+  that swings as the player walks into it (docs/DOOR-DRIVE.md).
 
 ## 0.11.2
 

@@ -10,6 +10,7 @@
 #include "Portal/CullingProcess.h"
 #include "Portal/Pristine.h"
 #include "Portal/DoorPair.h"
+#include "Portal/DoorDriveApi.h"
 #include "Portal/DoorUse.h"
 #include "Portal/DoorwaySnapshot.h"
 #include "Portal/ItemTravel.h"
@@ -762,6 +763,25 @@ namespace
 		return std::clamp(a_t + (a_wanted ? step : -step), 0.0f, 1.0f);
 	}
 
+	// Door drive: the swing progress (SwingStep's a_t) at which a_door's opening animation stands
+	// a_amount open. A driven door keeps its progress so, not the amount itself: let go, its own
+	// swing took the amount for a progress and jumped (shutting from elsewhere along its animation).
+	float DrivenProgress(RE::TESObjectREFR* a_door, float a_amount)
+	{
+		if (a_amount <= 0.0f || a_amount >= 1.0f) {
+			return a_amount;
+		}
+		float best = a_amount, bestOff = FLT_MAX;
+		for (int i = 1; i < 200; ++i) {
+			const float t = static_cast<float>(i) / 200.0f;
+			if (const float off = std::abs(SwingEase(a_door, t, true) - a_amount); off < bestOff) {
+				bestOff = off;
+				best = t;
+			}
+		}
+		return best;
+	}
+
 	bool openDoorOpening = false;  // the direction of openDoorSwing (SwingStep)
 
 	// A door outdoors, also one whose exterior cell isn't loaded (a persistent door, a game loaded
@@ -823,6 +843,11 @@ namespace
 	// Either door of the pair is locked. Such a pair is a portal only where the player gets through
 	// all the same (LockedForPlayer), and opens only when they use it: standing open by itself, a
 	// locked house's door was open from inside and shut from the street.
+	// Door drive (DoorDriveApi.h): a companion plugin pushes the player's doors open and shut. The
+	// player's use of a seamless door does nothing then, and a house door set to stand open always
+	// doesn't: it is pushed like any other (snapped open, it fought the companion's push).
+	bool doorDriver = false;
+
 	bool PairLocked(RE::TESObjectREFR* a_door, RE::FormID a_linked)
 	{
 		auto* linked = Lookup(a_linked);
@@ -849,7 +874,7 @@ namespace
 		const bool outdoors = Outdoors(a_door);
 		const auto key = Portal::Doors::CorrectionDoor(a_door->GetFormID(), outdoors, a_linked, a_linkedOutdoors);
 		return (outdoors && a_linkedOutdoors) ||
-		       (!StreetShownLive(a_door, a_linkedOutdoors) && Portal::Doors::AlwaysOpen(key));
+		       (!doorDriver && !StreetShownLive(a_door, a_linkedOutdoors) && Portal::Doors::AlwaysOpen(key));
 	}
 
 	bool OpenFromAfar(RE::TESObjectREFR* a_door, RE::TESObjectREFR* a_linked)
@@ -867,8 +892,8 @@ namespace
 		}
 		const bool outdoors = Outdoors(a_door);
 		const auto key = Portal::Doors::CorrectionDoor(a_door->GetFormID(), outdoors, a_linked, a_linkedOutdoors);
-		return Portal::DoorUse::GetForce() == Portal::DoorUse::Force::kNone && !PairLocked(a_door, a_linked) && !a_door->IsActivationBlocked() && Portal::Doors::AlwaysOpen(key) &&
-		       SpaceShown(a_door->GetFormID());
+		return Portal::DoorUse::GetForce() == Portal::DoorUse::Force::kNone && !PairLocked(a_door, a_linked) && !a_door->IsActivationBlocked() && !doorDriver &&
+		       Portal::Doors::AlwaysOpen(key) && SpaceShown(a_door->GetFormID());
 	}
 
 	bool StandsOpen(RE::TESObjectREFR* a_door, RE::TESObjectREFR* a_linked)
@@ -876,10 +901,38 @@ namespace
 		return StandsOpen(a_door, a_linked->GetFormID(), Outdoors(a_linked));
 	}
 
+	// ---- door drive (DoorDriveApi.h) ----------------------------------------------------------
+	// A companion plugin pushes the pair at the player open and shut itself: how far open, and
+	// (Doors::LatchSwing) the space it opens into. One pair at a time: the player's.
+	struct Drive
+	{
+		RE::FormID a = 0, b = 0;
+		float      amount = 0.0f;
+		bool       on = false;
+	};
+	Drive drive;
+
+	std::optional<float> DrivenAmount(RE::FormID a_door, RE::FormID a_linked)
+	{
+		if (drive.on && ((drive.a == a_door && drive.b == a_linked) || (drive.a == a_linked && drive.b == a_door))) {
+			return drive.amount;
+		}
+		return std::nullopt;
+	}
+
+	// The door last swung for the portal (OpenDoor or the primary merged room) and how far.
+	struct ShownSwing
+	{
+		RE::FormID door = 0;
+		float      amount = 0.0f;
+	};
+	ShownSwing shownSwing;
+
 	// The pair's doors are to be open now.
 	bool Wanted(RE::TESObjectREFR* a_door, RE::FormID a_linked, bool a_linkedOutdoors)
 	{
-		return !a_door->IsActivationBlocked() && (StandsOpen(a_door, a_linked, a_linkedOutdoors) || Portal::DoorUse::Used(a_door->GetFormID()) || Portal::DoorUse::Used(a_linked));
+		return !a_door->IsActivationBlocked() && (StandsOpen(a_door, a_linked, a_linkedOutdoors) || Portal::DoorUse::Used(a_door->GetFormID()) || Portal::DoorUse::Used(a_linked) ||
+		                                           DrivenAmount(a_door->GetFormID(), a_linked).value_or(0.0f) > 0.0f);
 	}
 
 	bool Wanted(RE::TESObjectREFR* a_door, RE::TESObjectREFR* a_linked)
@@ -910,6 +963,9 @@ namespace
 		const auto portal = GetActive();
 		const bool gate = here && !here->IsInteriorCell() && portal && portal->cell && !portal->cell->IsInteriorCell();
 		auto*      linked = portal ? Lookup(portal->linkedDoor) : nullptr;
+		if (portal) {
+			Portal::Doors::MatchHinges(*portal);  // both sides' doors hinge on one jamb
+		}
 		const bool farSwings = gate && linked && OpensAway(a_door, linked);
 		auto*      swungDoor = farSwings ? linked : a_door;
 		const auto swung = swungDoor->GetFormID();
@@ -931,6 +987,15 @@ namespace
 		if (doorWanted && wasShut && linked && OpenFromAfar(a_door, linked)) {
 			openDoorSwing = 1.0f;  // stands open: never seen opening
 		}
+		const auto driven = linked ? DrivenAmount(a_door->GetFormID(), linked->GetFormID()) : std::nullopt;
+		if (driven) {
+			openDoorSwing = DrivenProgress(timed, *driven);
+			openDoorOpening = true;
+		} else if (linked && openDoorSwing <= 0.0f) {
+			Portal::Doors::LatchSwing(a_door->GetFormID(), linked->GetFormID(), 0);  // let go and shut: its own way again
+		}
+		const float swingAmount = driven ? *driven : SwingEase(timed, openDoorSwing, openDoorOpening);
+		shownSwing = { a_door->GetFormID(), openDoorSwing <= 0.0f ? 0.0f : swingAmount };
 		openDoorShapes.clear();
 		if (openDoorSwing <= 0.0f) {
 			// Swung shut: an ordinary door again, solid, a gate shown. The portal isn't drawn on
@@ -963,12 +1028,12 @@ namespace
 		if (farSwings) {
 			// Into the space behind, in its own coordinates (the portal pass draws it where it is).
 			if (const auto mapping = Portal::Doors::TryCompute(*portal)) {
-				Portal::Doors::Swing(linked, mapping->toLinked.rotate * mapping->inward, SwingEase(timed, openDoorSwing, openDoorOpening), settings);
+				Portal::Doors::Swing(linked, mapping->toLinked.rotate * mapping->inward, swingAmount, settings);
 			}
 		} else if (!hide) {
 			const bool away = !gate && linked && OpensAway(a_door, linked);
 			const auto into = away ? a_inward : a_inward * -1.0f;
-			Portal::Doors::Swing(a_door, RE::NiPoint3{ into.x, into.y, 0.0f }, SwingEase(timed, openDoorSwing, openDoorOpening), settings);
+			Portal::Doors::Swing(a_door, RE::NiPoint3{ into.x, into.y, 0.0f }, swingAmount, settings);
 			Portal::Doors::LeafShapes(a_door, openDoorShapes);
 		} else {
 			Portal::Doors::Unswing(a_door->GetFormID());
@@ -2658,6 +2723,9 @@ namespace
 					ForgetPlayerUse(id, linked->GetFormID());
 					BeforeEngineTrip(a_target);
 					return func(a_door, a_target, a_activator, a_arg3, a_object, a_count);
+				}
+				if (doorDriver && !a_target->IsLocked()) {
+					return true;  // pushed open by walking into it (door drive), not used
 				}
 				if (StandsOpen(a_target, linked)) {
 					logger::info("portal: door {:08X} used: stands open", id);
@@ -4839,6 +4907,7 @@ namespace Portal::Manager
 				return;
 			}
 			const auto& mapping = *found;
+			Doors::MatchHinges(a_portal);  // before the first Swing of the pair
 			auto*       source = Lookup(a_portal.sourceDoor);
 			auto*       linked = Lookup(a_portal.linkedDoor);
 			const bool primary = a_slot == 0;
@@ -4879,11 +4948,22 @@ namespace Portal::Manager
 			if (a_wanted && wasShut && OpenFromAfar(source, linked)) {
 				a_room.swing = 1.0f;  // stands open: never seen opening
 			}
+			const auto driven = DrivenAmount(source->GetFormID(), linked->GetFormID());
+			if (driven) {
+				a_room.swing = DrivenProgress(swung, *driven);
+				a_room.opening = true;
+			} else if (a_room.swing <= 0.0f) {
+				Doors::LatchSwing(source->GetFormID(), linked->GetFormID(), 0);  // let go and shut: its own way again
+			}
+			const float swingAmount = driven ? *driven : SwingEase(swung, a_room.swing, a_room.opening);
+			if (primary) {
+				shownSwing = { source->GetFormID(), a_room.swing <= 0.0f ? 0.0f : swingAmount };
+			}
 			// Shut, the doorway is a door again: solid, nothing to walk into.
 			const bool shut = a_room.swing <= 0.0f;
 			Doors::Open(source, a_room.sourceDoor, false, false, shut);
 			Doors::Open(linked, a_room.linkedDoor, true, false, shut);
-			Doors::Swing(swung, RE::NiPoint3{ swingInto.x, swingInto.y, 0.0f }, SwingEase(swung, a_room.swing, a_room.opening), settings);
+			Doors::Swing(swung, RE::NiPoint3{ swingInto.x, swingInto.y, 0.0f }, swingAmount, settings);
 			Doors::LeafShapes(source, a_room.doorShapes);
 			if (primary) {
 				std::vector<float> leaves;
@@ -5976,4 +6056,73 @@ namespace
 	}
 }
 
+// ---- door drive: see Portal/DoorDriveApi.h and docs/DOOR-DRIVE.md ----------------------------------------
 
+extern "C" __declspec(dllexport) void SeamlessPortal_SetDoorDriver(bool a_on)
+{
+	doorDriver = a_on;
+	logger::info("portal: door drive {}", a_on ? "on: doors are pushed, not used" : "off");
+}
+
+extern "C" __declspec(dllexport) void SeamlessPortal_DriveDoor(std::uint32_t a_door, std::uint32_t a_linked, std::uint32_t a_into, float a_amount)
+{
+	Portal::Doors::LatchSwing(a_door, a_linked, a_into);
+	if (a_amount < 0.0f) {
+		if (DrivenAmount(a_door, a_linked)) {
+			drive.on = false;
+		}
+		return;
+	}
+	drive = { a_door, a_linked, std::min(a_amount, 1.0f), true };
+}
+
+extern "C" __declspec(dllexport) bool SeamlessPortal_DoorInfo(SeamlessDoorInfo* a_out)
+{
+	SEAMLESS_ASSERT(a_out->version == kSeamlessDoorInfoVersion);
+	const auto portal = GetActive();
+	if (!portal) {
+		return false;
+	}
+	auto* source = Lookup(portal->sourceDoor);
+	auto* linked = Lookup(portal->linkedDoor);
+	if (!source || !source->Get3D() || !linked) {
+		return false;
+	}
+	const auto mapping = Portal::Doors::TryCompute(*portal);
+	if (!mapping) {
+		return false;
+	}
+	*a_out = {};
+	a_out->version = kSeamlessDoorInfoVersion;
+	a_out->sourceDoor = portal->sourceDoor;
+	a_out->linkedDoor = portal->linkedDoor;
+	a_out->ready = remote.merged || Portal::Manager::PortalPassShown();
+	auto* here = source->GetParentCell();
+	a_out->gate = here && !here->IsInteriorCell() && portal->cell && !portal->cell->IsInteriorCell();
+	a_out->locked = source->IsLocked() || linked->IsLocked();
+	a_out->amount = shownSwing.door == portal->sourceDoor ? shownSwing.amount : 0.0f;
+	const auto settings = Portal::Doors::CorrectionDoor(source, linked)->GetFormID();
+	a_out->swingDegrees = Portal::Doors::SwingDegrees(settings);
+	a_out->opensInto = OpensAway(source, linked) ? portal->linkedDoor : portal->sourceDoor;
+	const auto put = [](float* a_to, const RE::NiPoint3& a_p) {
+		a_to[0] = a_p.x;
+		a_to[1] = a_p.y;
+		a_to[2] = a_p.z;
+	};
+	put(a_out->center, mapping->sourceCenter);
+	put(a_out->inward, mapping->inward);
+	a_out->halfWidth = mapping->halfWidth;
+	a_out->halfHeight = mapping->halfHeight;
+	a_out->halfDepth = mapping->halfDepth;
+	for (const auto& edge : Portal::Doors::LeafEdges(source)) {
+		if (a_out->leafCount == std::size(a_out->leaves)) {
+			break;
+		}
+		auto& leaf = a_out->leaves[a_out->leafCount++];
+		put(leaf.hinge, edge.hinge);
+		put(leaf.freeEnd, edge.freeEnd);
+		leaf.halfHeight = edge.halfHeight;
+		leaf.halfThickness = edge.halfThickness;
+	}
+	return true;
+}
