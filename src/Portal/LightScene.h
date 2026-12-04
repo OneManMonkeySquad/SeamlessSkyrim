@@ -10,7 +10,7 @@ namespace Portal::LightScene
 {
 	inline constexpr std::uint32_t kSlot = 3;
 
-	// A scene to attach a space under (a retired one, or new), not registered (not drawn) until Show.
+	// A new scene to attach a space under, not registered (not drawn) until Show.
 	[[nodiscard]] RE::NiPointer<RE::ShadowSceneNode> Create();
 
 	// The scene registered in slot 3: the shown space's, or an empty one while none is shown.
@@ -19,11 +19,11 @@ namespace Portal::LightScene
 	void Show(RE::ShadowSceneNode* a_scene);
 	[[nodiscard]] bool Shown(const RE::ShadowSceneNode* a_scene);
 
-	// a_scene's space was released: its lights, light queues and object lists emptied, unregistered
-	// if shown, and kept alive for the next Create, never freed. Render passes cached on the
-	// released shapes keep pointing at its sun light; freed after eight releases, a portal pass
-	// crashed in the lighting shader's setup reading that light (BSLightingShader::SetupGeometry,
-	// ID 107300 + 0x595). So there are as many scenes as spaces were ever attached at once.
+	// a_scene's space was released: its lights and object lists emptied, unregistered if shown,
+	// and kept alive, never freed. Render passes cached on the released shapes keep pointing at
+	// its sun light; freed after eight releases, a portal pass crashed in the lighting shader's
+	// setup reading that light (BSLightingShader::SetupGeometry, ID 107300 + 0x595). Costs one light
+	// scene per space attached.
 	void Retire(RE::NiPointer<RE::ShadowSceneNode> a_scene);
 
 	// a_scene's lights and object lists emptied.
