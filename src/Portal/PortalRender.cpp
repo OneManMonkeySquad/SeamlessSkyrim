@@ -444,9 +444,14 @@ namespace
 	// The engine hands the emitter the wind only when its speed changes; here it does every frame,
 	// or the rain kept the room's angle on walking out and the street's on walking in.
 	// A weather a mod puts in the sky indoors in place of the outdoors' (StreetWeather) has no rain:
-	// the update is given the outdoor one. It makes the rain's shape anew only when the sky's
-	// weather is changed (Sky::flags bits 0 and 1; ForceWeather sets 1): it is told so when the
+	// the update is given the outdoor one, with the street merged and outdoors, where the mod puts
+	// the outdoor weather back only a moment after walking out. It makes the rain's shape anew only
+	// when the sky's weather is changed (Sky::flags bits 0 and 1; ForceWeather sets 1): it is told so when the
 	// weather it is given changes or its shape is gone, and not when only the sky's weather changed.
+	// The wind's angle is rolled anew from the weather's direction and range whenever the sky's
+	// weather changes (ID 26234, on those bits): the mod's swaps on walking in and out turned the
+	// rain twice, through the doorway one way, outside another. While the weather given stays the
+	// same, so does the angle.
 	struct PrecipitationUpdateHook
 	{
 		static void Thunk(RE::Precipitation* a_precip, float a_delta)
@@ -458,17 +463,16 @@ namespace
 			const auto     flags = sky->flags;
 			auto* const    current = sky->currentWeather;
 			auto* const    last = sky->lastWeather;
-			float          angle = sky->windAngle;
-			if (Portal::Manager::StreetMerged() && ::Render::Backend::MasksPrecipitation()) {
+			const bool     merged = Portal::Manager::StreetMerged() && ::Render::Backend::MasksPrecipitation();
+			if (merged || !RE::TES::GetSingleton()->interiorCell) {
 				sky->currentWeather = Portal::StreetWeather::Outdoor(current);
 				sky->lastWeather = last ? Portal::StreetWeather::Outdoor(last) : nullptr;
+			}
+			if (merged) {
 				sky->mode = RE::Sky::Mode::kFull;
 				// The engine's own wind step, the one Sky::Update has inlined.
 				static REL::Relocation<void(RE::Sky*)> updateWind{ REL::RelocationID(25687, 26234) };
 				updateWind(sky);
-				angle = sky->windAngle;
-				const auto wind = Portal::Manager::StreetPlacement().rotate * RE::NiPoint3{ std::cos(angle), std::sin(angle), 0.0f };
-				sky->windAngle = std::atan2(wind.y, wind.x);
 			}
 			const bool replaced = sky->currentWeather != current;
 			if (replaced || replacedBefore) {
@@ -480,9 +484,18 @@ namespace
 				} else {
 					sky->flags.reset(kWeatherChanged, kWeatherForced);
 				}
+				if (sky->currentWeather == given) {
+					sky->windAngle = givenAngle;
+				}
 			}
 			given = sky->currentWeather;
+			givenAngle = sky->windAngle;
 			replacedBefore = replaced;
+			const float angle = sky->windAngle;
+			if (merged) {
+				const auto wind = Portal::Manager::StreetPlacement().rotate * RE::NiPoint3{ std::cos(angle), std::sin(angle), 0.0f };
+				sky->windAngle = std::atan2(wind.y, wind.x);
+			}
 			sky->flags.set(RE::Sky::Flags::kUpdateWind);
 			original(a_precip, a_delta);
 			sky->windAngle = angle;
@@ -492,8 +505,10 @@ namespace
 			sky->lastWeather = last;
 		}
 
-		// The weather the last update was given, and whether it was the outdoor one in place of the sky's.
+		// The weather the last update was given, its wind's angle (the sky's, not turned into the room),
+		// and whether it was the outdoor one in place of the sky's.
 		static inline RE::TESWeather* given = nullptr;
+		static inline float           givenAngle = 0.0f;
 		static inline bool            replacedBefore = false;
 
 		// Called from two places (Sky::Update and ID 26222), so the function itself is redirected:
