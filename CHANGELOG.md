@@ -2,10 +2,13 @@
 
 ## Latest
 
+## 0.12.1
+
 - With Community Shaders: 21 MB of graphics memory no longer lost every time the player leaves a
   room, through a doorway or a loading screen.
 - With a plugin that pushes doors open: a door's scripts run once, not twice, when the player
   uses it and walks through, and such a plugin made for another release no longer crashes the game.
+- Less memory lost with every room or street shown behind a door.
 
 ## 0.12.0
 
