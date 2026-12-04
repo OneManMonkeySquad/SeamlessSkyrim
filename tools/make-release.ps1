@@ -128,10 +128,25 @@ foreach ($json in Get-ChildItem -LiteralPath (Join-Path $repo "package\$plugins\
 	$files["Core\$plugins\SeamlessSkyrim_Translations\$($json.Name)"] = $json.FullName
 }
 
+function Get-Version([string]$Path, [string]$Pattern) {
+	$found = Select-String -LiteralPath $Path -Pattern $Pattern | Select-Object -First 1
+	if (-not $found) { throw "No version in $Path (looked for: $Pattern)." }
+	return [int]$found.Matches[0].Groups[1].Value
+}
+# The plugin refuses a patch whose DLL or Seamless.hlsli says another version (Render/ShaderData.h):
+# one left behind at a bump would turn the shipped patch off.
+$shaderDataVersion = Get-Version (Join-Path $repo 'src\Render\ShaderData.h') 'kShaderDataVersion = (\d+);'
+if ((Get-Version (Join-Path $repo 'shaders\Common\Seamless.hlsli') '^#define SEAMLESS_VERSION (\d+)') -ne $shaderDataVersion) {
+	throw "SEAMLESS_VERSION in shaders\Common\Seamless.hlsli isn't kShaderDataVersion ($shaderDataVersion) of src\Render\ShaderData.h."
+}
+
 foreach ($fork in $forks) {
 	$csDll = Join-Path $fork.Path 'build\ALL\Release\CommunityShaders.dll'
 	Assert-Newer $csDll (Join-Path $fork.Path 'src')
 	$files["$($fork.Folder)\$plugins\CommunityShaders.dll"] = $csDll
+	if ((Get-Version (Join-Path $fork.Path 'src\XSEPlugin.cpp') 'kSeamlessVersion = (\d+);') -ne $shaderDataVersion) {
+		throw "kSeamlessVersion in $($fork.Path)\src\XSEPlugin.cpp isn't kShaderDataVersion ($shaderDataVersion): bump it and build."
+	}
 
 	# The plugin and every base's shaders read the same layout: a copy left behind after an edit
 	# draws doorways from the wrong fields.

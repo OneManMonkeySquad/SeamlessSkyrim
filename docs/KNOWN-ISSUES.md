@@ -21,7 +21,9 @@
   - Every attach leaks a light scene and two accumulators (`LightScene::Retire`, `retiredAccumulators`); own render targets and shadow map copies are never released, a failed allocation asserts
   - Portal pass: freed render passes are told apart by the shader's vtable only (`PassLooksValid`); the cause of freed passes in the list isn't known
   - AE builds not read off (1.6.640, 1.6.1130, 1.6.1179) get 1.6.1170's offsets and stop at startup at the first site that differs, now with a message box naming the game version and site; sites are checked and patched one by one, so the stop can't become "plugin off"
+  - The patch's version is read off its DLL and `Seamless.hlsli` only: its other shaders (`Lighting.hlsl` and the rest) left from another release by a lost file conflict go unnoticed; they fail to compile (the game's shader drawn, doorways dark) or read the data as their release did
   - Walking through a door that stands open sends no activation: scripts on the player's use of that door don't run; a door blocked by script, not locked, can be opened by an NPC and walked through
   - `Prewarm` attaches and detaches each street cell beyond the shown ones, and every save detaches and re-attaches what is shown: attach/detach events for their references, not in EVENTS.md
   - Doorway pictures are read from and written to disk inside the frame; `PersistentIn` walks the worldspace's persistent cell four times a second
+- The patch version check was run in game only with matching versions (Bottled Shaders: backend chosen, log names version 1); the refused patch (message box, menu line, backend None) and the 1.9.1 and 2.0 cache digest (`ShaderSourcesDigest`) are built, not run
 - The street's Sky Sync sunlight seen from inside (`SeamlessPortal_StreetSunlight`) was checked in game on Open Shaders only; the Community Shaders 1.9.1, 2.0 and Bottled Shaders ports are built, not run

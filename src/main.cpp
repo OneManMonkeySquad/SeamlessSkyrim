@@ -4,6 +4,7 @@
 #include "Portal/NpcTravel.h"
 #include "Portal/PortalManager.h"
 #include "Portal/Travel.h"
+#include "Render/Backend.h"
 #include "UI/Menu.h"
 #include "Probe.h"
 
@@ -56,9 +57,11 @@ namespace
 		case SKSE::MessagingInterface::kPostLoadGame:
 			Probe::DumpWorldState("game loaded");
 			Portal::Manager::EnterRoomAfterLoad();
+			Render::Backend::ReportPatchMismatch();
 			break;
 		case SKSE::MessagingInterface::kNewGame:
 			Probe::DumpWorldState("game loaded");
+			Render::Backend::ReportPatchMismatch();
 			break;
 		default:
 			break;

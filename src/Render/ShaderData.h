@@ -5,6 +5,14 @@
 // this struct and shaders/Common/Seamless.hlsli, which must match it, and no shader base's DLL.
 namespace Render
 {
+	// What the plugin and a patch must agree on to work together: this layout, the meaning of its
+	// fields and of the fork's SeamlessPortal_* exports. A player can end up with a patch of another
+	// release (an installer option kept, Community Shaders reinstalled over part of it), whose
+	// shaders would read this block by another layout. Bumped with any change to them, here, as
+	// SEAMLESS_VERSION in shaders/Common/Seamless.hlsli and as kSeamlessVersion in every fork's
+	// XSEPlugin.cpp (make-release.ps1 checks they agree).
+	inline constexpr int kShaderDataVersion = 1;
+
 	struct Float4
 	{
 		float x = 0.0f, y = 0.0f, z = 0.0f, w = 0.0f;

@@ -15,6 +15,8 @@
 - An NPC killed or knocked down while walking through a doorway falls where it is, instead of
   being moved on past the door.
 - The mod's log is no longer written to disk line by line during play.
+- A shader patch from another release than the mod is reported in game instead of showing wrong
+  light in doorways. Community Shaders 1.9.1 and 2.0 compile their shaders again after an update.
 - With Helios: the street seen through an open doorway from indoors has its sun, rain and snow
   as outside, and its rain is heard there.
 

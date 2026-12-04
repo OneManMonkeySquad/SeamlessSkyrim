@@ -30,8 +30,9 @@ features` in the fork lists them):
 - `Data/Shaders/DeferredCompositeCS.hlsl`
 - `Data/Shaders/IBL/IBL.hlsli`
 
-After changing an include (`Common/*.hlsli`) the shader cache must be cleared, and the shaders
-then compile for minutes: BUILD.md, "Community Shaders fork".
+After changing an include (`Common/*.hlsli`) the shaders compile again for minutes: every base
+notices it now (1.9.1 and 2.0 through `ShaderSourcesDigest`, below). BUILD.md, "Community Shaders
+fork".
 
 ## On Community Shaders 2.0
 
@@ -213,8 +214,8 @@ Shaders. Where it differs from 2.0:
 
 ## What the shaders read of SeamlessSkyrim
 
-The DLL doesn't know these fields. Three things carry them, and a new field needs none changed in
-any base:
+The DLL doesn't know these fields. Three things carry them, and a new field changes none in any
+base, only the version below:
 
 - **The data:** `float4 SeamlessData[64]`, the last field of the `SharedData` cbuffer (b5). The
   plugin sends it whole, `SeamlessPortal_SetShaderData(int view, const float*, int float4s)`: view 0
@@ -239,18 +240,33 @@ any base:
 Not a constant buffer or texture slot of the plugin's own: across the four bases every `b` slot is
 taken somewhere (b3, b7, b8, b13) and Bottled Shaders uses textures up to t127.
 
+**The version:** one number, `Render::kShaderDataVersion` (`src/Render/ShaderData.h`), repeated
+as `#define SEAMLESS_VERSION` in `Seamless.hlsli` and as `kSeamlessVersion` in each base's
+`src/XSEPlugin.cpp` (export `SeamlessPortal_Version`). Bump all of them, and build every base,
+with any change to the data's layout or a field's meaning, or to an export's signature or meaning.
+The plugin reads the DLL's through the export and the include's from the installed
+`Data/Shaders/Common/Seamless.hlsli` (where the shaders are compiled from, relative to the working
+directory as Community Shaders reads it), and drives the patch only when both equal its own; else
+the backend is None and the player is told (RENDER-BACKENDS.md). A player gets a patch of another
+release when an installer choice was kept from an older install or Community Shaders was
+reinstalled over part of it; its shaders would read the block by another layout. A patch from
+before the version (0.11.2 and earlier) has neither and counts as older. `make-release.ps1` stops
+when one of them differs.
+
 Carrying the patch to a new base: copy the include, add the cbuffer field and the shift, and redo
 the call sites in the shaders below and the DLL changes that aren't shader fields.
 
 ## DLL
 
 Exports used by SeamlessSkyrim (looked up with `GetProcAddress`). `SeamlessPortal_SetShaderData`
-is what makes a Community Shaders the fork; one with `SeamlessPortal_BeginPass` and without it is
-an older release's patch, and the backend is off. In the table, a row named `Backend::...` is no
-export: it is a field of the shader data, set through `Render::Backend`.
+or `SeamlessPortal_BeginPass` (before 0.8) makes a Community Shaders a patch; the version (above)
+whether it is used. `SetShaderData`, `BeginPass`, `EndPass` and `SetInteriorSun`, which every
+base's patch of this version has, are asserted at startup and called without a check. In the table, a row named `Backend::...` is no export: it is a
+field of the shader data, set through `Render::Backend`.
 
 | Export | Purpose |
 |---|---|
+| `int SeamlessPortal_Version()` | `kSeamlessVersion` (above). |
 | `SeamlessPortal_SetShaderData(int view, const float*, int)` | Above. |
 | `bool SeamlessPortal_StreetIBL()` | `IBL::SeamlessStreetIBL()`: the street merged into an interior can take the sky's IBL; the plugin then sends `SeamlessParams.w` 2. |
 | `SeamlessPortal_ColorToWorking(float[3])` | 2.0 and Bottled Shaders only: a colour of the game's into Linear Lighting's working space. |
@@ -357,6 +373,15 @@ Changes by file:
 - `src/Features/SkySync.cpp/.h`: `SeamlessStreetSunlight` and the `seamlessStreet` mode of `Update`
   (see `SeamlessPortal_StreetSunlight`).
 - `src/XSEPlugin.cpp`: the exports.
+- `src/ShaderCache.cpp` (1.9.1 and 2.0 only): `ShaderSourcesDigest`, a hash of every `.hlsl` and
+  `.hlsli` under `Data/Shaders`, kept in `ShaderCache\Info.ini` (`[SeamlessSkyrim] ShaderSources`);
+  `ValidateDiskCache` drops the cache when it differs. Upstream keeps a compiled shader while its
+  own `.hlsl` is older than it: a changed include went unnoticed, and so did a release's files,
+  which unpack with the time they were last edited, not installed. After an update the shaders
+  then read SeamlessSkyrim's data by the old layout. 1.9.1 then compiles everything again; 2.0
+  keeps its content store (keyed by the preprocessed source), so only what changed compiles.
+  Bottled Shaders (`ShaderDDC`) and Open Shaders (a per-shader digest of its source and includes)
+  key the cache by content already: not changed there.
 - `src/Features/InteriorSun.cpp/.h`: `seamlessSun` (see `SeamlessPortal_SetInteriorSun`).
   `IsSeamlessStreetShape`: the merged street's shapes keep their own sidedness in the shadow maps;
   drawn two-sided, the walls of the houses around the room shut out the room's own lights. And a

@@ -5,6 +5,8 @@
 #include "Render/Native.h"
 #include "Render/ShaderData.h"
 
+#include <fstream>
+
 namespace
 {
 	using Render::Backend::Kind;
@@ -13,9 +15,18 @@ namespace
 	std::string why = "not installed";  // how the choice came about, for the log and dump_world
 	bool        communityShadersLoaded = false;
 
+	// The SeamlessSkyrim patch of Community Shaders that is installed, as Render::kShaderDataVersion:
+	// its DLL's and its Seamless.hlsli's, 0 for a patch from before they were versioned.
+	int patchVersion = 0;
+	int includeVersion = 0;
+	// Set when the patch is another release's: what the player is told, in English (the menu's
+	// translations load only with the menu).
+	std::string patchMismatch;
+
 	// The fork's exports (docs/COMMUNITY-SHADERS-PATCH.md); absent ones stay null.
 	struct ForkApi
 	{
+		int (*version)() = nullptr;
 		void (*setShaderData)(int, const float*, int) = nullptr;
 		bool (*streetIBL)() = nullptr;
 		void (*colorToWorking)(float*) = nullptr;
@@ -42,6 +53,7 @@ namespace
 
 	void FindFork(HMODULE a_module)
 	{
+		Find(a_module, "SeamlessPortal_Version", fork.version);
 		Find(a_module, "SeamlessPortal_SetShaderData", fork.setShaderData);
 		Find(a_module, "SeamlessPortal_StreetIBL", fork.streetIBL);
 		Find(a_module, "SeamlessPortal_ColorToWorking", fork.colorToWorking);
@@ -209,6 +221,19 @@ namespace
 		return choice;
 	}
 
+	// Read where Community Shaders reads the shaders it compiles: relative to the working directory.
+	int IncludeVersion()
+	{
+		std::ifstream file("Data/Shaders/Common/Seamless.hlsli");
+		constexpr std::string_view kDefine = "#define SEAMLESS_VERSION ";
+		for (std::string line; std::getline(file, line);) {
+			if (line.starts_with(kDefine)) {
+				return std::stoi(line.substr(kDefine.size()));
+			}
+		}
+		return 0;
+	}
+
 	void UseNative(std::string a_why)
 	{
 		if (Render::Native::Install()) {
@@ -231,16 +256,35 @@ namespace Render::Backend
 		if (communityShaders) {
 			FindFork(communityShaders);
 		}
-		const bool isFork = fork.setShaderData != nullptr;
-		// Before 0.8 the patch took each value through an export of its own.
-		const bool oldFork = !isFork && fork.beginPass != nullptr;
+		// A patch of any release: before 0.8 it took each value through an export of its own.
+		const bool patched = fork.setShaderData || fork.beginPass;
+		if (patched) {
+			patchVersion = fork.version ? fork.version() : 0;
+			includeVersion = IncludeVersion();
+		}
+		// Not driven at all otherwise: its shaders would read the block by another layout, and its
+		// exports may mean something else or be missing.
+		const bool isFork = patched && patchVersion == kShaderDataVersion && includeVersion == kShaderDataVersion;
+		if (isFork) {
+			// Every base's patch of this version has them; called without a check.
+			SEAMLESS_ASSERT(fork.setShaderData && fork.beginPass && fork.endPass && fork.setInteriorSun);
+		} else if (patched) {
+			const bool older = patchVersion < kShaderDataVersion || includeVersion < kShaderDataVersion;
+			patchMismatch = std::format(
+				"Seamless Skyrim: its patch of Community Shaders is from {} release than the mod, so rooms behind open doors "
+				"aren't drawn into the world. Reinstall Seamless Skyrim and choose the patch for your shader mod "
+				"(Community Shaders, Bottled Shaders or Open Shaders) in the installer.",
+				older ? "an older" : "a newer");
+			logger::error("render: Community Shaders' SeamlessSkyrim patch is {} release's (its DLL's version {}, Data/Shaders/Common/Seamless.hlsli's {}, this plugin's {}): not used",
+				older ? "an older" : "a newer", patchVersion, includeVersion, kShaderDataVersion);
+		}
 		const auto choice = ReadChoice();
 		if (choice == "cs" || choice == "communityshaders") {
 			if (isFork) {
 				kind = Kind::kCommunityShaders;
 				why = "[Render] sBackend=cs";
 			} else {
-				why = oldFork          ? "[Render] sBackend=cs, but Community Shaders' SeamlessSkyrim patch is an older release's" :
+				why = patched          ? "[Render] sBackend=cs, but Community Shaders' SeamlessSkyrim patch is another release's" :
 				      communityShaders ? "[Render] sBackend=cs, but Community Shaders is not the SeamlessSkyrim fork" :
 				                         "[Render] sBackend=cs, but Community Shaders isn't loaded";
 			}
@@ -253,15 +297,30 @@ namespace Render::Backend
 			why = "[Render] sBackend=none";
 		} else if (isFork) {
 			kind = Kind::kCommunityShaders;
-			why = "the SeamlessSkyrim fork of Community Shaders is loaded";
+			why = std::format("the SeamlessSkyrim fork of Community Shaders is loaded (patch version {})", patchVersion);
 		} else if (communityShaders) {
 			// It replaces the game's shaders; the native backend's lighting doesn't reach them, and
 			// its mask has not been tried on them. sBackend=native tries anyway.
-			why = oldFork ? "Community Shaders' SeamlessSkyrim patch is an older release's: install this release's" : "Community Shaders is loaded but is not the SeamlessSkyrim fork";
+			why = patched ? "Community Shaders' SeamlessSkyrim patch is another release's: install this release's" : "Community Shaders is loaded but is not the SeamlessSkyrim fork";
 		} else {
 			UseNative(Render::Enb::Present() ? "no Community Shaders; ENB runs on the game's own shaders" : "no Community Shaders: the game's own shaders");
 		}
 		logger::info("render: backend {} ({})", Name(), why);
+	}
+
+	bool PatchMismatch()
+	{
+		return !patchMismatch.empty();
+	}
+
+	void ReportPatchMismatch()
+	{
+		// Once a session: the backend is chosen once, a message at every load would only nag.
+		static bool reported = false;
+		if (PatchMismatch() && !reported) {
+			reported = true;
+			RE::DebugMessageBox(patchMismatch.c_str());
+		}
 	}
 
 	bool GameShaders()
@@ -600,6 +659,9 @@ namespace Render::Backend
 			{ "canMerge", CanMerge() },
 			{ "communityShadersLoaded", communityShadersLoaded },
 			{ "communityShadersFork", fork.setShaderData != nullptr },
+			{ "patchVersion", patchVersion },
+			{ "patchIncludeVersion", includeVersion },
+			{ "pluginShaderDataVersion", kShaderDataVersion },
 			{ "mergedRooms", MergedRooms() },
 			{ "masksGates", CanMaskGate() },
 			{ "enb", Render::Enb::Describe() },

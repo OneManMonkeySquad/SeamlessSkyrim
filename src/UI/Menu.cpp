@@ -88,7 +88,9 @@ namespace
 		const bool available = Portal::Manager::HooksInstalled();
 
 		ImGui::TextWrapped("%s", T::Format("settings.rendering", Render::Backend::Name()).c_str());
-		if (available && !Render::Backend::CanMerge()) {
+		if (Render::Backend::PatchMismatch()) {
+			Wrapped("settings.patch_mismatch");
+		} else if (available && !Render::Backend::CanMerge()) {
 			Wrapped("settings.no_merge_renderer");
 		}
 

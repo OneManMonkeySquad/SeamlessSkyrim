@@ -57,7 +57,8 @@ tools\deploy-vortex-mod.ps1 -Build   # -Build: both DLLs first
 - `-RestoreStockCommunityShaders` puts stock 1.9.1 back into Vortex's own Community Shaders mod.
   A `cp` into the game's Data folder writes through Vortex's hard links into whichever mod owns
   the file, which is how the fork's files once ended up in the stock mod.
-- `-ClearShaderCache` after a change to a `Common/*.hlsli` (see below).
+- `-ClearShaderCache` empties `Data\ShaderCache`; no base needs it after a change to an include
+  any more (see below).
 - On this machine the mod is the release installed through Vortex, `SeamlessSkyrim 199801 0.3.0
   2026-11-22T15-32Z xDLPwUPH6`: pass it as `-ModName`. Builds only write into files already
   deployed, so a file the fork changed since that release never reaches the game until this script
@@ -95,6 +96,14 @@ tools\deploy-vortex-mod.ps1 -Build   # -Build: both DLLs first
   can't refuse Next. Not yet run in Vortex or MO2.
 - Each fork's branch must be on GitHub as built (SOURCE.txt links it): the script warns when the
   local branch differs from `fork/<branch>` (as last fetched).
+- A change to `src/Render/ShaderData.h`'s layout or meaning, or to a fork export's, bumps
+  `kShaderDataVersion` there, `SEAMLESS_VERSION` in `shaders/Common/Seamless.hlsli` (copied into
+  each fork) and `kSeamlessVersion` in each fork's `src/XSEPlugin.cpp`, and every fork is built
+  again: the plugin uses no patch whose version differs (COMMUNITY-SHADERS-PATCH.md, "The
+  version"). The script stops when one differs.
+- Files keep their last edit time in the archive (`Copy-Item`, `ZipFile`), and installers usually
+  unpack them with it: a cache that compares times (Community Shaders 1.9.1 and 2.0.1 stock) can be newer
+  than a file the update changed.
 - `LICENSE`, `SOURCE.txt` and `THIRD-PARTY-NOTICES.txt` at the archive's root, outside both
   options: the GPL text, the GitHub links to this repo and the fork (`-SourceUrl`, `-CsSourceUrl`),
   and the license of every library in both DLLs, gathered from each build tree's
@@ -105,10 +114,12 @@ tools\deploy-vortex-mod.ps1 -Build   # -Build: both DLLs first
 ## Community Shaders fork
 
 `tools\build.ps1 -CommunityShaders` does the two steps below. Its fork is 1.9.1's unless
-`-CsFork` names another: the game on this machine runs the Open Shaders fork (log
-`OpenShaders.log`; `-CsFork E:\projects\OpenShaders-Seamless-2.23`). The wrong fork's DLL in the
-game found the shader cache "outdated", emptied it and compiled everything anew (hours under 1.9.1;
-11 minutes back under Open Shaders). By hand: the build tree is
+`-CsFork` names another. Which base the game runs changes from session to session (Vortex): the
+newest of `CommunityShaders.log`, `BottledShaders.log` and `OpenShaders.log` in the SKSE log folder
+names it; check before deploying. The wrong fork's DLL in the game found the shader cache
+"outdated", emptied it and compiled everything anew (hours under 1.9.1; 11 minutes back under Open
+Shaders); Open Shaders' DLL over Bottled Shaders also rewrote `CommunityShaders\SettingsUser.json`
+and the game left silently at the main menu (shaders of Open Shaders' features missing). By hand: the build tree is
 `build/ALL` (Visual Studio generator), and only the `CommunityShaders` target is needed:
 
 ```sh
@@ -147,10 +158,10 @@ fork's `package/Shaders`, copy it over the game's file:
 cp package/Shaders/Utility.hlsl "/e/SteamLibrary/steamapps/common/Skyrim Special Edition/Data/Shaders/"
 ```
 
-- Community Shaders 1.9.1 and 2.0.1 only notice a change to a shader's own file. After
-  changing an include (`Common/*.hlsli`), delete that shader's folder under
-  `<game>\Data\ShaderCache\` (for example `Lighting`, `Utility`), or the old code keeps running.
-  Bottled Shaders 2.0.7 (upstream `dev`'s `ShaderDDC`, `ShaderCache\DDC\`) keys each compiled
+- Stock Community Shaders 1.9.1 and 2.0.1 only notice a change to a shader's own file. Their
+  patch drops the whole disk cache at startup when any `.hlsl` or `.hlsli` under `Data\Shaders`
+  differs (`ShaderSourcesDigest`, COMMUNITY-SHADERS-PATCH.md): under 1.9.1 every copied shader
+  then costs a full compile (hours); 2.0.1 compiles only what changed. Bottled Shaders 2.0.7 (upstream `dev`'s `ShaderDDC`, `ShaderCache\DDC\`) keys each compiled
   shader by a hash of its source and every include: it recompiles exactly the shaders an edited
   include reaches, so delete nothing there. Open Shaders 2.23.1 compiles all of them (~3200)
   before the main menu: 11-15 minutes after a change to a common include, so `game_launch` needs

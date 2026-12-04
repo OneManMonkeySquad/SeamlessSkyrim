@@ -55,8 +55,8 @@ param(
 	[string]$StockCsMod,
 	# The stock CommunityShaders.dll and .pdb of -CsBase.
 	[string]$StockCsBinaries = (Join-Path $CsFork 'original-1.9.1'),
-	# Delete the game's compiled shaders. Needed after a change to an include (Common\*.hlsli):
-	# Community Shaders only notices changes to a shader's own file.
+	# Delete the game's compiled shaders. The patched DLLs notice a changed include themselves; for
+	# a stock Community Shaders 1.9.1 or 2.0.1, which only notices changes to a shader's own file.
 	[switch]$ClearShaderCache
 )
 $ErrorActionPreference = 'Stop'
@@ -220,8 +220,8 @@ else { Write-Host 'Nothing changed in the mod.' }
 if ($removed) { Write-Host "Removed from the mod:`n  $($removed -join "`n  ")" }
 if ($looseRemoved) { Write-Host "Removed loose from the game's Data folder:`n  $($looseRemoved -join "`n  ")" }
 if ($restored) { Write-Host "Restored to stock in $(Split-Path $StockCsMod -Leaf):`n  $(($restored | ForEach-Object { [IO.Path]::GetRelativePath($StockCsMod, $_) }) -join "`n  ")" }
-if (-not $ClearShaderCache -and (@($written) + @($restored)) -match '\.hlsli$') {
-	Write-Host 'An include changed: run again with -ClearShaderCache, or Community Shaders keeps the old shaders.' -ForegroundColor Yellow
+if (-not $ClearShaderCache -and @($restored) -match '\.hlsli$') {
+	Write-Host 'A stock include was put back: run again with -ClearShaderCache, or stock Community Shaders keeps the patched shaders.' -ForegroundColor Yellow
 }
 if ($added.Count -eq $files.Count) {
 	Write-Host "New mod: restart Vortex so it lists '$ModName', enable it, make it load after Community Shaders and Skylighting, and deploy." -ForegroundColor Yellow

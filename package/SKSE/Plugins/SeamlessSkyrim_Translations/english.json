@@ -2,6 +2,7 @@
 	"settings.section": "Settings",
 	"settings.rendering": "Rendering: {}",
 	"settings.no_merge_renderer": "Rooms aren't drawn into the world with this renderer (see [Render] sBackend in SeamlessSkyrim.ini).",
+	"settings.patch_mismatch": "The installed patch of Community Shaders is from another release of Seamless Skyrim, so rooms aren't drawn into the world. Reinstall Seamless Skyrim and choose the patch for your shader mod in the installer.",
 	"settings.enabled": "Seamless doors",
 	"settings.enabled_unavailable": "Off for this session: set bEnabled=1 under [Portals] in SeamlessSkyrim.ini and restart the game.",
 	"settings.enabled_session": "For this session; to keep it off, set bEnabled=0 in SeamlessSkyrim.ini.",

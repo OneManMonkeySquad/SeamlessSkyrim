@@ -7,9 +7,9 @@ who does that.
 
 | Backend | When | What does the work |
 |---|---|---|
-| Community Shaders (fork) | `CommunityShaders.dll` with `SeamlessPortal_SetShaderData` (an older release's patch lacks it: None) | The fork's shaders (COMMUNITY-SHADERS-PATCH.md). |
+| Community Shaders (fork) | `CommunityShaders.dll` with the patch of this release: `SeamlessPortal_Version()` and `SEAMLESS_VERSION` in the installed `Data/Shaders/Common/Seamless.hlsli` both equal `Render::kShaderDataVersion` | The fork's shaders (COMMUNITY-SHADERS-PATCH.md). |
 | Native | No Community Shaders (vanilla shaders, and ENB, which runs on them) | `src/Render/NativeMask.cpp`, `src/Render/NativeLighting.cpp` |
-| None | A stock Community Shaders (no fork exports) | Nothing: no render-merge; the portal pass is drawn unclipped, with only the sun and ambient the portal code sets. Crossing without a loading screen works. |
+| None | A stock Community Shaders (no fork exports), or a patch of another release (either version differs, or is missing: 0.11.2 and earlier). The latter is logged as an error and shown once in a message box at the first game loaded, and in the menu | Nothing: no render-merge; the portal pass is drawn unclipped, with only the sun and ambient the portal code sets. Crossing without a loading screen works. |
 
 How many rooms can be merged at once (`Render::Backend::MergedRooms`): 4 with
 the fork, else 1. `SetMergedDoor` and

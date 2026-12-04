@@ -12,9 +12,10 @@
 //   rasterizer from clip distances a geometry shader of ours adds behind the engine's vertex
 //   shader (Render/NativeMask.cpp); the light by changing what the engine hands its lighting
 //   shader per draw (Render/NativeLighting.cpp).
-// - None: a stock Community Shaders without the fork's exports. It replaces the game's shaders
-//   and ignores what the native backend sets up, so seamless rendering is off; crossing doors
-//   without a loading screen still works.
+// - None: a stock Community Shaders without the fork's exports, or the fork's patch of another
+//   release (Render::kShaderDataVersion). It replaces the game's shaders and ignores what the
+//   native backend sets up, so seamless rendering is off; crossing doors without a loading screen
+//   still works.
 //
 // Chosen once at kDataLoaded, when every SKSE plugin is loaded. [Render] sBackend in
 // SeamlessSkyrim.ini overrides the choice (auto, cs, native, none).
@@ -31,6 +32,11 @@ namespace Render::Backend
 
 	[[nodiscard]] Kind        Current();
 	[[nodiscard]] const char* Name();
+	// A SeamlessSkyrim patch of Community Shaders of another release than this plugin is installed
+	// and not used (Render::kShaderDataVersion differs).
+	[[nodiscard]] bool PatchMismatch();
+	// Tells the player so in a message box, the first time a game is loaded or started.
+	void ReportPatchMismatch();
 	// The game's own shaders draw (no Community Shaders loaded, the fork or not).
 	[[nodiscard]] bool GameShaders();
 
