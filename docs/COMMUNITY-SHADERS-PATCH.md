@@ -271,6 +271,7 @@ field of the shader data, set through `Render::Backend`.
 | Export | Purpose |
 |---|---|
 | `int SeamlessPortal_Version()` | `kSeamlessVersion` (above). |
+| `bool SeamlessPortal_Running()` | `errors.empty()`: false when Community Shaders found a DLL it can't run with and installed none of its hooks. The plugin then uses the native backend. |
 | `SeamlessPortal_SetShaderData(int view, const float*, int)` | Above. |
 | `bool SeamlessPortal_StreetIBL()` | `IBL::SeamlessStreetIBL()`: the street merged into an interior can take the sky's IBL; the plugin then sends `SeamlessParams.w` 2. |
 | `SeamlessPortal_ColorToWorking(float[3])` | 2.0 and Bottled Shaders only: a colour of the game's into Linear Lighting's working space. |

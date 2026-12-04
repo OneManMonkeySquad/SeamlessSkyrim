@@ -2,6 +2,8 @@
 
 ## Latest
 
+- With a shader mod that switched itself off at an incompatible mod, the
+  street is seen through an open doorway instead of the closed door.
 - Community Shaders 2.0 and Bottled Shaders with Physical Sky: the street seen from indoors is no
   longer far too bright (white, with the whole screen following, in a room of Helios).
 

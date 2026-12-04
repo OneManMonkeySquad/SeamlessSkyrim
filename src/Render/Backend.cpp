@@ -13,7 +13,7 @@ namespace
 
 	Kind        kind = Kind::kNone;
 	std::string why = "not installed";  // how the choice came about, for the log and dump_world
-	bool        communityShadersLoaded = false;
+	bool        communityShadersLoaded = false;  // and drawing: not switched off at an incompatible DLL
 
 	// The SeamlessSkyrim patch of Community Shaders that is installed, as Render::kShaderDataVersion:
 	// its DLL's and its Seamless.hlsli's, 0 for a patch from before they were versioned.
@@ -27,6 +27,7 @@ namespace
 	struct ForkApi
 	{
 		int (*version)() = nullptr;
+		bool (*running)() = nullptr;
 		void (*setShaderData)(int, const float*, int) = nullptr;
 		bool (*streetIBL)() = nullptr;
 		void (*colorToWorking)(float*) = nullptr;
@@ -55,6 +56,7 @@ namespace
 	void FindFork(HMODULE a_module)
 	{
 		Find(a_module, "SeamlessPortal_Version", fork.version);
+		Find(a_module, "SeamlessPortal_Running", fork.running);
 		Find(a_module, "SeamlessPortal_SetShaderData", fork.setShaderData);
 		Find(a_module, "SeamlessPortal_StreetIBL", fork.streetIBL);
 		Find(a_module, "SeamlessPortal_ColorToWorking", fork.colorToWorking);
@@ -261,10 +263,18 @@ namespace Render::Backend
 	{
 		Render::Enb::Detect();
 		auto* communityShaders = ::GetModuleHandleW(L"CommunityShaders.dll");
-		communityShadersLoaded = communityShaders != nullptr;
 		if (communityShaders) {
 			FindFork(communityShaders);
+			// Community Shaders switches itself off when it finds a DLL it can't run with (its message
+			// box names it); the game's own shaders draw then, so the doorway is drawn as without it.
+			// Only the fork says so; a patch of 0.12.1 or older doesn't, and is taken to be running.
+			if (fork.running && !fork.running()) {
+				logger::info("render: Community Shaders switched itself off at an incompatible DLL: drawn as without it");
+				fork = {};
+				communityShaders = nullptr;
+			}
 		}
+		communityShadersLoaded = communityShaders != nullptr;
 		// A patch of any release: before 0.8 it took each value through an export of its own.
 		const bool patched = fork.setShaderData || fork.beginPass;
 		if (patched) {

@@ -3,6 +3,7 @@
 #include "Hooks.h"
 #include "Portal/LightOcclusion.h"
 #include "Portal/PortalManager.h"
+#include "Render/Backend.h"
 
 // The light of another space with the game's own lighting shader.
 //
@@ -217,7 +218,7 @@ namespace
 
 	void InstallStreetSunHooks()
 	{
-		if (::GetModuleHandleW(L"CommunityShaders.dll")) {
+		if (!Render::Backend::GameShaders()) {
 			return;
 		}
 		const REL::Relocation<std::uintptr_t> setup{ REL::RelocationID(35562, 36561) };
