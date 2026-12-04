@@ -95,6 +95,18 @@ namespace
 			static_cast<UINT>(std::lround(a_doorwayHeight * density * (a_extent[3] - a_extent[2]))) };
 	}
 
+	// A picture's file as read (ReadPicture).
+	struct Loaded
+	{
+		std::vector<std::uint16_t> texels;
+		UINT                       width = 0;
+		UINT                       height = 0;
+		DoorwayPlace               takenFrom{};
+		Extent                     extent{};
+		std::uint32_t              version = 0;
+		float                      brightness = 0.0f;
+	};
+
 	struct Picture
 	{
 		ID3D11Texture2D*                      texture = nullptr;
@@ -102,6 +114,7 @@ namespace
 		std::chrono::steady_clock::time_point taken{};
 		std::chrono::steady_clock::time_point used{};  // last drawn or taken (ForgetUnused)
 		bool                                  diskTried = false;
+		std::future<std::optional<Loaded>>    reading;  // from disk, off the main thread (Find)
 		// Its own: one loaded from disk or taken before the size was changed keeps the old one.
 		UINT         width = 0;
 		UINT         height = 0;
@@ -124,6 +137,14 @@ namespace
 		std::chrono::steady_clock::time_point taken{};  // the picture's Picture::taken
 	};
 	std::vector<Readback> readbacks;
+
+	// Files being written off the main thread (WriteReadbacks), as they are read (Find).
+	struct Writing
+	{
+		std::filesystem::path path;
+		std::future<bool>     done;
+	};
+	std::vector<Writing> writing;
 
 	// Set by Capture, taken by the portal pass (TakeCaptureRequest); both on the render thread.
 	std::optional<Portal::Snapshot::CaptureCamera> captureWanted;
@@ -381,7 +402,7 @@ namespace
 	std::atomic<bool> forgetAllWanted;
 
 	// After DeleteAll: kept in memory, a door went on showing its old picture, and a readback still
-	// in flight wrote its file back.
+	// in flight wrote its file back. A file still being written is let finish and deleted again.
 	void ForgetAllIfDeleted()
 	{
 		if (!forgetAllWanted.exchange(false)) {
@@ -396,10 +417,71 @@ namespace
 			readback.staging->Release();
 		}
 		readbacks.clear();
+		for (auto& write : writing) {
+			write.done.wait();
+			std::error_code error;
+			std::filesystem::remove(write.path, error);
+		}
+		writing.clear();
 	}
 
-	// The door's picture for this part of the day, loaded from disk the first time it is asked
-	// for; another part's when this one was never taken (a door first passed at night).
+	// Any thread: only its arguments and the file. Whatever size it was taken at: after the size is
+	// changed a door shows its old picture until it is taken again, rather than the plain colour.
+	std::optional<Loaded> ReadPicture(const std::filesystem::path& a_path, bool a_brightness)
+	{
+		std::ifstream file(a_path, std::ios::binary);
+		std::uint32_t header[4]{};
+		// No larger than the largest ever written, the capture camera's at the largest size: a
+		// damaged file's header asked for gigabytes of texels before its read could fail.
+		const auto [widest, highest] = SizeFor(kRoomCamera.extent, kMaxHeight, kWidest);  // the room's is the wider
+		// From version 2 on, with where it was taken from and its extent. One of the doorway
+		// alone (or a version 1 one, before the extent) was taken with the player's view, the
+		// room's people in it: the plain colour until the capture camera's replaces it.
+		float  place[4]{};
+		Loaded loaded;
+		loaded.extent = kDoorwayOnly;
+		if (!file.read(reinterpret_cast<char*>(header), sizeof(header)) || header[0] != kMagic || header[1] < 2 || header[1] > kVersion || header[2] < 1 || header[2] > widest ||
+			header[3] < 1 || header[3] > highest || !file.read(reinterpret_cast<char*>(place), sizeof(place)) ||
+			!file.read(reinterpret_cast<char*>(loaded.extent.data()), sizeof(loaded.extent)) || loaded.extent == kDoorwayOnly) {
+			return std::nullopt;
+		}
+		loaded.texels.resize(std::size_t{ header[2] } * header[3] * 4);
+		if (!file.read(reinterpret_cast<char*>(loaded.texels.data()), loaded.texels.size() * sizeof(std::uint16_t))) {
+			return std::nullopt;
+		}
+		loaded.width = header[2];
+		loaded.height = header[3];
+		loaded.version = header[1];
+		loaded.takenFrom = { place[0], place[1], place[2] };
+		if (a_brightness) {
+			loaded.brightness = Brightness(loaded.texels.data(), loaded.width, loaded.height, std::size_t{ loaded.width } * 8);
+		}
+		return loaded;
+	}
+
+	// Main thread: a_picture's file read (Find) is done, its picture made if it had one.
+	bool StillReading(ID3D11Device* a_device, Picture& a_picture)
+	{
+		if (!a_picture.reading.valid()) {
+			return false;
+		}
+		if (a_picture.reading.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+			return true;
+		}
+		if (auto loaded = a_picture.reading.get(); loaded && MakeView(a_device, a_picture, loaded->texels.data(), loaded->width, loaded->height)) {
+			a_picture.takenFrom = loaded->takenFrom;
+			a_picture.extent = loaded->extent;
+			a_picture.version = loaded->version;
+			a_picture.brightness = loaded->brightness;
+		}
+		return false;
+	}
+
+	// The door's picture for this part of the day, read from disk the first time it is asked for;
+	// another part's when this one was never taken (a door first passed at night). Read off the
+	// main thread: read in the frame, the five doors around Whiterun's market stopped the game for
+	// 23 ms once the street was merged into Belethor's. Until a read is done the doorway has the
+	// plain colour, as a door with no picture; Prefetch starts it before the doorway is shown.
 	Picture* Find(ID3D11Device* a_device, RE::FormID a_door, bool a_outdoors)
 	{
 		ForgetAllIfDeleted();
@@ -411,31 +493,11 @@ namespace
 			auto&      picture = pictures[key];
 			picture.used = std::chrono::steady_clock::now();
 			if (!picture.view && !std::exchange(picture.diskTried, true)) {
-				// Whatever size it was taken at: after the size is changed a door shows its old picture
-				// until it is taken again, rather than the plain colour.
-				std::ifstream file(FileOf(key), std::ios::binary);
-				std::uint32_t header[4]{};
-				// No larger than the largest ever written, the capture camera's at the largest size: a
-				// damaged file's header asked for gigabytes of texels before its read could fail.
-				const auto [widest, highest] = SizeFor(kRoomCamera.extent, kMaxHeight, kWidest);  // the room's is the wider
-				// From version 2 on, with where it was taken from and its extent. One of the doorway
-				// alone (or a version 1 one, before the extent) was taken with the player's view, the
-				// room's people in it: the plain colour until the capture camera's replaces it.
-				float  place[4]{};
-				Extent extent = kDoorwayOnly;
-				if (file.read(reinterpret_cast<char*>(header), sizeof(header)) && header[0] == kMagic && header[1] >= 2 && header[1] <= kVersion && header[2] >= 1 &&
-					header[2] <= widest && header[3] >= 1 && header[3] <= highest && file.read(reinterpret_cast<char*>(place), sizeof(place)) &&
-					file.read(reinterpret_cast<char*>(extent.data()), sizeof(extent)) && extent != kDoorwayOnly) {
-					std::vector<std::uint16_t> texels(std::size_t{ header[2] } * header[3] * 4);
-					if (file.read(reinterpret_cast<char*>(texels.data()), texels.size() * sizeof(std::uint16_t)) && MakeView(a_device, picture, texels.data(), header[2], header[3])) {
-						picture.takenFrom = { place[0], place[1], place[2] };
-						picture.extent = extent;
-						picture.version = header[1];
-						if (!a_outdoors) {
-							picture.brightness = Brightness(texels.data(), header[2], header[3], header[2] * 8);
-						}
-					}
-				}
+				picture.reading = std::async(std::launch::async, ReadPicture, FileOf(key), !a_outdoors);
+			}
+			// Another part's only once this one is known to be missing.
+			if (StillReading(a_device, picture)) {
+				return nullptr;
 			}
 			if (picture.view) {
 				return &picture;
@@ -1004,6 +1066,15 @@ namespace
 	void WriteReadbacks(ID3D11DeviceContext* a_context)
 	{
 		ForgetAllIfDeleted();
+		std::erase_if(writing, [](Writing& a_write) {
+			if (a_write.done.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+				return false;
+			}
+			if (!a_write.done.get()) {
+				logger::warn("doorway snapshot: could not write {}", Paths::Narrow(a_write.path.wstring()));
+			}
+			return true;
+		});
 		for (auto it = readbacks.begin(); it != readbacks.end();) {
 			if (++it->frames < 3) {
 				++it;
@@ -1016,18 +1087,22 @@ namespace
 				continue;
 			}
 			if (SUCCEEDED(result)) {
-				const auto path = FileOf(it->key);
-				std::error_code error;
-				std::filesystem::create_directories(path.parent_path(), error);
-				std::ofstream file(path, std::ios::binary | std::ios::trunc);
+				// The file's bytes, written off the main thread.
 				const std::uint32_t header[4]{ kMagic, kVersion, it->width, it->height };
 				// The fourth was the light scale a picture of the player's view was taken under.
-				const float         place[4]{ it->takenFrom[0], it->takenFrom[1], it->takenFrom[2], 1.0f };
-				file.write(reinterpret_cast<const char*>(header), sizeof(header));
-				file.write(reinterpret_cast<const char*>(place), sizeof(place));
-				file.write(reinterpret_cast<const char*>(it->extent.data()), sizeof(it->extent));
+				const float       place[4]{ it->takenFrom[0], it->takenFrom[1], it->takenFrom[2], 1.0f };
+				const std::size_t rowBytes = std::size_t{ it->width } * 8;
+				std::vector<char> bytes(sizeof(header) + sizeof(place) + sizeof(it->extent) + rowBytes * it->height);
+				char*             out = bytes.data();
+				const auto        put = [&](const void* a_data, std::size_t a_size) {
+					std::memcpy(out, a_data, a_size);
+					out += a_size;
+				};
+				put(header, sizeof(header));
+				put(place, sizeof(place));
+				put(it->extent.data(), sizeof(it->extent));
 				for (UINT row = 0; row < it->height; ++row) {
-					file.write(static_cast<const char*>(mapped.pData) + row * mapped.RowPitch, it->width * 8);
+					put(static_cast<const char*>(mapped.pData) + row * mapped.RowPitch, rowBytes);
 				}
 				// Taken again meanwhile: the newer one's texels decide.
 				const auto found = pictures.find(it->key);
@@ -1035,9 +1110,21 @@ namespace
 					found->second.brightness = Brightness(mapped.pData, it->width, it->height, mapped.RowPitch);
 				}
 				a_context->Unmap(it->staging, 0);
-				if (!file) {
-					logger::warn("doorway snapshot: could not write {}", Paths::Narrow(path.wstring()));
+				auto path = FileOf(it->key);
+				// One file written by one task at a time.
+				for (auto& write : writing) {
+					if (write.path == path) {
+						write.done.wait();
+					}
 				}
+				auto done = std::async(std::launch::async, [path, bytes = std::move(bytes)] {
+					std::error_code error;
+					std::filesystem::create_directories(path.parent_path(), error);
+					std::ofstream file(path, std::ios::binary | std::ios::trunc);
+					file.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+					return static_cast<bool>(file);
+				});
+				writing.push_back({ std::move(path), std::move(done) });
 			}
 			it->staging->Release();
 			it = readbacks.erase(it);
@@ -1505,6 +1592,13 @@ namespace Portal::Snapshot
 		return !picture || picture->version < kVersion || picture->extent != kRoomCamera.extent || picture->width != width || picture->height != height;
 	}
 
+	void Prefetch(RE::FormID a_door, bool a_outdoors)
+	{
+		if (auto* device = Device()) {
+			Find(device, a_door, a_outdoors);
+		}
+	}
+
 	void Capture(const View& a_view, const Source& a_source, RE::FormID a_door, bool a_outdoors, bool a_gate, const Corners& a_corners)
 	{
 		const auto& shape = CameraOf(a_gate);
@@ -1523,6 +1617,10 @@ namespace Portal::Snapshot
 		const auto key = KeyOf(a_door, a_outdoors, PartOfDay());
 		auto&      picture = pictures[key];
 		picture.used = std::chrono::steady_clock::now();
+		// Its file still being read: taken now, the read would then put the older picture over it.
+		if (StillReading(device, picture)) {
+			return;
+		}
 		const auto [width, height] = SizeFor(extent, pictureHeight.load(), AspectOf(a_corners));
 		// One at another size or extent (the size was changed since, or it was taken with the
 		// player's view) is taken again at once. Otherwise it is kept: from its fixed place it comes

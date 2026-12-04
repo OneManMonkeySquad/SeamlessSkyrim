@@ -441,8 +441,9 @@ namespace
 	// load indoors) the rain through the doorway fell straight and thin, and changed on walking out.
 	// The emitter's wind is a direction in the camera's space, and the street is drawn turned into the
 	// room's (the Bannered Mare's by 90 degrees): the update is given the wind's angle turned with it.
-	// The engine hands the emitter the wind only when its speed changes; here it does every frame,
-	// or the rain kept the room's angle on walking out and the street's on walking in.
+	// The engine hands the emitter the wind only when its speed changes; here also when the angle
+	// it is given changes, or the rain kept the room's angle on walking out and the street's on
+	// walking in.
 	// A weather a mod puts in the sky indoors in place of the outdoors' (StreetWeather) has no rain:
 	// the update is given the outdoor one, with the street merged and outdoors, where the mod puts
 	// the outdoor weather back only a moment after walking out. It makes the rain's shape anew only
@@ -496,7 +497,13 @@ namespace
 				const auto wind = Portal::Manager::StreetPlacement().rotate * RE::NiPoint3{ std::cos(angle), std::sin(angle), 0.0f };
 				sky->windAngle = std::atan2(wind.y, wind.x);
 			}
-			sky->flags.set(RE::Sky::Flags::kUpdateWind);
+			// Only when what it is handed changed: set every frame, everyone's rain was handed the
+			// wind every frame, with or without a doorway.
+			if (sky->windAngle != handedAngle || sky->currentWeather != handedWeather) {
+				sky->flags.set(RE::Sky::Flags::kUpdateWind);
+				handedAngle = sky->windAngle;
+				handedWeather = sky->currentWeather;
+			}
 			original(a_precip, a_delta);
 			sky->windAngle = angle;
 			sky->flags = flags;
@@ -510,6 +517,10 @@ namespace
 		static inline RE::TESWeather* given = nullptr;
 		static inline float           givenAngle = 0.0f;
 		static inline bool            replacedBefore = false;
+		// What the emitter was last handed (kUpdateWind): the wind's angle, turned into the room, and
+		// the weather it came with.
+		static inline float           handedAngle = std::numeric_limits<float>::quiet_NaN();
+		static inline RE::TESWeather* handedWeather = nullptr;
 
 		// Called from two places (Sky::Update and ID 26222), so the function itself is redirected:
 		// its first instructions (mov rax, rsp; push rbx; sub rsp, imm32: 11 bytes, position
@@ -1356,58 +1367,124 @@ namespace
 		return desc;
 	}
 
+	// Video memory of a single-mip texture, for the log: what the doorway's targets hold.
+	double Megabytes(const D3D11_TEXTURE2D_DESC& a_desc)
+	{
+		std::uint64_t bits = 32;
+		switch (a_desc.Format) {
+		case DXGI_FORMAT_R16G16B16A16_TYPELESS:
+		case DXGI_FORMAT_R16G16B16A16_FLOAT:
+		case DXGI_FORMAT_R32G8X24_TYPELESS:
+		case DXGI_FORMAT_D32_FLOAT_S8X24_UINT:
+		case DXGI_FORMAT_R32G32_FLOAT:
+			bits = 64;
+			break;
+		case DXGI_FORMAT_R32G32B32A32_TYPELESS:
+		case DXGI_FORMAT_R32G32B32A32_FLOAT:
+			bits = 128;
+			break;
+		case DXGI_FORMAT_R16_TYPELESS:
+		case DXGI_FORMAT_D16_UNORM:
+		case DXGI_FORMAT_R16_FLOAT:
+			bits = 16;
+			break;
+		default:
+			break;
+		}
+		return static_cast<double>(std::uint64_t{ a_desc.Width } * a_desc.Height * a_desc.ArraySize * a_desc.SampleDesc.Count * bits / 8) / (1024.0 * 1024.0);
+	}
+
 	bool SameTexture(const D3D11_TEXTURE2D_DESC& a_left, const D3D11_TEXTURE2D_DESC& a_right)
 	{
 		return a_left.Width == a_right.Width && a_left.Height == a_right.Height && a_left.MipLevels == a_right.MipLevels && a_left.ArraySize == a_right.ArraySize &&
 		       a_left.Format == a_right.Format && a_left.SampleDesc.Count == a_right.SampleDesc.Count && a_left.BindFlags == a_right.BindFlags;
 	}
 
+	// A full GPU (a high resolution, other mods' textures) refuses a target of ours, and the game
+	// may well go on: the doorway goes without the portal's picture or its shadows instead of the
+	// game stopping. A failed creation is tried again only after a while, as one that fails may
+	// first try to make room and take long doing it.
+	std::chrono::steady_clock::time_point targetsFailedAt{};
+
+	bool MayCreateTargets()
+	{
+		return targetsFailedAt == std::chrono::steady_clock::time_point{} || std::chrono::steady_clock::now() - targetsFailedAt > std::chrono::seconds(5);
+	}
+
+	void TargetsFailed(const char* a_what, HRESULT a_result)
+	{
+		targetsFailedAt = std::chrono::steady_clock::now();
+		static bool said = false;
+		if (!std::exchange(said, true)) {
+			logger::error("portal: {} could not be made (HRESULT {:08X}, video memory full?): doorways are drawn without it until it can", a_what, static_cast<std::uint32_t>(a_result));
+		}
+	}
+
 	// A view of ours like the engine's view a_like (same description), or none if it has none.
+	// Identical to a view the engine made of an identical texture: only failing for want of memory.
 	template <class View, class Desc, class Create>
-	void CloneView(REX::W32::ID3D11Texture2D* a_texture, auto* a_like, auto*& a_out, Create a_create)
+	HRESULT CloneView(REX::W32::ID3D11Texture2D* a_texture, auto* a_like, auto*& a_out, Create a_create)
 	{
 		if (!a_like) {
-			return;
+			return S_OK;
 		}
 		Desc desc{};
 		reinterpret_cast<View*>(a_like)->GetDesc(&desc);
-		View* view = nullptr;
-		// Identical to a view the engine made of an identical texture: only failing for want of
-		// video memory, which the game wouldn't survive either.
+		View*         view = nullptr;
 		const HRESULT created = a_create(reinterpret_cast<ID3D11Texture2D*>(a_texture), &desc, &view);
-		SEAMLESS_ASSERT(SUCCEEDED(created));
 		a_out = reinterpret_cast<std::remove_reference_t<decltype(a_out)>>(view);
+		return created;
 	}
 
 	// A depth-stencil target of ours made like the engine's a_like: the same texture, the same views
-	// (one per slice of an array). Made anew when the engine's has changed.
-	void EnsureOwnDepth(RE::BSGraphics::DepthStencilData& a_ours, const RE::BSGraphics::DepthStencilData& a_like)
+	// (one per slice of an array). Made anew when the engine's has changed. False: there is none.
+	bool EnsureOwnDepth(RE::BSGraphics::DepthStencilData& a_ours, const RE::BSGraphics::DepthStencilData& a_like, const char* a_what)
 	{
 		SEAMLESS_ASSERT(a_like.texture);
 		const auto desc = DescOf(a_like.texture);
 		if (a_ours.texture && SameTexture(DescOf(a_ours.texture), desc)) {
-			return;
+			return true;
 		}
 		ReleaseDepth(a_ours);
+		if (!MayCreateTargets()) {
+			return false;
+		}
+		const auto    started = std::chrono::steady_clock::now();
 		ID3D11Device* device = nullptr;
 		reinterpret_cast<ID3D11DeviceContext*>(RE::BSGraphics::Renderer::GetSingleton()->GetRuntimeData().context)->GetDevice(&device);
 		ID3D11Texture2D* texture = nullptr;
-		const HRESULT    created = device->CreateTexture2D(&desc, nullptr, &texture);
-		SEAMLESS_ASSERT(SUCCEEDED(created));
-		a_ours.texture = reinterpret_cast<REX::W32::ID3D11Texture2D*>(texture);
-		const auto srv = [&](ID3D11Texture2D* t, const D3D11_SHADER_RESOURCE_VIEW_DESC* d, ID3D11ShaderResourceView** v) { return device->CreateShaderResourceView(t, d, v); };
-		const auto dsv = [&](ID3D11Texture2D* t, const D3D11_DEPTH_STENCIL_VIEW_DESC* d, ID3D11DepthStencilView** v) { return device->CreateDepthStencilView(t, d, v); };
-		for (std::size_t i = 0; i < std::size(a_like.views); ++i) {
-			CloneView<ID3D11DepthStencilView, D3D11_DEPTH_STENCIL_VIEW_DESC>(a_ours.texture, a_like.views[i], a_ours.views[i], dsv);
-			CloneView<ID3D11DepthStencilView, D3D11_DEPTH_STENCIL_VIEW_DESC>(a_ours.texture, a_like.readOnlyViews[i], a_ours.readOnlyViews[i], dsv);
+		HRESULT          result = device->CreateTexture2D(&desc, nullptr, &texture);
+		if (SUCCEEDED(result)) {
+			a_ours.texture = reinterpret_cast<REX::W32::ID3D11Texture2D*>(texture);
+			const auto srv = [&](ID3D11Texture2D* t, const D3D11_SHADER_RESOURCE_VIEW_DESC* d, ID3D11ShaderResourceView** v) { return device->CreateShaderResourceView(t, d, v); };
+			const auto dsv = [&](ID3D11Texture2D* t, const D3D11_DEPTH_STENCIL_VIEW_DESC* d, ID3D11DepthStencilView** v) { return device->CreateDepthStencilView(t, d, v); };
+			for (std::size_t i = 0; i < std::size(a_like.views) && SUCCEEDED(result); ++i) {
+				result = CloneView<ID3D11DepthStencilView, D3D11_DEPTH_STENCIL_VIEW_DESC>(a_ours.texture, a_like.views[i], a_ours.views[i], dsv);
+				if (SUCCEEDED(result)) {
+					result = CloneView<ID3D11DepthStencilView, D3D11_DEPTH_STENCIL_VIEW_DESC>(a_ours.texture, a_like.readOnlyViews[i], a_ours.readOnlyViews[i], dsv);
+				}
+			}
+			if (SUCCEEDED(result)) {
+				result = CloneView<ID3D11ShaderResourceView, D3D11_SHADER_RESOURCE_VIEW_DESC>(a_ours.texture, a_like.depthSRV, a_ours.depthSRV, srv);
+			}
+			if (SUCCEEDED(result)) {
+				result = CloneView<ID3D11ShaderResourceView, D3D11_SHADER_RESOURCE_VIEW_DESC>(a_ours.texture, a_like.stencilSRV, a_ours.stencilSRV, srv);
+			}
 		}
-		CloneView<ID3D11ShaderResourceView, D3D11_SHADER_RESOURCE_VIEW_DESC>(a_ours.texture, a_like.depthSRV, a_ours.depthSRV, srv);
-		CloneView<ID3D11ShaderResourceView, D3D11_SHADER_RESOURCE_VIEW_DESC>(a_ours.texture, a_like.stencilSRV, a_ours.stencilSRV, srv);
 		device->Release();
+		if (FAILED(result)) {
+			ReleaseDepth(a_ours);
+			TargetsFailed(a_what, result);
+			return false;
+		}
+		logger::info("portal: {} made ({}x{}x{} format {}, {:.0f} MB, {:.2f} ms)", a_what, desc.Width, desc.Height, desc.ArraySize, static_cast<int>(desc.Format), Megabytes(desc),
+			std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
+		return true;
 	}
 
 	// Made anew whenever the engine's targets have changed (it recreates them on a resolution change).
-	void EnsureOwnTargets(OwnTargets& a_set)
+	// False: there are none this frame.
+	bool EnsureOwnTargets(OwnTargets& a_set)
 	{
 		auto* renderer = RE::BSGraphics::Renderer::GetSingleton();
 		// The colour is made like the main scene's, not like the pause-menu background whose table
@@ -1418,38 +1495,50 @@ namespace
 		const auto& engineDepth = renderer->GetDepthStencilData().depthStencils[kDepthTarget];
 		SEAMLESS_ASSERT(engineColor.texture && engineDepth.texture);
 		const auto colorDesc = DescOf(engineColor.texture);
-		const auto depthDesc = DescOf(engineDepth.texture);
-		if (a_set.color.texture && SameTexture(DescOf(a_set.color.texture), colorDesc) && a_set.depth.texture && SameTexture(DescOf(a_set.depth.texture), depthDesc)) {
-			return;
+		if (!a_set.color.texture || !SameTexture(DescOf(a_set.color.texture), colorDesc)) {
+			ReleaseView(a_set.color.RTV);
+			ReleaseView(a_set.color.SRV);
+			ReleaseView(a_set.color.UAV);
+			ReleaseView(a_set.color.texture);
+			if (!MayCreateTargets()) {
+				return false;
+			}
+			ID3D11Device* device = nullptr;
+			reinterpret_cast<ID3D11DeviceContext*>(renderer->GetRuntimeData().context)->GetDevice(&device);
+			ID3D11Texture2D* colorTexture = nullptr;
+			HRESULT          result = device->CreateTexture2D(&colorDesc, nullptr, &colorTexture);
+			if (SUCCEEDED(result)) {
+				a_set.color.texture = reinterpret_cast<REX::W32::ID3D11Texture2D*>(colorTexture);
+				const auto rtv = [&](ID3D11Texture2D* t, const D3D11_RENDER_TARGET_VIEW_DESC* d, ID3D11RenderTargetView** v) { return device->CreateRenderTargetView(t, d, v); };
+				const auto srv = [&](ID3D11Texture2D* t, const D3D11_SHADER_RESOURCE_VIEW_DESC* d, ID3D11ShaderResourceView** v) { return device->CreateShaderResourceView(t, d, v); };
+				const auto uav = [&](ID3D11Texture2D* t, const D3D11_UNORDERED_ACCESS_VIEW_DESC* d, ID3D11UnorderedAccessView** v) { return device->CreateUnorderedAccessView(t, d, v); };
+				result = CloneView<ID3D11RenderTargetView, D3D11_RENDER_TARGET_VIEW_DESC>(a_set.color.texture, engineColor.RTV, a_set.color.RTV, rtv);
+				if (SUCCEEDED(result)) {
+					result = CloneView<ID3D11ShaderResourceView, D3D11_SHADER_RESOURCE_VIEW_DESC>(a_set.color.texture, engineColor.SRV, a_set.color.SRV, srv);
+				}
+				if (SUCCEEDED(result)) {
+					result = CloneView<ID3D11UnorderedAccessView, D3D11_UNORDERED_ACCESS_VIEW_DESC>(a_set.color.texture, engineColor.UAV, a_set.color.UAV, uav);
+				}
+			}
+			device->Release();
+			if (FAILED(result)) {
+				ReleaseOwnTargets(a_set);
+				TargetsFailed("the doorway's render target", result);
+				return false;
+			}
+			logger::info("portal: own render target made ({}x{} colour format {}, {:.0f} MB)", colorDesc.Width, colorDesc.Height, static_cast<int>(colorDesc.Format), Megabytes(colorDesc));
 		}
-		ReleaseView(a_set.color.RTV);
-		ReleaseView(a_set.color.SRV);
-		ReleaseView(a_set.color.UAV);
-		ReleaseView(a_set.color.texture);
-		ID3D11Device* device = nullptr;
-		reinterpret_cast<ID3D11DeviceContext*>(renderer->GetRuntimeData().context)->GetDevice(&device);
-		ID3D11Texture2D* colorTexture = nullptr;
-		const HRESULT    colorCreated = device->CreateTexture2D(&colorDesc, nullptr, &colorTexture);
-		SEAMLESS_ASSERT(SUCCEEDED(colorCreated));
-		a_set.color.texture = reinterpret_cast<REX::W32::ID3D11Texture2D*>(colorTexture);
-
-		const auto rtv = [&](ID3D11Texture2D* t, const D3D11_RENDER_TARGET_VIEW_DESC* d, ID3D11RenderTargetView** v) { return device->CreateRenderTargetView(t, d, v); };
-		const auto srv = [&](ID3D11Texture2D* t, const D3D11_SHADER_RESOURCE_VIEW_DESC* d, ID3D11ShaderResourceView** v) { return device->CreateShaderResourceView(t, d, v); };
-		const auto uav = [&](ID3D11Texture2D* t, const D3D11_UNORDERED_ACCESS_VIEW_DESC* d, ID3D11UnorderedAccessView** v) { return device->CreateUnorderedAccessView(t, d, v); };
-		CloneView<ID3D11RenderTargetView, D3D11_RENDER_TARGET_VIEW_DESC>(a_set.color.texture, engineColor.RTV, a_set.color.RTV, rtv);
-		CloneView<ID3D11ShaderResourceView, D3D11_SHADER_RESOURCE_VIEW_DESC>(a_set.color.texture, engineColor.SRV, a_set.color.SRV, srv);
-		CloneView<ID3D11UnorderedAccessView, D3D11_UNORDERED_ACCESS_VIEW_DESC>(a_set.color.texture, engineColor.UAV, a_set.color.UAV, uav);
-		device->Release();
-		EnsureOwnDepth(a_set.depth, engineDepth);
-		logger::info("portal: own render targets made ({}x{} colour format {}, depth format {})", colorDesc.Width, colorDesc.Height, static_cast<int>(colorDesc.Format),
-			static_cast<int>(depthDesc.Format));
+		return EnsureOwnDepth(a_set.depth, engineDepth, "the doorway's depth target");
 	}
 
-	void EnsureOwnTargets()
+	bool EnsureOwnTargets()
 	{
 		for (auto& set : portalTargetSets) {
-			EnsureOwnTargets(set);
+			if (!EnsureOwnTargets(set)) {
+				return false;
+			}
 		}
+		return true;
 	}
 
 	// While alive, the engine's table names our targets under kColorTarget and kDepthTarget, so
@@ -1459,9 +1548,10 @@ namespace
 	class OwnTargetsInPlace
 	{
 	public:
+		// a_set: made (EnsureOwnTargets) this frame.
 		explicit OwnTargetsInPlace(const OwnTargets& a_set)
 		{
-			EnsureOwnTargets();
+			SEAMLESS_ASSERT(a_set.color.texture && a_set.depth.texture);
 			auto* renderer = RE::BSGraphics::Renderer::GetSingleton();
 			color = &renderer->GetRuntimeData().renderTargets[kColorTarget];
 			depth = &renderer->GetDepthStencilData().depthStencils[kDepthTarget];
@@ -1502,13 +1592,23 @@ namespace
 		RE::RENDER_TARGETS_DEPTHSTENCIL::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM  // drawn too in the engine's usual shadow mode (ID 391108)
 	};
 
+	// False: they can't be made this frame, and the pass goes without the sun's shadows.
+	bool EnsurePortalShadowMaps()
+	{
+		auto& table = RE::BSGraphics::Renderer::GetSingleton()->GetDepthStencilData().depthStencils;
+		for (std::size_t i = 0; i < std::size(kShadowMapTargets); ++i) {
+			if (!EnsureOwnDepth(portalShadowMaps[i], table[kShadowMapTargets[i]], i == 0 ? "the doorway's shadow maps" : "the doorway's volumetric lighting shadow maps")) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	// a_root's shadow maps made this frame (EnsurePortalShadowMaps).
 	void RenderPortalShadows(RE::ShadowSceneNode* a_root, RE::NiCamera* a_camera)
 	{
 		auto* light = a_root->GetRuntimeData().sunShadowDirLight;
 		auto& table = RE::BSGraphics::Renderer::GetSingleton()->GetDepthStencilData().depthStencils;
-		for (std::size_t i = 0; i < std::size(kShadowMapTargets); ++i) {
-			EnsureOwnDepth(portalShadowMaps[i], table[kShadowMapTargets[i]]);
-		}
 		// Cascades fitted to the portal camera, along the sun ApplyRemoteLighting aimed.
 		light->UpdateCamera(a_camera);
 
@@ -1834,7 +1934,7 @@ namespace
 		// (NativePortalShadows), built from its depth: a depth prepass of its own first, as the
 		// engine draws the main view's (Main::RenderDepth). Not for a doorway picture's capture.
 		const bool nativeShadows = lightDebug.communityShaders && lightDebug.sunShadows && !a_portal.cell->IsInteriorCell() && !capturing &&
-		                           ::Render::Backend::Current() == ::Render::Backend::Kind::kNative;
+		                           ::Render::Backend::Current() == ::Render::Backend::Kind::kNative && EnsurePortalShadowMaps();
 		{
 			// NPCs of a remote interior keep NiAVObject::kNotVisible on their 3D root, and the cull
 			// skips them: in the portal the room was empty. Outdoors the flag was clear.
@@ -1857,7 +1957,7 @@ namespace
 		const auto background = ApplyRemoteLighting(root, a_portal.cell);
 		// Diagnostics switch: without the render backend the portal is lit and clipped as the world.
 		const bool useBackend = lightDebug.communityShaders;
-		const bool shadowed = nativeShadows || (useBackend && lightDebug.sunShadows && !a_portal.cell->IsInteriorCell() && ::Render::Backend::CanShadowPortal());
+		const bool shadowed = nativeShadows || (useBackend && lightDebug.sunShadows && !a_portal.cell->IsInteriorCell() && ::Render::Backend::CanShadowPortal() && EnsurePortalShadowMaps());
 		if (shadowed) {
 			const Perf::Scope scope("portal shadows");
 			Perf::GpuBegin("gpu portal shadows");
@@ -1959,20 +2059,29 @@ namespace
 		// capture's picture is all of it.
 		// Switched off again on leaving, also by an exception (a door unloaded mid-frame, caught in
 		// the draw hook): left on, the rest of the frame was cut to the doorway's rectangle.
+		// The rectangles and mode before ours come back with it: whatever drew with a scissor after
+		// the pass (a mod's own draw, the engine's) would have been cut to the doorway's.
 		struct Scissor
 		{
 			decltype(shadowState) state;
+			ID3D11DeviceContext*  context;
 			bool                  on;
+			std::uint32_t         savedMode = 0;
+			UINT                  savedCount = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
+			D3D11_RECT            savedRects[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};
 			void Off()
 			{
 				if (std::exchange(on, false)) {
-					state.rasterStateScissorMode = 0;
+					context->RSSetScissorRects(savedCount, savedRects);
+					state.rasterStateScissorMode = savedMode;
 					state.stateUpdateFlags.set(RE::BSGraphics::ShaderFlags::DIRTY_RASTER_CULL_MODE);
 				}
 			}
 			~Scissor() { Off(); }
-		} scissor{ shadowState, !capturing && !a_fullTarget };
+		} scissor{ shadowState, d3dContext, !capturing && !a_fullTarget };
 		if (scissor.on) {
+			d3dContext->RSGetScissorRects(&scissor.savedCount, scissor.savedRects);
+			scissor.savedMode = shadowState.rasterStateScissorMode;
 			const float     width = DrawingTargets().pictureWidth, height = DrawingTargets().pictureHeight;
 			const D3D11_RECT rect{ static_cast<LONG>(std::floor(a_doorway[0] * width)), static_cast<LONG>(std::floor((1.0f - a_doorway[3]) * height)),
 				static_cast<LONG>(std::ceil(a_doorway[1] * width)), static_cast<LONG>(std::ceil((1.0f - a_doorway[2]) * height)) };
@@ -3036,7 +3145,9 @@ namespace
 					// is drawn for nothing else: its doorway shows its stand-in.
 					const bool shown = Portal::Manager::PortalPassShown();
 					const auto doorway = file || capture ? std::optional(wholeScreen) : shown ? DoorwayOnScreen(*portal) : std::nullopt;
-					if (doorway) {
+					if (doorway && !EnsureOwnTargets()) {
+						result = { { "error", "no render targets" } };
+					} else if (doorway) {
 						result = RenderPortal(*portal, *doorway, capture, file.has_value());
 						// Render passes found freed in the draw were left out (parts of the view
 						// missing for that frame: a flicker, seen right after walking in). The cull

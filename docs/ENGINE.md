@@ -696,6 +696,11 @@ the end. These were expensive to find. Add new ones in the same change that need
   the engine heap) and registered in `BSShaderManager::State` slot 3 with ID 105635. Slot 0 is
   the world, 1 menu 3D, 2 and 3 are free. It must be registered: shaders look scenes up by
   index (ID 105637, slot → fog property), and an unregistered one crashed the first frame.
+  Each costs ~3.4 MB of the engine heap (made in a loop and measured by private bytes), most of
+  it its sun's shadow light: never freed (LightScene.h says why), they are reused for the next
+  space (`LightScene::Retire`, `Create`). A scene never shown has no light update, so lights queued
+  in it (add, remove, walk again) stay queued: emptied before reuse. A `BSShaderAccumulator`
+  (`Create(0x63)`) costs no measurable memory.
 - **A cell's lights:** the attach puts them into the world light scene. They are moved into ours
   (`LightScene::Adopt`). On release, call `RemoveAllLights()` on ours, or walking into the cell
   registers every light twice.

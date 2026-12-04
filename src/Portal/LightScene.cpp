@@ -6,7 +6,8 @@ namespace
 	// (it never has a space under it, so it is safe to use again and again).
 	RE::ShadowSceneNode*                            registered = nullptr;
 	RE::NiPointer<RE::ShadowSceneNode>              idle;
-	std::vector<RE::NiPointer<RE::ShadowSceneNode>> retired;
+	std::vector<RE::NiPointer<RE::ShadowSceneNode>> retired;  // for the next Create
+	std::vector<RE::NiPointer<RE::ShadowSceneNode>> holding;  // let go with something still under them
 	// Every scene of ours carries this name (its interned data), so it can be recognised on any
 	// thread without a list to lock.
 	std::atomic<const char*> ourName = nullptr;
@@ -42,6 +43,13 @@ namespace Portal::LightScene
 {
 	RE::NiPointer<RE::ShadowSceneNode> Create()
 	{
+		// A retired one first (Retire): never freed, each new one was ~3.4 MB more for the session
+		// (most of it its sun's shadow light), every space attached.
+		if (!retired.empty()) {
+			auto scene = std::move(retired.back());
+			retired.pop_back();
+			return scene;
+		}
 		// Same construction as the engine's own light scenes (Main init ID 36554, menu-3D
 		// ID 52726): engine heap, ctor ID 106320 with the world scene's capacities.
 		using ctor_t = RE::ShadowSceneNode* (*)(void*, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t);
@@ -96,11 +104,21 @@ namespace Portal::LightScene
 		// here (the scene is the parent). The engine's detach cleans up the scene it thinks owns
 		// the cell (the world's), so these stayed behind and the next cell's portal pass crashed on
 		// the released cell's stale passes.
-		auto&               data = a_scene->GetRuntimeData();
-		RE::BSSpinLockGuard locker(data.objectListLock);
-		data.litGeometry.clear();
-		data.particleNodes.clear();
-		data.actorRootNodes.clear();
+		auto& data = a_scene->GetRuntimeData();
+		{
+			RE::BSSpinLockGuard locker(data.objectListLock);
+			data.litGeometry.clear();
+			data.particleNodes.clear();
+			data.actorRootNodes.clear();
+		}
+		// Queued lights of the space let go, never taken in or out (a scene not shown has no light
+		// update): in the next space's scene the add queue would light it with them, and the
+		// removal, which goes by NiLight, would take out that space's own light for the same one
+		// when the same cell is attached again.
+		RE::BSSpinLockGuard locker(data.lightQueueLock);
+		data.lightQueueAdd.clear();
+		data.lightQueueRemove.clear();
+		data.unk190.clear();
 	}
 
 	void Retire(RE::NiPointer<RE::ShadowSceneNode> a_scene)
@@ -111,6 +129,14 @@ namespace Portal::LightScene
 		Clear(a_scene.get());
 		if (a_scene.get() == registered) {
 			Show(nullptr);
+		}
+		// A cell the release left under it (one the player is in, the engine's now): reused, the
+		// next space would be drawn with it. Kept out of use instead, as every scene once was.
+		const auto children = std::ranges::count_if(a_scene->GetChildren(), [](const RE::NiPointer<RE::NiAVObject>& a_child) { return a_child != nullptr; });
+		if (children > 0) {
+			logger::info("portal: a light scene let go with {} node(s) still under it; not used again", children);
+			holding.push_back(std::move(a_scene));
+			return;
 		}
 		retired.push_back(std::move(a_scene));
 	}
@@ -355,6 +381,6 @@ namespace Portal::LightScene
 					ni->world.translate.z, d.radius.x, d.radius.y, d.radius.z, d.fade, std::bit_cast<std::uint32_t>(d.ambient.red)));
 			}
 		}
-		return { { "engine", engine }, { "portal", Describe(Get(), a_cell3D) }, { "retired", retired.size() }, { "worldLights", worldLights } };
+		return { { "engine", engine }, { "portal", Describe(Get(), a_cell3D) }, { "retired", retired.size() }, { "holding", holding.size() }, { "worldLights", worldLights } };
 	}
 }

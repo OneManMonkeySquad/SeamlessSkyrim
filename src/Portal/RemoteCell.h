@@ -292,12 +292,24 @@ namespace Portal
 		static RE::NiAVObject* Cell3D(const RE::TESObjectCELL* a_cell);
 		static bool            Attachable(const RE::TESObjectCELL* a_cell);
 		void                   AttachOne(RE::TESObjectCELL* a_cell);
-		// FormIDs of the worldspace's persistent references with 3D standing in each of a_cells.
+		// The worldspace's persistent references that may stand in a_cells: those that do, and every
+		// actor (they walk). One pass over the worldspace's persistent cell (thousands of references
+		// in a city); a reference placed there later is missed until the next attach.
+		struct PersistentCandidates
+		{
+			std::vector<RE::TESObjectCELL*>              cells;  // the cells they were found for
+			std::vector<RE::NiPointer<RE::TESObjectREFR>> refs;    // standing in them then
+			std::vector<RE::NiPointer<RE::TESObjectREFR>> actors;  // all of them
+		};
+		PersistentCandidates persistentCandidates;
+		void                 FindPersistent(const std::vector<RE::TESObjectCELL*>& a_cells);
+		// FormIDs of the candidates with 3D standing in each of their cells.
 		using PersistentByCell = std::unordered_map<const RE::TESObjectCELL*, std::vector<RE::FormID>>;
-		// Those without 3D are queued for loading, each once (a_queued, by FormID); returns how many
+		// Those without 3D are queued for loading, each once (persistentQueued); returns how many
 		// were queued now in a_newlyQueued.
-		static PersistentByCell PersistentIn(const std::vector<RE::TESObjectCELL*>& a_cells, std::unordered_set<RE::FormID>& a_queued, int& a_newlyQueued);
-		std::unordered_set<RE::FormID> persistentQueued;  // since the attach
+		PersistentByCell               PersistentIn(int& a_newlyQueued);
+		std::unordered_set<RE::FormID> persistentQueued;     // since the attach
+		std::unordered_set<RE::FormID> persistentLoadTried;  // since the attach: loaded on the main thread, once
 		// Returns how many were hung under a_cell anew.
 		int                    AdoptPersistent(RE::TESObjectCELL* a_cell, const PersistentByCell& a_persistent);
 		float                  persistentCheck = 0.0f;  // seconds until the next round (Update)

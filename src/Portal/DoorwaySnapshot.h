@@ -89,6 +89,10 @@ namespace Portal::Snapshot
 	// a_corners: the doorway as the capture camera takes it (its shape sets the picture's).
 	bool CameraPictureWanted(RE::FormID a_door, const Corners& a_corners);
 
+	// Main thread: a_door's picture read from disk (off the main thread) before its doorway is
+	// shown, and kept as if drawn. Shown before the read is done, the doorway has the plain colour.
+	void Prefetch(RE::FormID a_door, bool a_outdoors);
+
 	// How the space behind the doorway is lit as seen from the player's. A picture is drawn as
 	// bright as the real space would be (lightScale; taken by the portal pass at 1). The
 	// plain colour has no light of its own to go by: by day a room seen from the street is made

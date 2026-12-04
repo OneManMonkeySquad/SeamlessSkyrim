@@ -1250,6 +1250,12 @@ namespace
 			for (auto* candidate : { door, LinkedOf(door) }) {
 				if (InView(candidate, a_here) && candidate->Get3D()) {
 					add(candidate);
+				} else if (candidate && std::ranges::contains(remote.Cells(), candidate->GetParentCell())) {
+					// In the street behind the door, not merged yet: its doors' pictures are shown the
+					// frame it is. Read now, they are there by then.
+					if (const auto linked = PortalLink(candidate, a_here)) {
+						Portal::Snapshot::Prefetch(candidate->GetFormID(), Outdoors(linked.get()));
+					}
 				}
 			}
 		}

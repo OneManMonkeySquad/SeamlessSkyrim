@@ -629,6 +629,10 @@ namespace
 	{
 		const auto& queued = a_player->GetPlayerRuntimeData().queuedTargetLoc;
 		auto*       here = a_player->GetParentCell();
+		// coc from the main menu: the player is in no space yet, so nothing can be held behind a door.
+		if (!here) {
+			return false;
+		}
 		if (RE::TESObjectREFR::LookupByHandle(queued.fastTravelMarker)) {
 			return true;
 		}

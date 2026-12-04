@@ -236,6 +236,15 @@ person (false straight after a `move`: wait a few seconds and repeat), `get_stat
 the game). Message boxes from mods missing their DLL (MCM, OStim) pause the game after a load;
 `e` once per box.
 
+A leak per crossing or attach: process private bytes (`(Get-Process SkyrimSE).PrivateMemorySize64`)
+swing by ±100 MB between attaches, so tens of cycles (`portals_enable` false/true at a door, ~6 s
+each) show only megabytes per cycle. For one object's cost, make a few hundred in one frame from a
+temporary bridge command and compare private bytes before and after.
+
+Bridge `pictures_delete` deletes every stored doorway picture of the game. They come back one at a
+time, as a room is attached afresh behind the nearest door (its capture before the merge): rooms
+kept attached or merged beside it take none.
+
 GPU memory (bridge, from a script): `gpu_live` starts tracking every texture and buffer the
 device makes and lists the live ones grouped by the stack that made them (`since`: a mark from an
 earlier call, to see what a walk left behind); `gpu_holders` scans memory for what keeps the

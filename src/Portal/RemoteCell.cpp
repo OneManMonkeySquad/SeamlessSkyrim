@@ -340,19 +340,56 @@ namespace Portal
 		}
 	}
 
-	RemoteCell::PersistentByCell RemoteCell::PersistentIn(const std::vector<RE::TESObjectCELL*>& a_cells, std::unordered_set<RE::FormID>& a_queued, int& a_newlyQueued)
+	namespace
 	{
-		PersistentByCell found;
-		auto*            first = a_cells.empty() ? nullptr : a_cells.front();
-		auto*            world = first && !first->IsInteriorCell() ? first->GetRuntimeData().worldSpace : nullptr;
-		if (!world || !world->persistentCell) {
-			return found;
+		std::uint64_t CellKey(std::int32_t a_x, std::int32_t a_y)
+		{
+			return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(a_x)) << 32) | static_cast<std::uint32_t>(a_y);
 		}
-		const auto key = [](std::int32_t a_x, std::int32_t a_y) { return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(a_x)) << 32) | static_cast<std::uint32_t>(a_y); };
-		std::unordered_map<std::uint64_t, const RE::TESObjectCELL*> byCoordinates;
+
+		std::uint64_t CellKeyAt(const RE::NiPoint3& a_pos)
+		{
+			return CellKey(static_cast<std::int32_t>(std::floor(a_pos.x / 4096.0f)), static_cast<std::int32_t>(std::floor(a_pos.y / 4096.0f)));
+		}
+	}
+
+	void RemoteCell::FindPersistent(const std::vector<RE::TESObjectCELL*>& a_cells)
+	{
+		persistentCandidates.cells = a_cells;
+		persistentCandidates.refs.clear();
+		persistentCandidates.actors.clear();
+		auto* first = a_cells.empty() ? nullptr : a_cells.front();
+		auto* world = first && !first->IsInteriorCell() ? first->GetRuntimeData().worldSpace : nullptr;
+		if (!world || !world->persistentCell) {
+			return;
+		}
+		std::unordered_set<std::uint64_t> shown;
 		for (auto* cell : a_cells) {
 			if (auto* coordinates = cell->IsInteriorCell() ? nullptr : cell->GetCoordinates()) {
-				byCoordinates.emplace(key(coordinates->cellX, coordinates->cellY), cell);
+				shown.insert(CellKey(coordinates->cellX, coordinates->cellY));
+			}
+		}
+		// Everyone, wherever they stand now: a town's people walk into the street and out of it.
+		world->persistentCell->ForEachReference([&](RE::TESObjectREFR* a_ref) {
+			if (!a_ref) {
+				return RE::BSContainer::ForEachResult::kContinue;
+			}
+			if (a_ref->As<RE::Actor>()) {
+				persistentCandidates.actors.emplace_back(a_ref);
+			} else if (shown.contains(CellKeyAt(a_ref->GetPosition()))) {
+				persistentCandidates.refs.emplace_back(a_ref);
+			}
+			return RE::BSContainer::ForEachResult::kContinue;
+		});
+	}
+
+	RemoteCell::PersistentByCell RemoteCell::PersistentIn(int& a_newlyQueued)
+	{
+		PersistentByCell found;
+		std::unordered_map<std::uint64_t, const RE::TESObjectCELL*> byCoordinates;
+		for (auto* cell : persistentCandidates.cells) {
+			if (auto* coordinates = cell->IsInteriorCell() ? nullptr : cell->GetCoordinates()) {
+				byCoordinates.emplace(CellKey(coordinates->cellX, coordinates->cellY), cell);
 			}
 		}
 		// The engine's model loader, as TESObjectREFR::Enable (ID 19800) queues a reference's 3D:
@@ -361,14 +398,20 @@ namespace Portal
 		static REL::Relocation<void (*)(void*, RE::TESObjectREFR*, std::uint32_t, bool)> queueReference{ REL::RelocationID(12910, 13057) };
 		static REL::Relocation<std::uint32_t (*)(RE::TES*, RE::TESObjectCELL*, std::uint32_t)> loadPriority{ REL::RelocationID(13176, 13321) };
 		int queued = 0, loadedHere = 0;
-		world->persistentCell->ForEachReference([&](RE::TESObjectREFR* a_ref) {
-			if (!a_ref) {
-				return RE::BSContainer::ForEachResult::kContinue;
+		// The worldspace's people without 3D are most of them, and left out below anyway.
+		for (const auto& actor : persistentCandidates.actors) {
+			if (actor->Get3D()) {
+				if (const auto cell = byCoordinates.find(CellKeyAt(actor->GetPosition())); cell != byCoordinates.end()) {
+					found[cell->second].push_back(actor->GetFormID());
+				}
 			}
-			const auto pos = a_ref->GetPosition();
-			const auto cell = byCoordinates.find(key(static_cast<std::int32_t>(std::floor(pos.x / 4096.0f)), static_cast<std::int32_t>(std::floor(pos.y / 4096.0f))));
+		}
+		for (const auto& candidate : persistentCandidates.refs) {
+			auto* const      ref = candidate.get();
+			const RE::FormID id = ref->GetFormID();
+			const auto       cell = byCoordinates.find(CellKeyAt(ref->GetPosition()));
 			if (cell == byCoordinates.end()) {
-				return RE::BSContainer::ForEachResult::kContinue;
+				continue;
 			}
 			// A game loaded indoors after being outdoors in the same session leaves them without 3D
 			// (a fresh start doesn't): Belethor's house with its porch, the paving of Whiterun's
@@ -381,34 +424,38 @@ namespace Portal
 			// Not doors: merged with the street, a door's 3D stands where the interior shows it, and
 			// the doorway mapped from it sent the player walking out of Belethor's to the far side
 			// of Whiterun.
-			if (!a_ref->Get3D()) {
-				auto* base = a_ref->GetBaseObject();
+			if (!ref->Get3D()) {
+				auto* base = ref->GetBaseObject();
 				auto* model = base ? base->As<RE::TESModel>() : nullptr;
-				if (!model || !model->GetModel() || !model->GetModel()[0] || base->Is(RE::FormType::Door) || a_ref->As<RE::Actor>() || a_ref->IsDisabled() || a_ref->IsDeleted() ||
+				if (!model || !model->GetModel() || !model->GetModel()[0] || base->Is(RE::FormType::Door) || ref->IsDisabled() || ref->IsDeleted() ||
 					static_cast<RE::TESObject*>(base)->IsMarker()) {
-					return RE::BSContainer::ForEachResult::kContinue;
+					continue;
 				}
 				// Once per attach: queued again at every look, one the loader finished without 3D would
 				// be counted in its cell anew each time, and the space never counted as loaded.
 				// A reference still filed under a cell without loaded data (the worldspace's persistent
 				// cell) has nowhere to be counted (ID 19151 crashed on it): loaded here.
-				auto* parent = a_ref->GetParentCell();
+				auto* parent = ref->GetParentCell();
 				if (parent && parent->GetRuntimeData().loadedData) {
-					if (a_queued.insert(a_ref->GetFormID()).second) {
-						queueReference(*modelLoader, a_ref, loadPriority(RE::TES::GetSingleton(), parent, 0), false);
+					if (persistentQueued.insert(id).second) {
+						queueReference(*modelLoader, ref, loadPriority(RE::TES::GetSingleton(), parent, 0), false);
 						++queued;
 					}
-					return RE::BSContainer::ForEachResult::kContinue;
+					continue;
 				}
-				a_ref->Load3D(false);
-				if (!a_ref->Get3D()) {
-					return RE::BSContainer::ForEachResult::kContinue;
+				// Once per attach too: a model that gives no 3D was read from disk again on the main
+				// thread four times a second.
+				if (!persistentLoadTried.insert(id).second) {
+					continue;
+				}
+				ref->Load3D(false);
+				if (!ref->Get3D()) {
+					continue;
 				}
 				++loadedHere;
 			}
-			found[cell->second].push_back(a_ref->GetFormID());
-			return RE::BSContainer::ForEachResult::kContinue;
-		});
+			found[cell->second].push_back(id);
+		}
 		a_newlyQueued = queued;
 		if (loadedHere) {
 			logger::info("portal: 3D of {} persistent reference(s) without a loaded cell loaded at once", loadedHere);
@@ -635,6 +682,8 @@ namespace Portal
 		generation = ++lastGeneration;
 		adoptedLights = 0;
 		persistentQueued.clear();
+		persistentLoadTried.clear();
+		persistentCandidates = {};
 		persistentCheck = 0.0f;
 		roundNext = 0;
 		roundPersistent.clear();
@@ -724,7 +773,8 @@ namespace Portal
 			const Perf::Scope scope("attach persistent");
 			int               newlyQueued = 0;
 			const auto        street = WithOuter();
-			const auto        persistent = PersistentIn(street, persistentQueued, newlyQueued);
+			FindPersistent(street);
+			const auto persistent = PersistentIn(newlyQueued);
 			if (newlyQueued) {
 				logger::info("portal: 3D of {} persistent reference(s) queued for loading", newlyQueued);
 			}
@@ -1272,6 +1322,7 @@ namespace Portal
 		cells.clear();
 		roundNext = 0;
 		roundPersistent.clear();
+		persistentCandidates = {};
 		fadeForced = false;
 		adoptedLights = 0;
 		LightScene::Retire(std::move(scene));
@@ -1425,7 +1476,17 @@ namespace Portal
 			persistentCheck = 0.25f;
 			roundNext = cells.size() + outer.size();
 			int newlyQueued = 0;
-			roundPersistent = debugSkip & 1 ? PersistentByCell{} : PersistentIn(WithOuter(), persistentQueued, newlyQueued);
+			if (!(debugSkip & 1)) {
+				// The candidates found again only when the street's cells changed: looked for at every
+				// round in the worldspace's whole persistent cell (Tamriel's: ~0.8 ms, four times a
+				// second).
+				if (const auto street = WithOuter(); street != persistentCandidates.cells) {
+					FindPersistent(street);
+				}
+				roundPersistent = PersistentIn(newlyQueued);
+			} else {
+				roundPersistent.clear();
+			}
 		}
 		RE::TESObjectCELL* checked = nullptr;
 		if (roundNext > 0) {

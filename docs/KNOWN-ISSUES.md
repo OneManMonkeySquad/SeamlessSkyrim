@@ -7,6 +7,7 @@
 - Dynamic Wind (DynamicWind.dll) drives the sky's wind outdoors only: with it, the rain through a doorway seen from a room loaded into keeps the weather's own wind speed and the last angle, and changes on walking out
 - In a storm (0010A241) the street through the Bannered Mare's doorway is dark and clear, outside it is bright with fog (`bannered-mare-rain-walk-out`)
 - Stand-in pictures in unmerged doorways count as the player's space when the light is measured
+- A doorway picture not in memory shows the plain colour for the frame or two its file takes to read (off the main thread) when its stand-in appears in the same frame it is first asked for: a door met on arriving through a crossing. The doors of a street shown behind a door are read ahead (`Snapshot::Prefetch`)
 - kGroundToView (0.2) not checked with Linear Lighting: the street's light through a door before the street is first measured
 - One crash to desktop, not repeated in 12 runs: fresh launch, a save loaded in Dragonsreach's dungeon, one in upper Whiterun 0.6 s after the portal attached, `coc whiterun` 4 s later. The engine released a texture whose D3D object was gone (ID 77322 + 0x77 under 36818, from Main::Update)
 - Rarely (once): loose items woken while the yard was seen from the Hall of Countenance (the College balcony's tables, 00008E62, ended in a pile by the yard door). What wakes them is unknown: not our position reset, nor their table disabled. Workaround: on hand-back their bodies are put back (`Unmerge`, log 'held item(s) whose body had moved'); not seen working yet. Saves `Autosave2_..._20261201190141` before, `Quicksave0_..._20261201190157` after
@@ -18,12 +19,11 @@
 - Doors of a pair at different scales, a room seen from the street: the room isn't scaled (its collision can't be), so the doorways are centred on each other and the room's floor lies lower or higher than the street's. Shroud Hearth Barrow (inside door 1.5, outside 1.0): its floor 51 units below the ground outside; walked in, the player drops ~46 units
 - Code review 2026-12-03, read off the code, none reproduced in game:
   - A door out of a building whose outside door never gets 3D: the use is swallowed (`DoorActivateHook`), the door never opens, no engine trip as fallback
-  - Every attach leaks a light scene and two accumulators (`LightScene::Retire`, `retiredAccumulators`); own render targets and shadow map copies are never released, a failed allocation asserts
+  - Each new space drawn by the portal pass keeps the previous two shader accumulators, never freed (`retiredAccumulators`): no growth of private bytes measured over 15 attach/release cycles at Whiterun's gate
   - Portal pass: freed render passes are told apart by the shader's vtable only (`PassLooksValid`); the cause of freed passes in the list isn't known
   - AE builds not read off (1.6.640, 1.6.1130, 1.6.1179) get 1.6.1170's offsets and stop at startup at the first site that differs, now with a message box naming the game version and site; sites are checked and patched one by one, so the stop can't become "plugin off"
   - The patch's version is read off its DLL and `Seamless.hlsli` only: its other shaders (`Lighting.hlsl` and the rest) left from another release by a lost file conflict go unnoticed; they fail to compile (the game's shader drawn, doorways dark) or read the data as their release did
   - Walking through a door that stands open sends no activation: scripts on the player's use of that door don't run; a door blocked by script, not locked, can be opened by an NPC and walked through
   - `Prewarm` attaches and detaches each street cell beyond the shown ones, and every save detaches and re-attaches what is shown: attach/detach events for their references, not in EVENTS.md
-  - Doorway pictures are read from and written to disk inside the frame; `PersistentIn` walks the worldspace's persistent cell four times a second
 - The patch version check was run in game only with matching versions (Bottled Shaders: backend chosen, log names version 1); the refused patch (message box, menu line, backend None) and the 1.9.1 and 2.0 cache digest (`ShaderSourcesDigest`) are built, not run
 - The street's Sky Sync sunlight seen from inside (`SeamlessPortal_StreetSunlight`) was checked in game on Open Shaders only; the Community Shaders 1.9.1, 2.0 and Bottled Shaders ports are built, not run
