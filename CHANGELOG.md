@@ -29,6 +29,7 @@
 - A shader patch from another release than the mod is reported in game instead of showing wrong
   light in doorways. Community Shaders 1.9.1 and 2.0 compile their shaders again after an update.
 - With Helios: a room no longer turns bright and flatly lit near its open door after walking in.
+- Less memory lost with every room or street shown behind a door over a long session.
 - No candle flames floating in the air of a room after walking in from the street (the Bannered
   Mare, with Arcadia's Cauldron's candles).
 - No short freeze as the pictures in other open doorways are loaded or saved, such as when the

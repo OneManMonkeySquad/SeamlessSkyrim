@@ -742,14 +742,19 @@ the end. These were expensive to find. Add new ones in the same change that need
   the world, 1 menu 3D, 2 and 3 are free. It must be registered: shaders look scenes up by
   index (ID 105637, slot → fog property), and an unregistered one crashed the first frame.
   Each costs ~3.4 MB of the engine heap (made in a loop and measured by private bytes), most of
-  it its sun's shadow light: never freed (LightScene.h says why). `RemoveAllLights` (ID 106338)
-  and `RemoveLight` (ID 106332) only queue the lights for removal; they leave the active lists and
-  the shapes' light lists at the scene's next light update, which a scene not shown never has.
-  So a retired scene still holds its last space's lights: used again for the next space with
-  the removal queue emptied, they stayed active (the suspected cause of a crash in
+  it its sun's shadow light: never freed (LightScene.h says why), they are used again for the
+  next space (`LightScene::Retire`, `Create`). `RemoveAllLights` (ID 106338) and `RemoveLight`
+  (ID 106332) only queue the lights for removal, and not even that before the scene's first light
+  update (the update, ID 106335, sets the byte at +0x300 that `RemoveLight` reads). They leave the
+  active lists and their shapes at the scene's next update (ID 106333 per light), which a scene
+  not shown never has. So `LightScene::Clear` runs the update itself, before and after
+  `RemoveAllLights`, with `disableLightUpdate` set: that skips the update's per-light upkeep (a
+  walk of the scene for every light that moved, the cull against the viewer, and dropping lights
+  whose `NiLight` nothing else holds). Used again with the removal queue merely emptied, a scene
+  kept its last space's lights active (the suspected cause of a crash in
   BSEffectShader::SetupGeometry, ID 107527 + 0x4EA, on a light without its NiLight in the main
-  view, 3 s after walking out of Arcadia's Cauldron). A `BSShaderAccumulator` (`Create(0x63)`)
-  costs no measurable memory.
+  view, 3 s after walking out of Arcadia's Cauldron). The sun and cloud lights are in neither
+  active list. A `BSShaderAccumulator` (`Create(0x63)`) costs no measurable memory.
 - **A cell's lights:** the attach puts them into the world light scene. They are moved into ours
   (`LightScene::Adopt`). On release, call `RemoveAllLights()` on ours, or walking into the cell
   registers every light twice.
