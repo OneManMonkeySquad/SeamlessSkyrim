@@ -41,6 +41,7 @@ namespace
 		void (*endPass)() = nullptr;
 		bool (*outdoorSunDirection)(float, const float*, float*) = nullptr;
 		bool (*streetSunlight)(float, float*) = nullptr;
+		bool (*streetSunlightScaled)(float, float, float*) = nullptr;
 		void (*gameLightColor)(const RE::NiLight*, float*) = nullptr;
 		void (*setStreetSky)(RE::TESWorldSpace*, const float*) = nullptr;
 	} fork;
@@ -68,6 +69,7 @@ namespace
 		Find(a_module, "SeamlessPortal_EndPass", fork.endPass);
 		Find(a_module, "SeamlessPortal_OutdoorSunDirection", fork.outdoorSunDirection);
 		Find(a_module, "SeamlessPortal_StreetSunlight", fork.streetSunlight);
+		Find(a_module, "SeamlessPortal_StreetSunlightScaled", fork.streetSunlightScaled);
 		Find(a_module, "SeamlessPortal_GameLightColor", fork.gameLightColor);
 		Find(a_module, "SeamlessPortal_SetStreetSky", fork.setStreetSky);
 	}
@@ -79,6 +81,7 @@ namespace
 		float door[12]{};  // as SetMergedDoor takes it
 		bool  hasLighting = false;
 		float lighting[19]{};  // as SetMergedLighting takes it
+		float sunScale = 1.0f;
 		float daylight[3]{};
 		float hostDaylight[3]{};
 		bool  hasFog = false;
@@ -146,7 +149,13 @@ namespace
 			data.doorRight[slot] = { door[6], door[7], door[8], door[10] };
 			if (room.enabled && room.hasLighting) {
 				const float* light = room.lighting;
-				data.remoteDirColor[slot] = Working(light, 1.0f);
+				// The sunlight scale on the converted colour, as Linear Lighting gives the engine's sun
+				// its own. On the game's colour before the conversion, a scale of 1.6 came out as 2.8:
+				// the street's sun through a doorway brighter than outside.
+				auto& color = data.remoteDirColor[slot] = Working(light, 1.0f);
+				color.x *= room.sunScale;
+				color.y *= room.sunScale;
+				color.z *= room.sunScale;
 				data.remoteDirDirection[slot] = { light[3], light[4], light[5], light[18] };
 				for (int row = 0; row < 3; ++row) {
 					data.remoteAmbient[slot * 3 + row] = { light[6 + row * 4], light[7 + row * 4], light[8 + row * 4], light[9 + row * 4] };
@@ -385,7 +394,7 @@ namespace Render::Backend
 		}
 	}
 
-	void SetMergedLighting(int a_room, const float* a_lighting)
+	void SetMergedLighting(int a_room, const float* a_lighting, float a_sunScale)
 	{
 		if (a_room < 0 || a_room >= MergedRooms()) {
 			return;
@@ -395,10 +404,20 @@ namespace Render::Backend
 			room.hasLighting = a_lighting != nullptr;
 			if (a_lighting) {
 				std::copy_n(a_lighting, std::size(room.lighting), room.lighting);
+				room.sunScale = a_sunScale;
 			}
 			SendWorld();
 		} else if (kind == Kind::kNative) {
-			Render::Native::SetMergedLighting(a_lighting);
+			if (a_lighting) {
+				std::array<float, 19> scaled;
+				std::copy_n(a_lighting, scaled.size(), scaled.begin());
+				for (int i = 0; i < 3; ++i) {
+					scaled[i] *= a_sunScale;
+				}
+				Render::Native::SetMergedLighting(scaled.data());
+			} else {
+				Render::Native::SetMergedLighting(nullptr);
+			}
 		}
 	}
 
@@ -611,9 +630,16 @@ namespace Render::Backend
 		return kind == Kind::kCommunityShaders && fork.outdoorSunDirection && fork.outdoorSunDirection(a_hour, a_position, a_towardSun);
 	}
 
-	void StreetSunlight(float a_altitude, RE::NiColor& a_sunlight)
+	void StreetSunlight(float a_altitude, float a_sunlightScale, RE::NiColor& a_sunlight)
 	{
-		if (kind == Kind::kCommunityShaders && fork.streetSunlight) {
+		if (kind != Kind::kCommunityShaders) {
+			return;
+		}
+		if (fork.streetSunlightScaled) {
+			fork.streetSunlightScaled(a_altitude, a_sunlightScale, &a_sunlight.red);
+		} else if (fork.streetSunlight) {
+			// A patch from before the scale was passed: it takes the frame's image space's, which
+			// indoors is the interior's.
 			fork.streetSunlight(a_altitude, &a_sunlight.red);
 		}
 	}

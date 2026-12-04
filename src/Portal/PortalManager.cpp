@@ -4508,9 +4508,9 @@ namespace Portal::Manager
 			}
 		}
 
-		void SendMergedLighting(int a_slot, const float* a_lighting)
+		void SendMergedLighting(int a_slot, const float* a_lighting, float a_sunScale)
 		{
-			::Render::Backend::SetMergedLighting(a_slot, a_lighting);
+			::Render::Backend::SetMergedLighting(a_slot, a_lighting, a_sunScale);
 		}
 
 		// The street merged into the interior gets the sun's light and shadows, through Community
@@ -5121,7 +5121,8 @@ namespace Portal::Manager
 			ReturnLeavers(a_room, a_space);
 			if ((a_room.lightingTimer -= a_delta) <= 0.0f) {
 				a_room.lightingTimer = 1.0f;  // the cell's lighting doesn't change, the world's state might be reset
-				a_room.lighting = mergedOwnLighting ? Render::MergedLighting(a_portal.cell, mapping.toLinked.Invert().rotate, StreetAltitude(a_portal)) : std::nullopt;
+				const auto* outdoors = OutdoorImageSpace();
+				a_room.lighting = mergedOwnLighting ? Render::MergedLighting(a_portal.cell, mapping.toLinked.Invert().rotate, StreetAltitude(a_portal), outdoors ? outdoors->hdr.sunlightScale : 1.0f) : std::nullopt;
 			}
 			{
 				// Seen from across the street, the room is drawn as an eye used to the street sees
@@ -5205,19 +5206,13 @@ namespace Portal::Manager
 				auto lighting = a_room.lighting;
 				if (lighting) {
 					(*lighting)[18] = 1.0f + (StreetEyeScale(a_portal.sourceDoor) - 1.0f) * away;
-					// Outdoors the engine multiplies the sun by the image space's sunlight scale (1.7 on a
-					// clear day in Whiterun) before the shaders get it; the weather's colour alone left
-					// the street a dull grey with barely visible shadows, next to the bright street
-					// outside.
-					if (street) {
-						const auto* outdoors = OutdoorImageSpace();
-						const float scale = outdoors ? outdoors->hdr.sunlightScale : 1.0f;
-						for (int i = 0; i < 3; ++i) {
-							(*lighting)[i] *= scale;
-						}
-					}
 				}
-				SendMergedLighting(a_slot, lighting ? lighting->data() : nullptr);
+				// Outdoors the engine multiplies the sun by the image space's sunlight scale (1.7 on a
+				// clear day in Whiterun) before the shaders get it; the weather's colour alone left
+				// the street a dull grey with barely visible shadows, next to the bright street
+				// outside.
+				const auto* outdoors = street ? OutdoorImageSpace() : nullptr;
+				SendMergedLighting(a_slot, lighting ? lighting->data() : nullptr, outdoors ? outdoors->hdr.sunlightScale : 1.0f);
 				if (primary) {
 					if (street && lighting) {
 						const RE::NiPoint3 towardSun{ (*lighting)[3], (*lighting)[4], (*lighting)[5] };
@@ -5246,7 +5241,7 @@ namespace Portal::Manager
 		void ClearSlot(int a_slot)
 		{
 			SendMergedDoor(a_slot, nullptr);
-			SendMergedLighting(a_slot, nullptr);
+			SendMergedLighting(a_slot, nullptr, 1.0f);
 			SendMergedFog(a_slot, nullptr);
 			::Render::Backend::SetMergedDaylight(a_slot, nullptr);
 			::Render::Backend::SetHostDaylight(a_slot, nullptr);
@@ -5965,7 +5960,8 @@ namespace Portal::Manager
 				 };
 				 const auto& runtime = RE::ImageSpaceManager::GetSingleton()->GetRuntimeData();
 				 return json{ { "blending", runtime.overrideBaseData == &toneBlend }, { "blend", floats(&toneBlend) }, { "indoors", floats(toneIndoorsCell ? &toneIndoors : nullptr) },
-					 { "outdoors", floats(OutdoorImageSpace()) }, { "engine", floats(runtime.currentBaseData) } };
+					 // At the main menu the player is in no cell, which the outdoors' asks for.
+					 { "outdoors", floats(RE::PlayerCharacter::GetSingleton()->GetParentCell() ? OutdoorImageSpace() : nullptr) }, { "engine", floats(runtime.currentBaseData) } };
 			 }() },
 			{ "lod", [] {
 				 const auto count = [](RE::NiNode* a_node) {

@@ -3419,14 +3419,15 @@ namespace Portal::Render
 	// it changes it (dimmed under the horizon, the moon's night colour), which the weather alone
 	// doesn't tell. Without, the street seen from a room at 19:30 had the weather's sunset orange
 	// (0.91, 0.47, 0.22) while outside the moon's dim blue (0.04, 0.04, 0.07) lit it.
-	RE::NiColor StreetSun(const Outdoors& a_weather, float a_altitude)
+	// a_sunScale: the street's image space's sunlight scale, which the caller multiplies the result by.
+	RE::NiColor StreetSun(const Outdoors& a_weather, float a_altitude, float a_sunScale)
 	{
 		RE::NiColor sun = a_weather.sun;
-		::Render::Backend::StreetSunlight(a_altitude, sun);
+		::Render::Backend::StreetSunlight(a_altitude, a_sunScale, sun);
 		return sun;
 	}
 
-	std::optional<std::array<float, 19>> MergedLighting(RE::TESObjectCELL* a_cell, const RE::NiMatrix3& a_rotation, float a_altitude)
+	std::optional<std::array<float, 19>> MergedLighting(RE::TESObjectCELL* a_cell, const RE::NiMatrix3& a_rotation, float a_altitude, float a_sunScale)
 	{
 		if (a_cell && !a_cell->IsInteriorCell()) {
 			// The street merged into an interior: lit as the engine lit it the last time the player
@@ -3439,7 +3440,7 @@ namespace Portal::Render
 				return std::nullopt;
 			}
 			const RE::NiTransform outdoorAmbient = AmbientTransform(weather->ambient);
-			const RE::NiColor     sun = StreetSun(*weather, a_altitude);
+			const RE::NiColor     sun = StreetSun(*weather, a_altitude, a_sunScale);
 			const RE::NiPoint3    towardSun = a_rotation * (StreetSunDirection(a_cell) * -1.0f);
 			std::array<float, 19> out{};
 			out[18] = 1.0f;
@@ -3512,7 +3513,7 @@ namespace Portal::Render
 			// street really gets. Indoors the altitude it passes would steer Sky Sync's street.
 			auto* player = RE::PlayerCharacter::GetSingleton();
 			if (auto* cell = player->GetParentCell(); cell && !cell->IsInteriorCell()) {
-				result["streetSun"] = Rgb(StreetSun(*weather, 0.0f));
+				result["streetSun"] = Rgb(StreetSun(*weather, 0.0f, RE::ImageSpaceManager::GetSingleton()->GetRuntimeData().currentBaseData->hdr.sunlightScale));
 			}
 			if (auto* sky = RE::Sky::GetSingleton()) {
 				result["skyFog"] = { sky->fogNear, sky->fogFar, sky->fogPower, sky->fogClamp };
@@ -3548,7 +3549,7 @@ namespace Portal::Render
 			return std::nullopt;
 		}
 		const float height = std::max(-StreetSunDirection(a_cell).z, 0.0f);
-		return *above + StreetSun(*weather, a_altitude) * (a_sunScale * height);
+		return *above + StreetSun(*weather, a_altitude, a_sunScale) * (a_sunScale * height);
 	}
 
 	std::optional<std::array<float, 10>> MergedFog()

@@ -55,8 +55,9 @@ namespace Portal::Render
 	// Render-merge: an interior's directional light and directional ambient as the patched Community
 	// Shaders takes them (SeamlessPortal_SetMergedLighting), rotated by a_rotation (the interior's
 	// placement in the world). Main thread. a_altitude: for the street (a_cell exterior), its height
-	// above its water level at the door (StreetSun).
-	[[nodiscard]] std::optional<std::array<float, 19>> MergedLighting(RE::TESObjectCELL* a_cell, const RE::NiMatrix3& a_rotation, float a_altitude);
+	// above its water level at the door, and a_sunScale its image space's sunlight scale, which the
+	// caller multiplies its sun by (StreetSun).
+	[[nodiscard]] std::optional<std::array<float, 19>> MergedLighting(RE::TESObjectCELL* a_cell, const RE::NiMatrix3& a_rotation, float a_altitude, float a_sunScale);
 
 	// The outdoors' distance fog for the street merged into an interior (the interior's fog,
 	// a few thousand units deep and dark, turned the distant mountains black): near, far, power,

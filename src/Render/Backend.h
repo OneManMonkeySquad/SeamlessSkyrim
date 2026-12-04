@@ -58,8 +58,9 @@ namespace Render::Backend
 	void SetMergedDoor(int a_room, const float* a_door);
 	// The merged space's own light: directional colour (3), direction towards the light (3),
 	// directional ambient as three rows of a 3x4 matrix (12), scale for its lights and ambient.
-	// nullptr: lit like the world.
-	void SetMergedLighting(int a_room, const float* a_lighting);
+	// nullptr: lit like the world. a_sunScale: the image space's sunlight scale the engine would
+	// multiply the directional colour by (the street's; 1 for a room).
+	void SetMergedLighting(int a_room, const float* a_lighting, float a_sunScale);
 	// A merged space's own fog (near, far, power, most it covers, near colour, far colour): the
 	// street merged into an interior the weather's, a room its cell's. nullptr: fogged like the
 	// world. The native backend: room 0 only.
@@ -124,8 +125,10 @@ namespace Render::Backend
 	bool OutdoorSunDirection(float a_hour, const float* a_position, float* a_towardSun);
 	// And the sunlight it gives the street outdoors (dimmed under the horizon, the moon's at night),
 	// from a_sunlight, the weather's as vanilla blends it; left as it is without Sky Sync.
-	// a_altitude: the street's height above its worldspace's water level.
-	void StreetSunlight(float a_altitude, RE::NiColor& a_sunlight);
+	// a_altitude: the street's height above its worldspace's water level. a_sunlightScale: what the
+	// caller multiplies the result by, the street's image space's: a colour Sky Sync holds without
+	// that scale (Physical Sky's) comes back divided by it.
+	void StreetSunlight(float a_altitude, float a_sunlightScale, RE::NiColor& a_sunlight);
 
 	// A light's colour as the game's: Community Shaders 2.0 gives the world's sun one already in
 	// Linear Lighting's working space, which a copy onto another light must not carry.

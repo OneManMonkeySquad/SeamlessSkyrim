@@ -2,6 +2,9 @@
 
 ## Latest
 
+- Community Shaders 2.0 and Bottled Shaders with Physical Sky: the street seen from indoors is no
+  longer far too bright (white, with the whole screen following, in a room of Helios).
+
 ## 0.12.1
 
 - With Community Shaders: 21 MB of graphics memory no longer lost every time the player leaves a
