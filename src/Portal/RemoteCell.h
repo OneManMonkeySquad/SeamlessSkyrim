@@ -384,6 +384,9 @@ namespace Portal
 		StandIn                                 playerStandIn;  // the player, in the room's world
 		// The last cells handed over attached (Release), until the next attach.
 		static inline std::vector<RE::TESObjectCELL*> handedOver;
+		// Of those, the cells Papyrus hasn't been told of yet (TellScriptsOfStreet).
+		static inline std::vector<RE::FormID> scriptsToTell;
+		static inline std::size_t             toldOfStreet = 0;
 		// Persistent references whose own 3D was ours when the street was let go (Release).
 		static inline std::vector<RE::FormID> handedPersistent;
 		// Every cell attached by any space behind a door (see Holds).
@@ -391,6 +394,12 @@ namespace Portal
 
 	public:
 		[[nodiscard]] static const std::vector<RE::TESObjectCELL*>& HandedOver() { return handedOver; }
+		// After walking out into cells handed over attached: Papyrus is told of their references as
+		// the engine's attach, skipped for them, would have told it (see TellScriptsOfArrival).
+		static void TellScriptsOfStreet();
+		// Every frame: the next of those cells.
+		static void TellScriptsPending();
+		static void ForgetScriptsToTell() { scriptsToTell.clear(); }
 		// After walking out into a street let go (Release), handed over or the engine's way: the
 		// persistent references whose 3D we loaded are hung into their cells as the engine's attach
 		// of a cell does, each once its cell is attached.

@@ -217,7 +217,11 @@ Scripts beside the MCP server (for loops, and commands with no MCP tool such as 
 queue in its keyboard read, so it needs no focus and nothing reaches other windows. A key only
 does something in a menu where the menu-mode control map names it: `e` accepts a message box,
 `esc`/`tab` cancel; Enter isn't mapped there. The wait dialog (`t`) opens, but neither `e` nor
-`enter` starts the wait: a wait itself can't be driven yet. `os_input=true` falls back to Windows input (focuses
+`enter` starts the wait: a wait itself can't be driven yet. A conversation: `activate` the
+person (false straight after a `move`: wait a few seconds and repeat), `get_state` then has
+`menus` (every open menu) and `dialogue` (speaker, the topics on offer, the line being said);
+`e` picks the first topic, `down` didn't move the choice. Route
+`winterhold-frozen-hearth-walk-in-talk`. `os_input=true` falls back to Windows input (focuses
 the game). Message boxes from mods missing their DLL (MCM, OStim) pause the game after a load;
 `e` once per box.
 

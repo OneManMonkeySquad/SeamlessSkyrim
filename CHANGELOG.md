@@ -6,6 +6,11 @@
   doorway (the Sleeping Giant Inn, the Riverwood Trader).
 - For plugin authors: another plugin can push seamless doors open and shut itself, such as a door
   that swings as the player walks into it (docs/DOOR-DRIVE.md).
+  
+## 0.11.2
+
+- Mods' scripts that start when the player enters a building (bathing, inn services) or steps
+  out into the street run again when walking through an open doorway.
 
 ## 0.11.1
 

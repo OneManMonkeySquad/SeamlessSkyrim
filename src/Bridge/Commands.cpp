@@ -118,6 +118,34 @@ namespace
             { "paused", ui && ui->GameIsPaused() },
             { "walk", FrameHooks::WalkStatus() },
 		};
+		if (ui) {
+			json menus = json::array();
+			for (const auto& [name, entry] : ui->menuMap) {
+				if (entry.menu && entry.menu->OnStack()) {
+					menus.push_back(name.c_str());
+				}
+			}
+			state["menus"] = menus;
+		}
+		// A conversation can't be seen in a picture when the load order hides the HUD: the speaker,
+		// the topics on offer and whether a line is waiting to end.
+		if (auto* topics = RE::MenuTopicManager::GetSingleton(); topics && topics->speaker) {
+			json offered = json::array();
+			if (topics->dialogueList) {
+				for (auto* dialogue : *topics->dialogueList) {
+					offered.push_back(dialogue->topicText.c_str());
+				}
+			}
+			auto speaker = topics->speaker.get();
+			state["dialogue"] = {
+				{ "speaker", speaker ? Hex(speaker->GetFormID()) : "gone" },
+				{ "menuOpen", topics->menuOpen },
+				{ "greeting", topics->isGreetingPlayer },
+				{ "line", topics->currentTopicInfo ? Hex(topics->currentTopicInfo->GetFormID()) : "" },
+				{ "waitingToAdvance", topics->waitingToAdvance },
+				{ "topics", offered },
+			};
+		}
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		auto* cell = player ? player->GetParentCell() : nullptr;
 		state["inGame"] = cell && !state["mainMenu"].get<bool>() && !state["loading"].get<bool>();

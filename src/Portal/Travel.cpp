@@ -210,6 +210,7 @@ namespace
 	{
 		// The grid this space hands over or takes back is whole when the crossing looks at it.
 		Portal::RemoteCell::AttachDeferredGrid(true);
+		Portal::RemoteCell::ForgetScriptsToTell();  // of a street the player is leaving again
 		auto*                  player = RE::PlayerCharacter::GetSingleton();
 		auto*                  door = RE::TESForm::LookupByID<RE::TESObjectREFR>(a_portal.sourceDoor);
 		auto*                  base = door && door->GetBaseObject() ? door->GetBaseObject()->As<RE::TESObjectDOOR>() : nullptr;
@@ -673,6 +674,9 @@ namespace
 				if (seamlessTeleport && !gateKept && a_player->GetParentCell() && !a_player->GetParentCell()->IsInteriorCell()) {
 					Portal::RemoteCell::GiveStreetLights();
 				}
+				if (seamlessTeleport && a_player->GetParentCell() && !a_player->GetParentCell()->IsInteriorCell() && !Portal::RemoteCell::HandedOver().empty()) {
+					Portal::RemoteCell::TellScriptsOfStreet();
+				}
 			}
 			if (std::exchange(seamlessTeleport, false)) {
 				::Render::Backend::SpaceChanged();
@@ -864,6 +868,7 @@ namespace
 	{
 		std::scoped_lock guard(lock);
 		Portal::RemoteCell::ForgetDeferredGrid();
+		Portal::RemoteCell::ForgetScriptsToTell();
 		SetArrivalDoorOpen(false);
 		arrival.reset();
 		pending.reset();
@@ -1072,6 +1077,7 @@ namespace Portal::Travel
 		Sampler::SetMainThread();
 		std::scoped_lock guard(lock);
 		Portal::RemoteCell::AttachDeferredGrid(false);
+		Portal::RemoteCell::TellScriptsPending();
 		if (purgeDeadline && (!LoadsPending() || Clock::now() >= *purgeDeadline)) {
 			const bool timedOut = Clock::now() >= *purgeDeadline;
 			purgeDeadline.reset();
