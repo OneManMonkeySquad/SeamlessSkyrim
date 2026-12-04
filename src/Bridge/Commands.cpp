@@ -1325,6 +1325,41 @@ namespace Bridge
 				 }
 				 return json{ { "refs", refs }, { "persistentCell", persistent }, { "parentCells", parentCells } };
 			 } } },
+			// The candle flames burning: each emitter of the game's flame particle systems (found through
+			// the candles of the player's cell and the remote cells), where it is and whose it is.
+			{ "flames", { [](const json&) {
+				 std::vector<RE::BSMasterParticleSystem*> systems;
+				 std::vector<RE::TESObjectCELL*>         cells(Portal::Manager::RemoteCells());
+				 cells.push_back(RE::PlayerCharacter::GetSingleton()->GetParentCell());
+				 for (auto* cell : cells) {
+					 auto* loaded = cell->GetRuntimeData().loadedData;
+					 if (auto* root = loaded ? loaded->cell3D.get() : nullptr) {
+						 RE::BSVisit::TraverseScenegraphObjects(root, [&](RE::NiAVObject* a_object) {
+							 auto* node = netimmerse_cast<RE::BSValueNode*>(a_object);
+							 auto* system = node ? node->associatedObject.get() : nullptr;
+							 if (system && std::ranges::find(systems, system) == systems.end()) {
+								 systems.push_back(system);
+							 }
+							 return RE::BSVisit::BSVisitControl::kContinue;
+						 });
+					 }
+				 }
+				 json out = json::array();
+				 for (auto* system : systems) {
+					 json emitters = json::array();
+					 for (const auto& emitter : system->GetMasterParticleSystemRuntimeData().emitterObjs) {
+						 RE::TESObjectREFR* owner = nullptr;
+						 for (auto* up = emitter.get(); up && !owner; up = up->parent) {
+							 owner = up->GetUserData();
+						 }
+						 const auto& at = emitter->world.translate;
+						 emitters.push_back(std::format("({:.0f},{:.0f},{:.0f}) of {:08X} in {}{}", at.x, at.y, at.z, owner ? owner->GetFormID() : 0,
+							 owner && owner->GetParentCell() ? Probe::DescribeCell(owner->GetParentCell()) : "-", emitter->GetAppCulled() ? " (hidden)" : ""));
+					 }
+					 out.push_back({ { "system", system->name.c_str() }, { "emitters", emitters } });
+				 }
+				 return out;
+			 } } },
 			// References of the remote cells whose 3D exists but hangs nowhere: loaded, never drawn.
 			{ "orphans", { [](const json& a) {
 				 json found = json::array();

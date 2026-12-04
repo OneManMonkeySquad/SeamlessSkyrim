@@ -20,6 +20,8 @@
 - With Helios: the street seen through an open doorway from indoors has its sun, rain and snow
   as outside, and its rain is heard there.
 - With Helios: a room no longer turns bright and flatly lit near its open door after walking in.
+- No candle flames floating in the air of a room after walking in from the street (the Bannered
+  Mare, with Arcadia's Cauldron's candles).
 - No short freeze as the pictures in other open doorways are loaded or saved, such as when the
   street is first seen from a shop.
 - No crash when the graphics card's memory is full: a doorway goes without the view behind it

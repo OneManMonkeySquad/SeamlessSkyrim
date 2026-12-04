@@ -945,7 +945,10 @@ the end. These were expensive to find. Add new ones in the same change that need
   the system drops the emitters only it still holds or that are hidden themselves (ID 76896; a
   hidden ancestor doesn't count) and emits from the nearest ones (ID 76893). Hiding a cell or
   masking its shapes leaves its flames burning; `MergedCull` takes the unseen candles of a merged
-  room off the list and puts them back.
+  room off the list and puts them back, and those of every cell kept attached but not drawn
+  (`SetUnshown`): a room kept out of sight lies at its own coordinates, and its flames burned in
+  the interior the player is in (Arcadia's Cauldron's in the Bannered Mare). Bridge `flames` lists
+  the emitters with their owners.
 - **`ShadowSceneNode::particleNodes`** (+0x1C8) is only a queue: the light update (ID 106335)
   pairs each new particle node with lights and empties it every frame. It doesn't animate.
 - **`BGSTerrainManager` layout:**

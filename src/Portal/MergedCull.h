@@ -36,6 +36,11 @@ namespace Portal::MergedCull
 	// none when nothing is.
 	void Set(std::vector<Room> a_rooms);
 
+	// Main thread, every frame: the cells kept attached that are not drawn (a room kept out of sight
+	// behind its door, a space not yet merged). Their candles' flames are put out: the cells lie at
+	// their own coordinates, and their flames burned in the air of the interior the player is in.
+	void SetUnshown(std::vector<RE::TESObjectCELL*> a_cells);
+
 	// Around the engine's player view (Main::RenderPlayerView). What BeforeView hides, AfterView
 	// shows again, so nothing hidden outlives the view: saves, crossings and the rest of the frame
 	// see the room as it was.

@@ -203,6 +203,7 @@ namespace Portal::MergedCull
 			bool               seen = false;  // culled in this view
 		};
 		std::vector<CellFlames> cellFlames;
+		std::vector<RE::TESObjectCELL*> unshown;  // SetUnshown
 		// A cell's references load over seconds after its attach.
 		constexpr int   kFlameSearchViews = 60;
 		constexpr float kFlameRadius = 40.0f;
@@ -700,6 +701,12 @@ namespace Portal::MergedCull
 			stats.lastTested = 0;
 			lastRoomsSeen = lastRoomsTotal = 0;
 			lastRoomsWhy = roomCull ? "no room graph" : "off";
+			for (auto* cell : unshown) {
+				auto* loaded = cell->GetRuntimeData().loadedData;
+				if (auto* root = loaded ? loaded->cell3D.get() : nullptr) {
+					CullFlames(cell, root, {}, true, false);
+				}
+			}
 			if (rooms.empty() || mode == Mode::kOff) {
 				stats.lastWhy = rooms.empty() ? "nothing merged" : "off";
 				ForgetFlames();
@@ -757,6 +764,11 @@ namespace Portal::MergedCull
 		std::copy_n(roots.begin(), mergedCellRootCount, mergedCellRoots.begin());
 		std::scoped_lock lock(roomsLock);
 		mergedRooms = std::move(found);
+	}
+
+	void SetUnshown(std::vector<RE::TESObjectCELL*> a_cells)
+	{
+		unshown = std::move(a_cells);
 	}
 
 	void BeforeView()

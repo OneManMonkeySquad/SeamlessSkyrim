@@ -3868,6 +3868,19 @@ namespace Portal::Manager
 		}
 		UpdateGateMask(here);
 		UpdateBeside(here, a_delta, culls);
+		{
+			std::vector<RE::TESObjectCELL*> unshown;
+			const auto                      add = [&](const Portal::RemoteCell& a_space) {
+				for (auto* cell : a_space.Cells()) {
+					if (cell != here && std::ranges::none_of(culls, [&](const MergedCull::Room& a_room) { return std::ranges::find(a_room.cells, cell) != a_room.cells.end(); })) {
+						unshown.push_back(cell);
+					}
+				}
+			};
+			add(remote);
+			std::ranges::for_each(warm, add);
+			MergedCull::SetUnshown(std::move(unshown));
+		}
 		MergedCull::Set(std::move(culls));
 		PublishRooms();
 		// The hold lasts only as long as Approach asks for it, frame by frame: left on by a path that
