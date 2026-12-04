@@ -1,5 +1,6 @@
 #include "Render/Native.h"
 
+#include "Hooks.h"
 #include "Portal/PortalManager.h"
 #include "Render/DoorwayPlanes.h"
 
@@ -628,11 +629,28 @@ namespace
 		return nullptr;
 	}
 
+	// Other mods' hooks found in a slot that had ours, left in place. Remembered because the check
+	// runs at every portal lighting draw and naming a module is a system call.
+	std::vector<std::uintptr_t> foreignHooks;
+
+	// A slot that lost our hook is taken back only from the code the context's own functions are in
+	// (the runtime's rewrite). Another mod's hook there was put over ours and calls it: taken as the
+	// original, ours called it and it called ours until the stack ran out (SkyrimBottlePrototype.dll
+	// on ENB's context). Left alone, it still leads to ours, or past it as after a rewrite.
 	template <class T>
 	void Put(void** a_slots, std::size_t a_index, T a_hook, T& a_original)
 	{
-		if (a_slots[a_index] == reinterpret_cast<void*>(a_hook)) {
+		const auto current = reinterpret_cast<std::uintptr_t>(a_slots[a_index]);
+		if (current == reinterpret_cast<std::uintptr_t>(a_hook) || std::ranges::contains(foreignHooks, current)) {
 			return;
+		}
+		if (a_original) {
+			const auto holder = Hooks::ModuleOf(current);
+			if (holder != Hooks::ModuleOf(reinterpret_cast<std::uintptr_t>(a_slots[0]))) {
+				foreignHooks.push_back(current);
+				logger::info("native backend: {} hooked a draw call after us; its hook is left in place", holder);
+				return;
+			}
 		}
 		a_original = reinterpret_cast<T>(a_slots[a_index]);
 		REL::safe_write(reinterpret_cast<std::uintptr_t>(&a_slots[a_index]), reinterpret_cast<std::uintptr_t>(a_hook));

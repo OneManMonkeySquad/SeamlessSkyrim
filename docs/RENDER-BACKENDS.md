@@ -142,6 +142,10 @@ the picture's shadows. Turning off ENB's shadow, skylighting, AO, IBL and parall
 in `enbseries.ini` didn't remove it. The portal pass's lighting draws get a white texture in every
 screen-sized slot from t16 up (`Neutralized` in `NativeMask.cpp`), the one thing still done in
 hooks on the context's draw calls (see above: a draw now and then goes past them).
+A slot of those that lost our hook is taken back only when it holds code of the module the
+context's own functions are in (`Put`): another mod's draw hook put in after ours calls ours, and
+taken as our original the two called each other until the stack overflowed
+(SkyrimBottlePrototype.dll on ENB's context, AE 1.6.1170, at the first portal pass).
 
 What stays: ENB grades interiors and exteriors with separate settings and switches when the
 current cell changes, i.e. at the moment of crossing. The view through a doorway is graded as the
