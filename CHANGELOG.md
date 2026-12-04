@@ -2,6 +2,14 @@
 
 ## Latest
 
+## 0.12.0
+
+- **With Helios, the street seen through an open doorway from indoors has its sun, rain and
+  snow as outside**, and its rain is heard there.
+- **Mods' scripts on a door also run when the player walks through it standing open**, as when
+  it is used.
+- **Walking through a door while it stands open, its leaf no longer jumps to the other side of
+  the doorway** (the Sleeping Giant Inn, the Riverwood Trader).
 - Bottled Shaders with an upscaler (DLSS, FSR): no dark rectangle on the wall beside an open
   door, and the room seen through it is no longer too bright.
 - No hang when a script, spell, fast travel or the console moves the player elsewhere while a
@@ -17,8 +25,6 @@
 - The mod's log is no longer written to disk line by line during play.
 - A shader patch from another release than the mod is reported in game instead of showing wrong
   light in doorways. Community Shaders 1.9.1 and 2.0 compile their shaders again after an update.
-- With Helios: the street seen through an open doorway from indoors has its sun, rain and snow
-  as outside, and its rain is heard there.
 - With Helios: a room no longer turns bright and flatly lit near its open door after walking in.
 - No candle flames floating in the air of a room after walking in from the street (the Bannered
   Mare, with Arcadia's Cauldron's candles).
@@ -26,15 +32,11 @@
   street is first seen from a shop.
 - No crash when the graphics card's memory is full: a doorway goes without the view behind it
   until there is room.
-- Mods' scripts on a door also run when the player walks through it standing open, as when it
-  is used.
 - A door a quest or mod keeps shut stays shut, also to NPCs, until it is let open.
 - A door whose other side can't be shown (its outside door removed by a mod) takes the player
   through with a loading screen when used, instead of staying shut.
 - Saving, or the street being readied while indoors, no longer sets off mods' scripts in the
   street or room behind a door as if the player had left and come back.
-- Walking through a door while it stands open, its leaf no longer jumps to the other side of the
-  doorway (the Sleeping Giant Inn, the Riverwood Trader).
 - For plugin authors: another plugin can push seamless doors open and shut itself, such as a door
   that swings as the player walks into it (docs/DOOR-DRIVE.md).
 
