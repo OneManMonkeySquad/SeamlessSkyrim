@@ -198,7 +198,18 @@ namespace
 			const float distance = std::max(path.Length(), 1.0f);
 			const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - a_walk.began).count();
 			float       done = 1.0f;
-			if (actor && !actor->IsDead() && actor->Get3D()) {
+			// Killed, knocked down, paralysed: its body has fallen where it was, and the walk's end
+			// would have put a corpse standing past the door, or dragged a ragdoll along by its root.
+			// IsInRagdollState is the engine's own test (knock state, unconscious, dead).
+			if (actor && (actor->IsDead() || actor->IsInRagdollState())) {
+				Portal::Manager::RefreshMergedShapes(a_walk.door);
+				if (auto* controller = actor->GetCharController()) {
+					controller->gravity = a_walk.gravity;
+				}
+				logger::info("portal: {} left normal movement in the doorway of {:08X}; its walk through ended where it is", actor->GetDisplayFullName(), a_walk.door);
+				return true;
+			}
+			if (actor && actor->Get3D()) {
 				// Left to itself the NPC doesn't walk this stretch (measured: 0% of the way in half a
 				// second; there is no navmesh short of a doorway, and coming out it stands inside
 				// the building's collision), so it is moved, at walking pace.
@@ -260,6 +271,16 @@ namespace Portal::NpcTravel
 		UpdateWalks();
 		UpdateVisible();
 		lastFrame.clear();
+	}
+
+	void Forget()
+	{
+		walks.clear();
+		arrivals.clear();
+		lastFrame.clear();
+		lastFrameDoors.clear();
+		std::scoped_lock lock(pacedLock);
+		paced.clear();
 	}
 
 	void Update(const std::vector<Doorway>& a_doorways)

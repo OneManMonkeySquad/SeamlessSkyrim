@@ -5,8 +5,8 @@
 // every key and fills in what the language's file lacks.
 namespace UI::Translation
 {
-	// Once, before the menu is first drawn.
-	void Load();
+	// Once, before the menu is first drawn. False without english.json: no menu then.
+	bool Load();
 
 	const char* Text(std::string_view a_key);
 

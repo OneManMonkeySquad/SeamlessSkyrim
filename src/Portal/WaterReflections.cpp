@@ -32,7 +32,7 @@ namespace Portal::WaterReflections
 					a_material->IncRef();
 				}
 				std::scoped_lock guard(heldLock);
-				assert(std::ranges::find(held, reflection, &Held::reflection) == held.end());
+				SEAMLESS_ASSERT(std::ranges::find(held, reflection, &Held::reflection) == held.end());
 				held.push_back({ reflection, a_material });
 				return reflection;
 			}
@@ -47,6 +47,7 @@ namespace Portal::WaterReflections
 				{
 					std::scoped_lock guard(heldLock);
 					const auto       it = std::ranges::find(held, a_this, &Held::reflection);
+					SEAMLESS_ASSERT(it != held.end());
 					material = it->material;
 					held.erase(it);
 				}

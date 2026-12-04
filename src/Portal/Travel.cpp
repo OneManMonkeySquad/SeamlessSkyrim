@@ -237,7 +237,7 @@ namespace
 			static int crossings = 0;
 			const auto file = profileAllTo / std::format("crossing_{:02}.txt", ++crossings);
 			Sampler::Start(file, kProfileAllSeconds);
-			Note(std::format("sampling the main thread into {}", file.string()));
+			Note(std::format("sampling the main thread into {}", Paths::Utf8(file)));
 		}
 		trace.fromCell = player->GetParentCell() ? player->GetParentCell()->GetFormID() : 0;
 		Note(std::format("crossing door {:08X} from {} (menus: {})", trace.door, Probe::DescribeCell(player->GetParentCell()), OpenMenus()));

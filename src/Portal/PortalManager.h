@@ -47,6 +47,10 @@ namespace Portal::Manager
 	// state already matched after the load, so nothing was applied to the doors' new 3D (the box
 	// behind a panel left standing in the doorway), and the old 3D was kept alive.
 	void ForgetDoors();
+	// The world is about to be replaced (a save loaded) or torn down (quitting to the main menu):
+	// every space, cell kept attached across a crossing, door, walk and hold of ours is let go while
+	// the world they are in still stands.
+	void LetGoOfWorld(std::string_view a_reason);
 
 	// Saving while walking in a room walked into from outdoors: the player is outdoors, inside the
 	// walls of the room's house, on the room's copied collision. Before the save (kSaveGame): where

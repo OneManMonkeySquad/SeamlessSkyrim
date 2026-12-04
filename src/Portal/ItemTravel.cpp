@@ -390,7 +390,11 @@ namespace
 			HangWithMoving(ref.get());
 			PlaceNode(a_thing.node.get(), a_drawn.rotate, a_drawn.translate);
 			*reinterpret_cast<std::uint32_t*>(&collision->flags) = flags;
-			Pristine::FlagsBack(collision);
+			// Its body drove it before, so its body was taken off it and recorded (Unhook, or the
+			// space's Still); one visual only already had nothing changed.
+			if (flags & std::to_underlying(Flag::kActive)) {
+				Pristine::FlagsBack(collision);
+			}
 		}
 		a_thing.body->SetLinearVelocity(Havok::ToHavok(velocity));
 		a_thing.body->SetAngularVelocity(RE::hkVector4(spin.x, spin.y, spin.z, 0.0f));
@@ -863,6 +867,13 @@ namespace Portal::ItemTravel
 				logger::info("portal: {:08X} {} after the door", ref->GetFormID(), RE::PlayerCharacter::GetSingleton()->GetGrabbedRef() == ref ? "held again" : "not held again");
 			}
 		}
+	}
+
+	void Forget()
+	{
+		Unghost();
+		hold = {};
+		carriedThing.reset();
 	}
 
 	bool IsUnmaskedShape(const RE::BSGeometry* a_shape)

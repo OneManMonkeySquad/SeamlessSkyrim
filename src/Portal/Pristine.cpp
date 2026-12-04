@@ -93,7 +93,7 @@ namespace
 	{
 		const auto vtable = VtableOf(a_object);
 		std::scoped_lock guard(lock);
-		assert(std::ranges::find(changes, a_object, &Change::object) == changes.end());
+		SEAMLESS_ASSERT(std::ranges::find(changes, a_object, &Change::object) == changes.end());
 		changes.push_back({ a_object, a_kind, a_before, a_layer, a_flags });
 		if (!std::ranges::contains(hooked, vtable, &Hooked::vtable)) {
 			// Listed before the slot is written: the hook looks its original up there.
@@ -106,7 +106,7 @@ namespace
 	{
 		std::scoped_lock guard(lock);
 		const auto it = std::ranges::find(changes, a_object, &Change::object);
-		assert(it != changes.end());
+		SEAMLESS_ASSERT(it != changes.end());
 		changes.erase(it);
 	}
 

@@ -341,6 +341,11 @@ the end. These were expensive to find. Add new ones in the same change that need
   else the interior, or a fast-travel marker's place (+0x2EA). Every trip ends in ID 40744, which
   calls `TES::SetCurrentCell` or `SetWorldSpace` + ID 13317; `SetCurrentCell` with the current
   interior only places the player (ID 13288).
+- **Quitting to the main menu** is `Main::ResetGame` (ID 36601, SE 35593), called by the main loop
+  (ID 36544 + 0x1A4, its other form ID 36550 + 0x163) after `Main::Update` when `Main::resetGame`
+  (+0x11) is set, and from two sign-out paths (ID 36564 + 0xA41, ID 416418). No SKSE message comes
+  first, and the main menu opens only once the world is gone. Its first five bytes (`mov rax, rsp;
+  push rsi; push rdi`) are the same on SE 1.5.97, AE 1.6.353, 1.6.1170 and 1.7.104 (`ResetGameHook`).
 - **Jail:** `Actor::GoToPrison` (player vfunc 0xB9, ID 40655) and `ServePrisonTime` (0xBA, ID 40657).
 - **Teleports** onto a point below the land are lifted onto it (ID 37507 + 0xCEA).
 - **The door teleport moves the player off the place queued** (ID 40744): +10 units up (+0xD8),

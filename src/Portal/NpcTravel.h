@@ -26,6 +26,10 @@ namespace Portal::NpcTravel
 	// No portal: forget what was tracked.
 	void Reset();
 
+	// A save about to be loaded, or the world torn down for the main menu: walks under way are
+	// dropped, not finished (their coordinates are the old world's).
+	void Forget();
+
 	// Main thread, right before the world is drawn: actors passing the doorway stay opaque (the
 	// engine fades them out and in around its transition, later in the frame than Update runs).
 	void BeforeRender();

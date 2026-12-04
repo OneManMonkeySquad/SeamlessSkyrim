@@ -44,6 +44,10 @@ namespace Portal::ItemTravel
 	// After its teleport: held again.
 	void AfterCrossing();
 
+	// Main thread, every space let go, a save about to be loaded or the world torn down for the main
+	// menu: nothing held is taken hold of again in the next world.
+	void Forget();
+
 	// Main thread: the shape is drawn on both sides of a merged doorway (a thing passing through it).
 	[[nodiscard]] bool IsUnmaskedShape(const RE::BSGeometry* a_shape);
 

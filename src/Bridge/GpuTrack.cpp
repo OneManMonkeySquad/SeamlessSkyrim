@@ -1,5 +1,7 @@
 #include "Bridge/GpuTrack.h"
 
+#include "Paths.h"
+
 #include <d3d11.h>
 #include <d3dcommon.h>
 #include <psapi.h>
@@ -204,7 +206,7 @@ namespace
 				::GetModuleFileNameW(module, name, MAX_PATH);
 			}
 			const std::filesystem::path path(name);
-			key += std::format("{}+{:X} ", path.filename().string(), reinterpret_cast<std::uintptr_t>(frames[i]) - reinterpret_cast<std::uintptr_t>(module));
+			key += std::format("{}+{:X} ", Paths::Utf8(path.filename()), reinterpret_cast<std::uintptr_t>(frames[i]) - reinterpret_cast<std::uintptr_t>(module));
 		}
 		return key;
 	}

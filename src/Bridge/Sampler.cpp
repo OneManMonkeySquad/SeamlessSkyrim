@@ -1,5 +1,7 @@
 #include "Bridge/Sampler.h"
 
+#include "Paths.h"
+
 #include <Windows.h>
 #include <TlHelp32.h>
 #include <timeapi.h>
@@ -58,7 +60,7 @@ namespace
 		if (it == a_names.end()) {
 			wchar_t path[MAX_PATH]{};
 			::GetModuleFileNameW(module, path, MAX_PATH);
-			it = a_names.emplace(base, std::filesystem::path(path).stem().string()).first;
+			it = a_names.emplace(base, Paths::Utf8(std::filesystem::path(path).stem())).first;
 		}
 		return std::format("{}+{:X}", it->second, a_address - base);
 	}
@@ -170,7 +172,7 @@ namespace Sampler
 				}
 				out << '\n';
 			}
-			logger::info("sampler: {} samples written to {}", taken, a_file.string());
+			logger::info("sampler: {} samples written to {}", taken, Paths::Utf8(a_file));
 			running = false;
 		}).detach();
 		return true;

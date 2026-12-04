@@ -327,7 +327,9 @@ namespace UI::Menu
 			logger::info("menu: SKSE Menu Framework not installed; no in-game settings");
 			return;
 		}
-		T::Load();
+		if (!T::Load()) {
+			return;
+		}
 		// The mod's name stays as it is in every language.
 		SKSEMenuFramework::SetSection("Seamless Skyrim");
 		SKSEMenuFramework::AddSectionItem(T::Text("settings.section"), RenderSettings);

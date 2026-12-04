@@ -1,5 +1,7 @@
 #include "Bridge/FrameHooks.h"
 
+#include "Paths.h"
+
 #include "Bridge/AgentMode.h"
 #include "Bridge/Perf.h"
 
@@ -175,7 +177,7 @@ namespace
 		if (SUCCEEDED(coInit)) {
 			CoUninitialize();
 		}
-		logger::info("frames: {} saved to {}", sequence.frames.size(), std::filesystem::path(sequence.directory).string());
+		logger::info("frames: {} saved to {}", sequence.frames.size(), Paths::Utf8(sequence.directory));
 		sequence = {};
 	}
 

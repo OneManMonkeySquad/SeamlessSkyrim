@@ -29,7 +29,8 @@ are in high process: everything in it happens with the player elsewhere.
   is repeated when the player arrives.
 - Its detach (`OnCellDetach`, `OnUnload`) on a trip of the engine's own out of the player's space
   (a script's or the console's move, `coc`, fast travel): right before the trip, before the
-  loading menu opens.
+  loading menu opens. Likewise before a save is loaded and before the world is torn down for the
+  main menu.
 
 ## Sent again by the plugin
 

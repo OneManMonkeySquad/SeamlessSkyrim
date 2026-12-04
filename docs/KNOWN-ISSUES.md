@@ -16,4 +16,12 @@
 - Distant trees through a doorway from inside are lit by the interior's light (black at Whiterun Stables) on the Community Shaders 1.9.1, 2.0 and Bottled Shaders patches: fixed in Open Shaders' `DistantTree.hlsl` only. That fix not yet seen in game, nor whether the trees' flicker went with it
 - Image Based Lighting (Open Shaders, on in the test load order through an override): after loading a game indoors the street seen from inside has no outdoor IBL to be lit with, so it is warmer than outside; walking out it stays so for ~5 frames (`SeamlessPortal_SpaceChanged`) and then turns bluer at once.
 - Doors of a pair at different scales, a room seen from the street: the room isn't scaled (its collision can't be), so the doorways are centred on each other and the room's floor lies lower or higher than the street's. Shroud Hearth Barrow (inside door 1.5, outside 1.0): its floor 51 units below the ground outside; walked in, the player drops ~46 units
+- Code review 2026-12-03, read off the code, none reproduced in game:
+  - A door out of a building whose outside door never gets 3D: the use is swallowed (`DoorActivateHook`), the door never opens, no engine trip as fallback
+  - Every attach leaks a light scene and two accumulators (`LightScene::Retire`, `retiredAccumulators`); own render targets and shadow map copies are never released, a failed allocation asserts
+  - Portal pass: freed render passes are told apart by the shader's vtable only (`PassLooksValid`); the cause of freed passes in the list isn't known
+  - AE builds not read off (1.6.640, 1.6.1130, 1.6.1179) get 1.6.1170's offsets and stop at startup at the first site that differs, now with a message box naming the game version and site; sites are checked and patched one by one, so the stop can't become "plugin off"
+  - Walking through a door that stands open sends no activation: scripts on the player's use of that door don't run; a door blocked by script, not locked, can be opened by an NPC and walked through
+  - `Prewarm` attaches and detaches each street cell beyond the shown ones, and every save detaches and re-attaches what is shown: attach/detach events for their references, not in EVENTS.md
+  - Doorway pictures are read from and written to disk inside the frame; `PersistentIn` walks the worldspace's persistent cell four times a second
 - The street's Sky Sync sunlight seen from inside (`SeamlessPortal_StreetSunlight`) was checked in game on Open Shaders only; the Community Shaders 1.9.1, 2.0 and Bottled Shaders ports are built, not run

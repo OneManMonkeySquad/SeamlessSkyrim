@@ -53,12 +53,17 @@ namespace
 
 namespace UI::Translation
 {
-	void Load()
+	bool Load()
 	{
-		// Ships with the DLL; without it the menu has no text at all.
+		// Ships with the DLL; without it the menu has no text at all. A file lost or broken in an
+		// install costs the player the menu, not the game.
 		std::ifstream english(FileOf("english"));
-		SEAMLESS_ASSERT(english);
-		for (const auto& [key, value] : json::parse(english).items()) {
+		const json    texts = english ? json::parse(english, nullptr, false) : json(json::value_t::discarded);
+		if (texts.is_discarded() || !texts.is_object()) {
+			logger::error("translation: {} is missing or isn't a JSON object; no in-game settings", Paths::Utf8(FileOf("english")));
+			return false;
+		}
+		for (const auto& [key, value] : texts.items()) {
 			entries.push_back({ key, value.get<std::string>(), {} });
 			SEAMLESS_ASSERT(Placeholders(entries.back().text));
 		}
@@ -71,26 +76,27 @@ namespace UI::Translation
 			std::ifstream file(path);
 			const json    translated = json::parse(file, nullptr, false);
 			if (translated.is_discarded() || !translated.is_object()) {
-				logger::error("translation: {} isn't a JSON object; the menu stays in English", path.string());
+				logger::error("translation: {} isn't a JSON object; the menu stays in English", Paths::Utf8(path));
 			} else {
 				int used = 0;
 				for (const auto& [key, value] : translated.items()) {
 					const auto it = std::ranges::find(entries, key, &Entry::key);
 					if (it == entries.end()) {
-						logger::warn("translation: {} has \"{}\", which english.json doesn't", path.filename().string(), key);
-					} else if (!value.is_string() || Placeholders(value.get<std::string>()) != Placeholders(it->text)) {						logger::warn("translation: \"{}\" in {} needs the {{}} of english.json; kept in English", key, path.filename().string());
+						logger::warn("translation: {} has \"{}\", which english.json doesn't", Paths::Utf8(path.filename()), key);
+					} else if (!value.is_string() || Placeholders(value.get<std::string>()) != Placeholders(it->text)) {						logger::warn("translation: \"{}\" in {} needs the {{}} of english.json; kept in English", key, Paths::Utf8(path.filename()));
 					} else {
 						it->text = value.get<std::string>();
 						++used;
 					}
 				}
-				logger::info("translation: {} of {} texts from {}", used, entries.size(), path.filename().string());
+				logger::info("translation: {} of {} texts from {}", used, entries.size(), Paths::Utf8(path.filename()));
 			}
 		}
 
 		for (auto& entry : entries) {
 			entry.label = entry.text + "##" + entry.key;
 		}
+		return true;
 	}
 
 	const char* Text(std::string_view a_key)

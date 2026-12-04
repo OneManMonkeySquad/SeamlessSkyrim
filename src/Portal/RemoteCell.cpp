@@ -1068,13 +1068,17 @@ namespace Portal
 		const float                                      scale = RE::bhkWorld::GetWorldScale();
 		std::vector<RE::TESObjectREFR*>                  moved;
 		std::vector<RE::hkpRigidBody*>                   woken;
-		for (auto& [object, flags, asleep] : stilledClutter) {
+		for (auto& [object, stilled, flags, asleep] : stilledClutter) {
+			*reinterpret_cast<std::uint32_t*>(&stilled->flags) = flags;
+			// Recorded only where its body drove it before: one adopted that was visual only already
+			// (ItemTravel) had nothing changed.
+			if (flags & std::to_underlying(RE::bhkNiCollisionObject::Flag::kActive)) {
+				Pristine::FlagsBack(stilled.get());
+			}
 			auto* collision = object->collisionObject ? netimmerse_cast<RE::bhkNiCollisionObject*>(object->collisionObject.get()) : nullptr;
-			if (!collision) {
+			if (collision != stilled.get()) {
 				continue;
 			}
-			*reinterpret_cast<std::uint32_t*>(&collision->flags) = flags;
-			Pristine::FlagsBack(collision);
 			auto* rigid = RigidOf(collision);
 			if (!rigid) {
 				continue;
@@ -1112,14 +1116,15 @@ namespace Portal
 	void RemoteCell::Still(RE::NiAVObject* a_object, RE::bhkNiCollisionObject* a_collision)
 	{
 		auto* rigid = RigidOf(a_collision);
-		stilledClutter.push_back({ RE::NiPointer<RE::NiAVObject>(a_object), a_collision->flags.underlying(), rigid && Asleep(rigid) });
+		stilledClutter.push_back({ RE::NiPointer<RE::NiAVObject>(a_object), RE::NiPointer<RE::bhkNiCollisionObject>(a_collision), a_collision->flags.underlying(), rigid && Asleep(rigid) });
 		Pristine::FlagsChanged(a_collision, a_collision->flags.underlying());
 		a_collision->flags.reset(RE::bhkNiCollisionObject::Flag::kActive, RE::bhkNiCollisionObject::Flag::kSyncOnUpdate);
 	}
 
 	void RemoteCell::Adopt(RE::NiAVObject* a_object, std::uint32_t a_flags)
 	{
-		stilledClutter.push_back({ RE::NiPointer<RE::NiAVObject>(a_object), a_flags, false });
+		stilledClutter.push_back({ RE::NiPointer<RE::NiAVObject>(a_object),
+			RE::NiPointer<RE::bhkNiCollisionObject>(netimmerse_cast<RE::bhkNiCollisionObject*>(a_object->collisionObject.get())), a_flags, false });
 	}
 
 	std::optional<std::uint32_t> RemoteCell::Disown(RE::NiAVObject* a_object)
@@ -1319,7 +1324,7 @@ namespace Portal
 		for (auto* cell : detached) {
 			unloadCell(tes, cell);
 		}
-		logger::info("portal: {} detached exterior cell(s) unloaded before loading a save", detached.size());
+		logger::info("portal: {} detached exterior cell(s) unloaded before the world is replaced", detached.size());
 	}
 
 	void RemoteCell::HangHandedPersistent()

@@ -39,6 +39,14 @@ namespace Paths
 		return wide;
 	}
 
+	// For the log, which is UTF-8. A path's string() throws on a character outside the ANSI code
+	// page (a game under a Cyrillic or Chinese folder name).
+	inline std::string Utf8(const std::filesystem::path& a_path)
+	{
+		const auto text = a_path.u8string();
+		return { reinterpret_cast<const char*>(text.data()), text.size() };
+	}
+
 	inline std::string Narrow(std::wstring_view a_text)
 	{
 		if (a_text.empty()) {

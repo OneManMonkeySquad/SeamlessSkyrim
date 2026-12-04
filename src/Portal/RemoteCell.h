@@ -255,11 +255,14 @@ namespace Portal
 		float      keptAway = 0.0f;
 		// Collision objects switched to "visual only" while merged (see Merge), with their flags and
 		// whether their body was asleep then (see Unmerge).
+		// The collision object is kept as it was stilled: the one Pristine recorded, given its flags
+		// back even if the node has another by then.
 		struct Stilled
 		{
-			RE::NiPointer<RE::NiAVObject> object;
-			std::uint32_t                 flags;
-			bool                          asleep;
+			RE::NiPointer<RE::NiAVObject>           object;
+			RE::NiPointer<RE::bhkNiCollisionObject> collision;
+			std::uint32_t                           flags;
+			bool                                    asleep;
 		};
 		std::vector<Stilled> stilledClutter;
 		void                 Still(RE::NiAVObject* a_object, RE::bhkNiCollisionObject* a_collision);
@@ -405,8 +408,8 @@ namespace Portal
 		// of a cell does, each once its cell is attached.
 		static void HangHandedPersistent();
 		[[nodiscard]] static bool PersistentToHang() { return !handedPersistent.empty(); }
-		// Main thread, a save about to be loaded, every space let go: every exterior cell still
-		// loaded but not attached is unloaded.
+		// Main thread, a save about to be loaded or the world torn down for the main menu, every space
+		// let go: every exterior cell still loaded but not attached is unloaded.
 		static void UnloadDetachedExteriors();
 		// Persistent references' 3D hung under our exterior cells (see AttachOne).
 		std::vector<RE::NiPointer<RE::NiAVObject>> borrowedPersistent;

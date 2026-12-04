@@ -2,6 +2,9 @@
 
 #include <Windows.h>
 
+#include "Bridge/AgentMode.h"
+#include "Paths.h"
+
 namespace Hooks
 {
 	// An offset that moves between builds: inside an engine function, or into a struct the plugin
@@ -26,11 +29,28 @@ namespace Hooks
 	// over it) stops the game at startup, with the site in the log. Left out, the hook's part was
 	// done by another, less tested path (cells detached and attached again, waits kept, a space
 	// purged), and what went wrong showed up hours later as a cell in a bad state.
-	inline void Require(bool a_found, std::string_view a_what)
+	//
+	// The stop alone was a crash to desktop at the main menu, the reason only in the log: the player
+	// is told first. a_mod: the DLL found at the site, when it is known.
+	inline void Require(bool a_found, std::string_view a_what, std::string_view a_mod = {})
 	{
 		if (!a_found) [[unlikely]] {
 			logger::critical("hooks: {}: the code at the hook site isn't the code this was written for; stopping", a_what);
 			spdlog::default_logger()->flush();
+			// Not in an agent session: nobody would close the box, and the agent reads the log.
+			if (!AgentMode::Enabled()) {
+				const auto log = SKSE::log::log_directory();
+				const auto text = std::format(
+					"SeamlessSkyrim can't run on this game (Skyrim {}).\n\n"
+					"The game's code where it hooks in ({}) isn't the code it was written for{}.\n\n"
+					"Remove SeamlessSkyrim, or report this with SeamlessSkyrim.log{}.\n\n"
+					"The game will now close.",
+					REL::Module::get().version().string("."), a_what, a_mod.empty() ? std::string{} : std::format(": another mod ({}) has changed it", a_mod),
+					log ? std::format(" (in {})", Paths::Utf8(*log)) : std::string{});
+				std::wstring wide(::MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0), L'\0');
+				::MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), wide.data(), static_cast<int>(wide.size()));
+				::MessageBoxW(nullptr, wide.c_str(), L"SeamlessSkyrim", MB_OK | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND);
+			}
 			__debugbreak();
 		}
 	}
@@ -45,7 +65,7 @@ namespace Hooks
 			if (::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(a_address), &module)) {
 				wchar_t path[MAX_PATH]{};
 				::GetModuleFileNameW(module, path, MAX_PATH);
-				return std::filesystem::path(path).filename().string();
+				return Paths::Utf8(std::filesystem::path(path).filename());
 			}
 			const auto* code = reinterpret_cast<const std::uint8_t*>(a_address);
 			if (code[0] == 0xFF && code[1] == 0x25) {  // jmp [rip+disp32]
@@ -103,8 +123,9 @@ namespace Hooks
 				into = ModuleOf(*reinterpret_cast<const std::uintptr_t*>(a_site + 6 + *reinterpret_cast<const std::int32_t*>(code + 2)));
 			}
 			logger::critical("hooks: {}: {}at the call site ({})", a_what, bytes, into);
+			const bool foreign = into != "no jump" && into != "no module" && into != Paths::Utf8(std::wstring_view(REL::Module::get().filename()));
+			Require(false, a_what, foreign ? into : std::string_view{});
 		}
-		Require(code[0] == 0xE8, a_what);
 		RequireTarget(a_site + 5 + *reinterpret_cast<const std::int32_t*>(code + 1), a_callee, a_what);
 	}
 

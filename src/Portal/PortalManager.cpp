@@ -307,7 +307,19 @@ namespace
 	std::optional<Portal::Manager::Active> active;
 	RE::FormID                             failedCell = 0;
 	float                                  failedCooldown = 0.0f;
-	float                                  crossCooldown = 0.0f;
+	// Spaces whose merge threw, with the seconds until it is tried again: tried every frame, each
+	// try closed the door and logged. A handful at most.
+	struct FailedMerge
+	{
+		RE::FormID cell;
+		float      cooldown;
+	};
+	std::vector<FailedMerge> failedMerges;
+	bool                     MergeFailedLately(const RE::TESObjectCELL* a_cell)
+	{
+		return std::ranges::contains(failedMerges, a_cell->GetFormID(), &FailedMerge::cell);
+	}
+	float crossCooldown = 0.0f;
 	// After handing a cell to the engine's door transition, don't grab it back while the
 	// transition is still pending (the next frame re-attached it right before the engine took it).
 	float                                  attachHoldoff = 0.0f;
@@ -410,6 +422,13 @@ namespace
 		auto* teleport = a_ref->extraList.GetByType<RE::ExtraTeleport>();
 		auto  linked = teleport && teleport->teleportData ? teleport->teleportData->linkedDoor.get() : nullptr;
 		if (!linked) {
+			return nullptr;
+		}
+		// A door that leads one way only (its far door takes nobody back) has no marker to map the far
+		// doorway by. Left to the engine, as without the mod: every door pair after this is taken to
+		// have both markers.
+		auto* back = linked->extraList.GetByType<RE::ExtraTeleport>();
+		if (!back || !back->teleportData) {
 			return nullptr;
 		}
 		// A persistent exterior door whose cell isn't loaded (a game loaded indoors) has no
@@ -1708,7 +1727,7 @@ namespace
 		}
 		RE::CFilter own;
 		a_player->GetCharController()->GetCollisionFilterInfo(own);
-		assert(own.GetSystemGroup() != 0);
+		SEAMLESS_ASSERT(own.GetSystemGroup() != 0);
 		RE::BSVisit::TraverseScenegraphObjects(a_blocker->Get3D(), [&](RE::NiAVObject* a_object) {
 			const auto layer = a_object->GetCollisionLayer();
 			if (layer != RE::COL_LAYER::kUnidentified && layer != RE::COL_LAYER::kNonCollidable) {
@@ -2614,6 +2633,47 @@ namespace
 		static inline REL::Relocation<decltype(Thunk)> func;
 	};
 
+	// Main::ResetGame (ID 36601) tears the world down for the main menu (quitting to it, a script's
+	// Game.QuitToMainMenu), with no message to plugins first; the main menu's opening comes after
+	// the world is gone. Called from four places (both forms of the main loop, two sign-out paths),
+	// so it is hooked at its entry: its first instructions (mov rax, rsp; push rsi; push rdi, the
+	// same on SE 1.5.97, AE 1.6.353, 1.6.1170 and 1.7.104) run from a stub that continues behind
+	// them. Game start (ID 36549) and New Game have nothing of ours to let go.
+	struct ResetGameHook
+	{
+		static constexpr std::array<std::uint8_t, 5> kEntry{ 0x48, 0x8B, 0xC4, 0x56, 0x57 };
+
+		static void Thunk(RE::Main* a_main)
+		{
+			Portal::Manager::LetGoOfWorld("the world is torn down for the main menu");
+			original(a_main);
+		}
+
+		static void Install()
+		{
+			REL::Relocation<std::uintptr_t> target{ REL::RelocationID(35593, 36601) };
+			const auto*                     code = reinterpret_cast<const std::uint8_t*>(target.address());
+			const bool                      found = std::memcmp(code, kEntry.data(), kEntry.size()) == 0;
+			// Not a reason to stop the game, unlike the other hook sites: without this hook the world
+			// is torn down with our spaces held, as it was in every release before the hook.
+			if (!found) {
+				logger::warn("portal: entry of Main::ResetGame isn't the code this was written for ({}); spaces held behind doors aren't let go before the main menu",
+					code[0] == 0xE9 ? Hooks::ModuleOf(target.address() + 5 + *reinterpret_cast<const std::int32_t*>(code + 1)) : "a game build not read off");
+				return;
+			}
+			auto& trampoline = SKSE::GetTrampoline();
+			auto* stub = static_cast<std::uint8_t*>(trampoline.allocate(kEntry.size() + 14));
+			std::memcpy(stub, kEntry.data(), kEntry.size());
+			const std::uint8_t jump[6] = { 0xFF, 0x25, 0x00, 0x00, 0x00, 0x00 };  // jmp [rip+0]
+			std::memcpy(stub + kEntry.size(), jump, sizeof(jump));
+			const std::uintptr_t resume = target.address() + kEntry.size();
+			std::memcpy(stub + kEntry.size() + sizeof(jump), &resume, sizeof(resume));
+			original = reinterpret_cast<decltype(original)>(stub);
+			trampoline.write_branch<5>(target.address(), Thunk);
+		}
+		static inline void (*original)(RE::Main*) = nullptr;
+	};
+
 	// The player is about to take a_door the engine's way (its loading screen): the engine gets the
 	// cells it leads into, not ones attached under our scene.
 	void BeforeEngineTrip(RE::TESObjectREFR* a_door)
@@ -2878,7 +2938,7 @@ namespace Portal::Manager
 		// can't be patched safely under them. Agent sessions get them always (portals_enable).
 		hooksInstalled = enabled || AgentMode::Enabled();
 		if (!hooksInstalled) {
-			logger::info("portal: off in {}; no hooks installed (switching on needs a restart)", ini.string());
+			logger::info("portal: off in {}; no hooks installed (switching on needs a restart)", Paths::Utf8(ini));
 			return;
 		}
 		// Before anything asks whether a room can be merged (Mergeable).
@@ -2919,13 +2979,14 @@ namespace Portal::Manager
 			Hooks::RequireCall(autoDoorSite.address(), REL::RelocationID(39141, 40200), "portal: automatic door's distance callback");
 			AutoDoorHook::func = SKSE::GetTrampoline().write_call<5>(autoDoorSite.address(), AutoDoorHook::Thunk);
 		}
+		ResetGameHook::Install();
 		// Not CommonLib's AsBGSActorCellEventSource: it says +0x2D8 for every AE before 1.7.99, but
 		// before 1.6.629 the source is at +0x2D0 as on SE (read off a 1.6.353 player), and its lock
 		// read 8 bytes off never came free: the game hung before the main menu.
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		auto* cellEvents = reinterpret_cast<RE::BSTEventSource<RE::BGSActorCellEvent>*>(reinterpret_cast<std::uintptr_t>(player) + Hooks::Offset(0x2D0, 0x2D0, 0x2D8, 0x2E0));
 		cellEvents->AddEventSink(&cellSink);
-		logger::info("portal: manager installed, {} ({})", enabled ? "enabled" : "disabled", ini.string());
+		logger::info("portal: manager installed, {} ({})", enabled ? "enabled" : "disabled", Paths::Utf8(ini));
 	}
 
 	bool HooksInstalled()
@@ -3285,6 +3346,19 @@ namespace Portal::Manager
 		Portal::DoorUse::Clear();
 	}
 
+	void LetGoOfWorld(std::string_view a_reason)
+	{
+		ReleaseAll(a_reason, 3.0f);
+		// Cells kept attached across a crossing (for up to 3 s) stayed attached through a load,
+		// which crashed it (ENGINE.md, Crossing).
+		Portal::RemoteCell::DropKeptGrid();
+		Portal::RemoteCell::UnloadDetachedExteriors();
+		ForgetDoors();
+		Portal::Travel::ForgetTrip();
+		Portal::NpcTravel::Forget();
+		Portal::ItemTravel::Forget();
+	}
+
 	void Update(float a_delta)
 	{
 		approachLimit.reset();
@@ -3299,6 +3373,7 @@ namespace Portal::Manager
 			Doors::ForgetUnloaded();
 		}
 		failedCooldown -= a_delta;
+		std::erase_if(failedMerges, [&](FailedMerge& a_failed) { return (a_failed.cooldown -= a_delta) <= 0.0f; });
 		crossCooldown -= a_delta;
 		attachHoldoff -= a_delta;
 		{
@@ -3479,7 +3554,7 @@ namespace Portal::Manager
 			// casts the sun's shadows, MergedCull), 2.6 ms a frame in Honningbrew Meadery's cellar.
 			auto*      shownDoor = Lookup(portal->sourceDoor);
 			const bool closeBy = shownDoor && player->GetPosition().GetDistance(shownDoor->GetPosition()) <= NearRadius();
-			const bool mergeable = !remote.merged && closeBy && remote.Healthy() && remote.FullyLoaded() && Mergeable(here, portal->cell);
+			const bool mergeable = !remote.merged && closeBy && remote.Healthy() && remote.FullyLoaded() && Mergeable(here, portal->cell) && !MergeFailedLately(portal->cell);
 			// Not while the player is held at the doorway (WalkIntoStandIns): the picture is for later
 			// visits, the room is wanted now.
 			const bool waiting = WaitForPicture(*portal, mergeable) && gateHeld <= 0.0f;
@@ -3511,6 +3586,7 @@ namespace Portal::Manager
 					logger::info("portal: merge took {:.1f} ms", std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - mergeStarted).count());
 					logger::info("portal: merged {} into the world ({})", Probe::DescribeCell(portal->cell), result.dump());
 				} catch (const std::exception& e) {
+					failedMerges.push_back({ portal->cell->GetFormID(), kRetryCooldown });
 					logger::warn("portal: merge failed: {}", e.what());
 				}
 			}
@@ -5106,7 +5182,7 @@ namespace Portal::Manager
 			bool mergedOne = false;
 			for (const auto& pick : picks) {
 				auto* cell = pick.space->Cell();
-				if (std::ranges::any_of(besideRooms, [&](const BesideRoom& a_room) { return a_room.cell == cell; })) {
+				if (std::ranges::any_of(besideRooms, [&](const BesideRoom& a_room) { return a_room.cell == cell; }) || MergeFailedLately(cell)) {
 					continue;
 				}
 				const int slot = FreeSlot();
@@ -5137,6 +5213,7 @@ namespace Portal::Manager
 						logger::info("portal: {} shown beside the nearest door again", Probe::DescribeCell(cell));
 					}
 				} catch (const std::exception& e) {
+					failedMerges.push_back({ cell->GetFormID(), kRetryCooldown });
 					logger::warn("portal: could not merge {} beside the nearest door: {}", Probe::DescribeCell(cell), e.what());
 					continue;
 				}

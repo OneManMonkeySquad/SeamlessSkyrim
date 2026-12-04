@@ -6,6 +6,15 @@
   door, and the room seen through it is no longer too bright.
 - No hang when a script, spell, fast travel or the console moves the player elsewhere while a
   room or street is shown behind a door.
+- A message instead of a crash at startup on a game version the mod can't run on.
+- No crash at a door that leads one way only.
+- No crash at startup with the game in a folder with non-Latin letters.
+- No crash at startup when the in-game menu's text file is missing (SKSE Menu Framework): the
+  mod runs without its menu.
+- No crash on loading a save a moment after walking through a door.
+- An NPC killed or knocked down while walking through a doorway falls where it is, instead of
+  being moved on past the door.
+- The mod's log is no longer written to disk line by line during play.
 - With Helios: the street seen through an open doorway from indoors has its sun, rain and snow
   as outside, and its rain is heard there.
 

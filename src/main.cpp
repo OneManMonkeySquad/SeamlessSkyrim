@@ -3,7 +3,6 @@
 #include "Bridge/FrameHooks.h"
 #include "Portal/NpcTravel.h"
 #include "Portal/PortalManager.h"
-#include "Portal/RemoteCell.h"
 #include "Portal/Travel.h"
 #include "UI/Menu.h"
 #include "Probe.h"
@@ -52,10 +51,7 @@ namespace
 			}
 			break;
 		case SKSE::MessagingInterface::kPreLoadGame:
-			Portal::Manager::ReleaseAll("loading a save", 3.0f);
-			Portal::RemoteCell::UnloadDetachedExteriors();
-			Portal::Manager::ForgetDoors();
-			Portal::Travel::ForgetTrip();
+			Portal::Manager::LetGoOfWorld("loading a save");
 			break;
 		case SKSE::MessagingInterface::kPostLoadGame:
 			Probe::DumpWorldState("game loaded");
@@ -73,9 +69,13 @@ namespace
 SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
 	SKSE::Init(a_skse);
-	// Every line written through: a game killed on exit (a crash in another mod's shutdown) lost
-	// the end of the log, which was where a test's findings were.
-	spdlog::default_logger()->flush_on(spdlog::level::trace);
+	// In a test, every line written through: a game killed on exit (a crash in another mod's
+	// shutdown) lost the end of the log, which was where the test's findings were. In play a write
+	// per line cost the frame; warnings and worse still reach the disk at once.
+	spdlog::default_logger()->flush_on(AgentMode::Enabled() ? spdlog::level::trace : spdlog::level::warn);
+	// From a thread of spdlog's own: a player's crash report still has the lines before the crash,
+	// all but the last second's.
+	spdlog::flush_every(std::chrono::seconds(1));
 	// First, before anything can refuse to load: a user's log is useless without the game build it
 	// came from, since hook sites and struct offsets differ per build.
 	// SKSE::Init has already written the plugin's own version.
