@@ -133,8 +133,8 @@ It isn't the game's world render. What it has, lacks and costs:
 - **Rain and snow:** through a city gate, the main view's own rain is drawn into the picture
   with the main camera (`DrawMainPrecipitation`): the picture covers it on screen. Rain drawn from
   the portal camera was only the far, thin streaks (its near plane stands at the far gate).
-- **Workarounds needed:** freed render passes (a crash, now caught), motion vectors for the
-  upscaler, and borrowed engine state that has to be saved and put back.
+- **Workarounds needed:** the accumulators' undrawn pass lists emptied by hand (they led into
+  freed render passes: crashes and a freeze), motion vectors for the upscaler, and borrowed engine state that has to be saved and put back.
 
 Each missing feature would need its own re-implementation, and it would never quite match.
 

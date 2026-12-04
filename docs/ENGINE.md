@@ -634,7 +634,8 @@ the end. These were expensive to find. Add new ones in the same change that need
   - The accumulator (`BSShaderAccumulator::Create(0x63)`) must have an `activeShadowSceneNode`,
     or the lighting shader's `GetRenderPasses` crashes while culling.
   - It must be emptied after each submit, as `RenderPlayerView` does (ID 106597
-    `ClearItemsList`, ID 106600 (acc, 6) and (acc, 5)), or stale passes crash the batch renderer.
+    `ClearItemsList`, ID 106600 (acc, 6) and (acc, 5), and its batch renderer's
+    `ClearAllRenderPasses`, see Render passes below), or stale passes crash the batch renderer.
   - ID 77386 (false) afterwards marks the engine's state cache dirty.
   - Render flags (`BSShaderAccumulator::RENDER_FLAG`): 0x1 jitters the projection like the main
     view's (`State::SetCameraData`, ID 77503: the cache entry is per camera and jitter); 0x400 calls
@@ -649,6 +650,24 @@ the end. These were expensive to find. Add new ones in the same change that need
 - **A culling camera narrows what is drawn, not where:** a shape the doorway-narrowed cull keeps is
   shaded across the whole target. At Solitude's gate the portal pass shaded 24 times the doorway's
   pixels (2.4 of its 3.5 ms GPU) until scissored to the doorway.
+- **Render passes** (`BSRenderPass`, 0x48 bytes; AE 1.7.104 read off):
+  - The game takes them from two pools of 0xFFFF made once (ID 107500; taken by ID 107497,
+    unchecked). `ClearRenderPass` (ID 107498) only queues one (8192 slots); the queue goes back to
+    the pools at the end of the frame's draw (ID 107502 from ID 36555 + 0x5F5, before
+    `Renderer::End`), at the interface draw (ID 82084), or at once when full. A returned pass keeps its shader, property and geometry fields.
+    Engine Fixes' `bOverrideRenderPassCache` (on in its default toml) replaces this with
+    malloc/free: freed at once, its first field (the shader) becomes the heap's link.
+  - A shape's `GetRenderPasses` rebuilds its list when its state changes and clears the old
+    passes. The lighting property keeps colour passes at +0x40 and one list for shadow maps and
+    depth at +0xB8, rebuilt for each of those render modes.
+  - `BSBatchRenderer::RegisterPass` (vtable slot 2, ID 107636) pushes a pass onto its technique's
+    list through `passGroupNext`: a pass in two lists keeps only the last link. `RenderBatches`
+    (ID 107642) empties a list only when it draws it (`autoClearPasses`, +0x6C). A list a submit
+    leaves undrawn (the portal pass's water techniques: 0x5C00006D-6E, kept out by
+    `RefractionPassesHook`, and 0x5C000210 and 0x5C003074 in some frames) keeps its passes, and the
+    next cull links its new ones in front of them, freed by then. `ClearAllRenderPasses` (ID
+    107633; ID 106607 on an accumulator) empties every list; `RenderPlayerView` calls it on the
+    main accumulator at its end (ID 107143). `ClearItemsList` and the group clears don't.
 - **Draw submission costs ~1.4 µs per render pass** on the main thread (engine state, Community
   Shaders' hooks, D3D11), on the one immediate context: it can't move to another thread.
 - **The sun's shadow maps** (`ShadowSceneNode::sunShadowDirLight`, a `BSShadowDirectionalLight`;

@@ -130,12 +130,23 @@ namespace
 		clearItems(a_accumulator);
 		clearGroup(a_accumulator, 6);
 		clearGroup(a_accumulator, 5);
+		// The batch renderer empties a technique's list only when it draws it. The lists the portal
+		// submit leaves undrawn (water's: those RefractionPassesHook keeps out, others in some
+		// frames) kept their passes, and the next cull linked its new passes in front of them. By
+		// then those were rebuilt and freed: the portal pass walked into freed passes, a crash in
+		// SetupGeometry or a list running in a circle (the game frozen). The engine empties the
+		// main accumulator's lists the same way at the end of RenderPlayerView (ID 107143).
+		a_accumulator->GetRuntimeData().batchRenderer->ClearAllRenderPasses();
 	}
 
 	// SetupAndDrawPass call in the pass loop of BSBatchRenderer::RenderBatches (ID 107642); CS
-	// already redirects this call, so ours wraps theirs. Safety net for a crash that is not fully
-	// understood yet: the portal pass has drawn render passes that were already returned to the
-	// pool (shader gone), which crashed in the hooks further down. Skip those and say so.
+	// already redirects this call, so ours wraps theirs. The portal pass drew render passes that
+	// were already freed (crashes in the hooks further down) until its accumulators' lists were
+	// emptied whole (ResetAccumulator). Kept as a net for any other way a pass may be freed under
+	// the pass: such a pass is skipped and said. It is told by its shader field, which Engine
+	// Fixes' render pass cache override (bOverrideRenderPassCache, frees a pass to the heap at
+	// once) leaves holding the heap's own link; the game's own pool keeps a returned pass's
+	// shader, and there a freed pass isn't told apart.
 	std::atomic_bool inPortalSubmit = false;
 	std::uint32_t    skippedFreedPasses = 0;
 	std::uint32_t    freedPassesThisSubmit = 0;
@@ -145,7 +156,6 @@ namespace
 	std::unordered_set<const RE::BSRenderPass*> drawnThisSubmit;
 	std::uint32_t                               cutCycles = 0;
 	std::uint32_t    portalFrame = 0;  // portal frames drawn for the current remote space
-	bool             reportedPassCycle = false;
 	// Diagnostics (portal_light_debug logPasses): the shapes drawn in the next portal pass.
 	std::atomic_bool                   logPassesNext = false;
 	std::map<std::string, std::uint32_t> loggedPasses;
@@ -186,7 +196,7 @@ namespace
 		return true;
 	}
 
-	// A pass reached through a link, which may point at a pass returned to the pool: nothing of it
+	// A pass reached through a link, which may point at a freed pass: nothing of it
 	// is trusted, not even that its address is mapped.
 	bool PassLooksValid(const RE::BSRenderPass* a_pass)
 	{
@@ -238,7 +248,7 @@ namespace
 			if (inPortalSubmit && logPassesNext && a_pass && a_pass->geometry) {
 				loggedPasses[std::format("{} [{:X}]", a_pass->geometry->name.c_str(), a_technique)]++;
 			}
-			// A pass whose memory went back to the pool may still name a "shader" that is garbage
+			// A pass whose memory was freed may still name a "shader" that is garbage
 			// by now (its vtable 0: crashed walking out of the Sleeping Giant with the street
 			// behind the door; or a pointer into nothing: crashed reading it).
 			if (inPortalSubmit && a_pass && !PassLooksValid(a_pass)) {
@@ -247,18 +257,13 @@ namespace
 					logger::warn("portal: skipped a freed render pass ({:X}, technique {:X}) in portal frame {}", reinterpret_cast<std::uintptr_t>(a_pass), a_technique, portalFrame);
 				}
 				// Only a group's first pass gets here (the chains into freed passes are cut before
-				// them, below), and the engine follows its link next. Freed passes can link back to
-				// each other, and the loop then never ends (the game froze right after a crossing,
-				// the main thread spinning here). Writing into a pass that may be someone else's by
-				// now is the last resort against that hang, after more of them than any real list
-				// holds.
-				if (++freedPassesThisSubmit > 256) {
-					a_pass->next = nullptr;
-					a_pass->passGroupNext = nullptr;
-					if (!std::exchange(reportedPassCycle, true)) {
-						logger::error("portal: render pass list loops through freed passes; cut");
-					}
-				}
+				// them, below), and the engine reads its link next, from the freed memory. Freed
+				// passes linking each other made a loop that never ended (the game froze right after
+				// a crossing). Only a write into that memory could end the engine's loop (it holds
+				// the pass in a register), and with Engine Fixes it is the heap's by now: more of
+				// them than any real list holds stop the game here instead.
+				++freedPassesThisSubmit;
+				SEAMLESS_ASSERT(freedPassesThisSubmit <= 256);
 				return;
 			}
 			if (inPortalSubmit && a_pass && (portalHiddenShapes.contains(a_pass->geometry) || UncutShapeBeforeFarDoor(a_pass))) {

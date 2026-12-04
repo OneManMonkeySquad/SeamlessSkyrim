@@ -2054,6 +2054,39 @@
       }
     ]
   },
+  "sleeping-giant-walk-out": {
+    "note": "Riverwood, Sleeping Giant Inn (coc, a load): wait for the street to attach, open the front door (00013419), look at it, walk out into Riverwood. Was (before 2026-12-04): portal frames walked into freed render passes left in the portal accumulator's undrawn technique lists (a crash in SetupGeometry walking out here, once).",
+    "steps": [
+      {
+        "console": "coc RiverwoodSleepingGiantInn"
+      },
+      {
+        "wait": 8
+      },
+      {
+        "activate": "00013419"
+      },
+      {
+        "heading": 180
+      },
+      {
+        "wait": 6
+      },
+      {
+        "walk": {
+          "pos": [
+            -256,
+            -800
+          ],
+          "stop_distance": 30,
+          "timeout_seconds": 12
+        }
+      },
+      {
+        "wait": 3
+      }
+    ]
+  },
   "solitude-castle-dour-walk-in": {
     "note": "Solitude, Castle Dour's courtyard door (SDoorJail02Load.nif, modelled lying down, its reference stood up by a turn about x): look at it, walk in. Was: a leaf swung down across the doorway's foot, a brick wall in the doorway.",
     "steps": [
