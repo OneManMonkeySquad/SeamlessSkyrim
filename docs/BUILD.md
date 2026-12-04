@@ -379,7 +379,8 @@ Diagnostics:
 - `wide_bounds {cell, radius}`: nodes of a cell's 3D with a bound wider than `radius`, with their
   farthest children (a stray child at the origin makes every bound above it span the map).
 - `portal_status` has the active portal, the remote cell, the merged rooms and the distant LOD
-  (`lod`: shapes of its land, objects and trees).
+  (`lod`: shapes of its land, objects and trees), and the image space blend at the doorway
+  (`tone`: our blend, the interior's and the outdoors' as kept, and the engine's own).
 - A piece of a merged space missing:
   - bridge `ref_3d {ref}`: the chain of parents with node types and each node's slot in its
     parent, and each node's physics body (flags, motion type, where the physics has it, its

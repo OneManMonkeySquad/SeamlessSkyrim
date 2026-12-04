@@ -33,8 +33,9 @@ namespace Portal::Manager
 	// Main thread, every frame (PlayerCharacter::Update hook).
 	void Update(float a_delta);
 	// The image space blended across the doorway, for where the camera is now. Update does it too;
-	// a crossing calls it again once it has placed the camera in the new space.
-	void UpdateImageSpace();
+	// a crossing calls it again once it has placed the camera in the new space, where the engine's
+	// own image space is still the space's just left (a_engineHasSpace false).
+	void UpdateImageSpace(bool a_engineHasSpace = false);
 
 	// Release before anything that must not see a foreign attached cell (save, load).
 	// a_holdoff: seconds before a portal may attach again (e.g. while a save is being written).

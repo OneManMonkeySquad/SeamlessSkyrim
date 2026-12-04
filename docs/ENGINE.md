@@ -904,6 +904,12 @@ the end. These were expensive to find. Add new ones in the same change that need
   mode and culls or shows the nodes for it; the engine calls it on entering a cell. A mod can give
   an interior the sky (Understone Keep had it in the AE test load order; Honningbrew Meadery and
   Elgrim's Elixirs are in dome-only mode there too, portals off).
+- **The image space** (`ImageSpaceManager`): `currentBaseData` stays the engine's own while
+  `overrideBaseData` is set, indoors and out. At the end of the frame of a crossing it is still
+  the space's just left; the next frame's update has the new one. In the Bannered Mare (dome-only
+  mode) with Helios it is Helios's indoor weather's, not the cell's (sunlight scale 0.0001, the
+  cell's 1); in Belethor's it is the cell's. The sunlight scale multiplies the directional light of
+  the space the player is in, nothing else.
 - **Weather sounds** play in full and dome-only mode only, through the whole space.
   `Sky::SetMode` drops the sky's sounds (ID 26290, a hard stop) and builds the current and last
   weather's again (ID 26264, flags 0x80A, 0xA for thunder; `Sky::skySoundList`, entries of 0x28:

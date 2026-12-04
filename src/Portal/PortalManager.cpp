@@ -2024,7 +2024,9 @@ namespace
 	// a_interiorDepth: how far the camera is inside the interior behind the doorway (negative: outside).
 	// a_inDoorway: 1 with the camera in front of the doorway, falling to 0 beside, above or below it,
 	// where the player's own space's image space applies alone.
-	void UpdateTone(RE::TESObjectCELL* a_here, RE::TESObjectCELL* a_behindDoor, float a_interiorDepth, float a_inDoorway)
+	// a_engineHasSpace: the engine has set its image space for the space the player is in (not yet at
+	// the end of the frame of a crossing).
+	void UpdateTone(RE::TESObjectCELL* a_here, RE::TESObjectCELL* a_behindDoor, float a_interiorDepth, float a_inDoorway, bool a_engineHasSpace)
 	{
 		auto* manager = RE::ImageSpaceManager::GetSingleton();
 		if (!manager || !a_here || !a_behindDoor || (!a_here->IsInteriorCell() && !a_behindDoor->IsInteriorCell()) || (Portal::RemoteCell::debugSkip & 64)) {
@@ -2037,16 +2039,17 @@ namespace
 			return;  // someone else's override (a script, the console)
 		}
 		const bool inside = a_here->IsInteriorCell();
-		// Each side's own settings, never what the engine shows while our blend is on: that is our
-		// blend itself. Taken from it, every frame blended the last frame's blend again, and when
-		// the blend switched off the picture jumped back: the whole screen flashed near a doorway
-		// (in first person, whose camera stays in the blend's range).
+		// Each side's own settings, as the engine has them beneath our override.
 		// The outdoors' own only once the player has been out a while: taken in the first frames of the
 		// first walk outdoors in a session, they were the engine's in-between values, and the blend
 		// made of them darkened the street to near black for a second after it.
 		static int framesOutdoors = 0;
 		framesOutdoors = inside ? 0 : framesOutdoors + 1;
-		if (!ours && runtime.currentBaseData && (inside || framesOutdoors > 30)) {
+		// The interior's every frame, blend on or not: it changes after arriving (with Helios, whose
+		// indoor weather brings its own, a frame later), and near the door the blend stays on. Taken
+		// once on arriving, it was the street's still: the room's own light at the street's sunlight
+		// scale, the room bright for as long as the player stood near its open door.
+		if (runtime.currentBaseData && (inside ? a_engineHasSpace : !ours && framesOutdoors > 30)) {
 			if (inside) {
 				toneIndoors = *runtime.currentBaseData;
 				toneIndoorsCell = a_here;
@@ -2069,6 +2072,11 @@ namespace
 			}
 		}
 		// Just walked in, the engine's own is not known yet (our blend is on): the cell's.
+		// The sunlight scale stays the player's space's own: it scales that space's directional light,
+		// not the picture (a merged space's light is sent scaled by its own). Blended, a room with
+		// Helios (whose interiors have none, 0.0001) was lit flat by its directional light at the
+		// street's 2.5 for as far in as the blend reaches, dark again a few steps on.
+		constexpr std::size_t kSunlightScale = offsetof(RE::ImageSpaceBaseData::HDR, sunlightScale) / sizeof(float);
 		const auto* hereData = toneIndoorsCell == a_here ? &toneIndoors : CellImageSpace(a_here);
 		if (!hereData && inside && toneInteriorDefault) {
 			hereData = &*toneInteriorDefault;
@@ -2095,7 +2103,7 @@ namespace
 			float*       blend = reinterpret_cast<float*>(&toneBlend);
 			for (std::size_t i = 0; i < offsetof(RE::ImageSpaceBaseData, depthOfField) / sizeof(float); ++i) {
 				const bool adapt = i == offsetof(RE::ImageSpaceBaseData::HDR, eyeAdaptSpeed) / sizeof(float) || i == offsetof(RE::ImageSpaceBaseData::HDR, eyeAdaptStrength) / sizeof(float);
-				if (!adapt) {
+				if (!adapt && i != kSunlightScale) {
 					blend[i] = from[i] + (to[i] - from[i]) * t;
 				}
 			}
@@ -2139,7 +2147,7 @@ namespace
 			// of a session the engine starts its adaptation afresh (the white frame FrameHooks' flash
 			// guard replaces), and with these blended it then settled near black for a second.
 			const bool adapt = i == offsetof(RE::ImageSpaceBaseData::HDR, eyeAdaptSpeed) / sizeof(float) || i == offsetof(RE::ImageSpaceBaseData::HDR, eyeAdaptStrength) / sizeof(float);
-			if (adapt) {
+			if (adapt || i == kSunlightScale) {
 				continue;
 			}
 			blend[i] = mix(outdoors[i], in[i]);
@@ -3926,7 +3934,8 @@ namespace Portal::Manager
 			}
 			ItemTravel::Update(doorways, a_delta);
 		}
-		UpdateImageSpace();
+		// Not from a crossing (Travel's Update(0)): the engine's image space is the old space's still.
+		UpdateImageSpace(a_delta > 0.0f);
 		bool planeSet = false;
 		bool stopSet = false;
 		bool roomSet = false;
@@ -3965,7 +3974,7 @@ namespace Portal::Manager
 		PublishOpenDoors();
 	}
 
-	void UpdateImageSpace()
+	void UpdateImageSpace(bool a_engineHasSpace)
 	{
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		auto* here = player ? player->GetParentCell() : nullptr;
@@ -3988,7 +3997,7 @@ namespace Portal::Manager
 			const float inDoorway = std::max(fade(side - mapping->halfWidth) * fade(above), inRoom);
 			// The source door's "inward" points away from the player's space: into the interior
 			// from outside, out of it from inside.
-			UpdateTone(here, portal->cell, here->IsInteriorCell() ? -depth : depth, inDoorway);
+			UpdateTone(here, portal->cell, here->IsInteriorCell() ? -depth : depth, inDoorway, a_engineHasSpace);
 			toned = true;
 		}
 		if (!toned) {
@@ -5930,6 +5939,18 @@ namespace Portal::Manager
 									 }() } }
 								: json(nullptr) },
 			{ "remote", remote.Describe() },
+			// The image space blend at the doorway (UpdateTone). Each: HDR (eye adapt speed, bloom blur,
+			// bloom threshold, bloom scale, receive bloom threshold, white, sunlight scale, sky scale, eye
+			// adapt strength), cinematic (saturation, brightness, contrast), tint (amount, r, g, b).
+			{ "tone", [] {
+				 const auto floats = [](const RE::ImageSpaceBaseData* a_data) {
+					 const auto* values = reinterpret_cast<const float*>(a_data);
+					 return a_data ? json(std::vector<float>(values, values + offsetof(RE::ImageSpaceBaseData, depthOfField) / sizeof(float))) : json(nullptr);
+				 };
+				 const auto& runtime = RE::ImageSpaceManager::GetSingleton()->GetRuntimeData();
+				 return json{ { "blending", runtime.overrideBaseData == &toneBlend }, { "blend", floats(&toneBlend) }, { "indoors", floats(toneIndoorsCell ? &toneIndoors : nullptr) },
+					 { "outdoors", floats(OutdoorImageSpace()) }, { "engine", floats(runtime.currentBaseData) } };
+			 }() },
 			{ "lod", [] {
 				 const auto count = [](RE::NiNode* a_node) {
 					 int shapes = 0;

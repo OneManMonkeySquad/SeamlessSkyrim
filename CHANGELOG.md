@@ -19,6 +19,7 @@
   light in doorways. Community Shaders 1.9.1 and 2.0 compile their shaders again after an update.
 - With Helios: the street seen through an open doorway from indoors has its sun, rain and snow
   as outside, and its rain is heard there.
+- With Helios: a room no longer turns bright and flatly lit near its open door after walking in.
 - No short freeze as the pictures in other open doorways are loaded or saved, such as when the
   street is first seen from a shop.
 - No crash when the graphics card's memory is full: a doorway goes without the view behind it
