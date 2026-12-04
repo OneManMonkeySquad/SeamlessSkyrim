@@ -2,6 +2,11 @@
 
 ## Latest
 
+- Walking through a door while it stands open, its leaf no longer jumps to the other side of the
+  doorway (the Sleeping Giant Inn, the Riverwood Trader).
+- For plugin authors: another plugin can push seamless doors open and shut itself, such as a door
+  that swings as the player walks into it (docs/DOOR-DRIVE.md).
+  
 ## 0.11.2
 
 - Mods' scripts that start when the player enters a building (bathing, inn services) or steps

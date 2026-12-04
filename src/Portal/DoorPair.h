@@ -108,6 +108,30 @@ namespace Portal::Doors
 	void                     SetOpensInward(RE::FormID a_door, bool a_inward);
 	[[nodiscard]] RE::FormID SwingingDoor(RE::FormID a_source, bool a_sourceOutdoors, RE::FormID a_linked, bool a_linkedOutdoors);
 
+	// Door drive (DoorDriveApi.h): the pair pushed open from one side swings into the
+	// space of a_into (one of the pair's doors) until cleared, whatever OpensInward says. Pushed
+	// from either side, a door opens away from whoever pushes it. a_into 0 clears.
+	void                     LatchSwing(RE::FormID a_door, RE::FormID a_linked, RE::FormID a_into);
+	[[nodiscard]] RE::FormID LatchedSwing(RE::FormID a_door, RE::FormID a_linked);
+
+	// Door drive: each leaf of the door as it stands closed, in world space (where the door is
+	// drawn): its hinge edge and its free edge at the leaf's middle height.
+	struct LeafEdge
+	{
+		RE::NiPoint3 hinge;
+		RE::NiPoint3 freeEnd;
+		float        halfHeight = 0.0f;
+		float        halfThickness = 0.0f;
+	};
+	[[nodiscard]] std::vector<LeafEdge> LeafEdges(RE::TESObjectREFR* a_door);
+
+	// The pair's two doors made to hinge on the same jamb. Where the other side's door
+	// is hung the other way (both hinged on the right, each seen walking through it), the one that
+	// isn't the correction door swings around its leaf's other end (Swing, LeafEdges), so the door
+	// doesn't jump across the doorway as the player crosses and the door drawn changes. Single
+	// animated leaves only. Once per pair, as soon as both doors have 3D; cheap after that.
+	void MatchHinges(const Manager::Active& a_portal);
+
 	// The pair's doorway stands open whatever the player's distance (the menu, stored with the
 	// correction), shown by its picture while the space behind isn't there (Snapshot).
 	[[nodiscard]] bool                    AlwaysOpen(RE::FormID a_door);
