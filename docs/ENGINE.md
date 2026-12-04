@@ -40,7 +40,8 @@ the end. These were expensive to find. Add new ones in the same change that need
   after that (released on arrival), the frame never ended: the current interior's update (ID
   18889, only for a cell in state Attached) signals frame event 13 (ID 69514), and a job of the
   frame (ID 39068) waits for it (ID 69516) while Main::Update waits for the jobs (ID 35409).
-  Release before the trip (`BeforeEngineTrip`).
+  Release before the trip: a door use (`BeforeEngineTrip`), and every trip of the engine's own
+  that leaves the player's space, at its calls of ID 40438 (`Travel.cpp`, `ReleaseBeforeEngineTrip`).
 - **Interior buffer** (`TES+0xC8`): detaching puts a cell at its front, and the one falling off
   the end is unloaded by ID 13721. ID 13721 has about 25 callers, and a cell we still hold must
   not go through any of them: hooked at its entry (`RemoteCell::InstallGridHook`). A held cell
@@ -331,6 +332,15 @@ the end. These were expensive to find. Add new ones in the same change that need
   IDs 36641, 36642, 36549 (not on SE) and 35652. The player's cell event (the manager's cell sink,
   which lets go of what is held) came before them on a console `moveto` out of a room, after them
   when sent to jail from the street.
+- **The player's trips go through ID 40438**, which returns at once unless `queuedTargetLoc.isValid`.
+  `MoveTo` (ID 56626), doors (ID 17924), the map's fast travel (ID 53102) and others only queue the
+  trip (ID 40442) for Main::Update (+0x6E). `PlayerCharacter::CenterOnCell_Impl` (ID 40437: `coc`,
+  `cow`) queues it and calls ID 40438 itself (+0x270; SE, 1.6.353, 1.6.1170 +0x26A). Its other
+  callers: ID 36549 (once at launch, before ID 36544's main loop starts) and ID 36642 (no code
+  refers to it). Loading a save is ID 35652, which calls ID 40744 itself. ID 40438 goes by the queued worldspace if there is one,
+  else the interior, or a fast-travel marker's place (+0x2EA). Every trip ends in ID 40744, which
+  calls `TES::SetCurrentCell` or `SetWorldSpace` + ID 13317; `SetCurrentCell` with the current
+  interior only places the player (ID 13288).
 - **Jail:** `Actor::GoToPrison` (player vfunc 0xB9, ID 40655) and `ServePrisonTime` (0xBA, ID 40657).
 - **Teleports** onto a point below the land are lifted onto it (ID 37507 + 0xCEA).
 - **The door teleport moves the player off the place queued** (ID 40744): +10 units up (+0xD8),

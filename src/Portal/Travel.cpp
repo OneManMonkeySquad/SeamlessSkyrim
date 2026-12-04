@@ -621,11 +621,58 @@ namespace
 	// (+0x6E: ID 40438).
 	std::atomic<bool> arrivalFrame = false;  // the next frame drawn is the first in the new space
 
+	// The trip queued for ID 40438 takes the player out of their space. One within the same interior
+	// (TES::SetCurrentCell returns at once for it) or the same worldspace leaves what is held behind
+	// doors alone, as walking there would. ID 40438 takes a queued worldspace over a queued interior,
+	// and the place of a fast-travel marker from the marker itself.
+	bool LeavesSpace(RE::PlayerCharacter* a_player)
+	{
+		const auto& queued = a_player->GetPlayerRuntimeData().queuedTargetLoc;
+		auto*       here = a_player->GetParentCell();
+		if (RE::TESObjectREFR::LookupByHandle(queued.fastTravelMarker)) {
+			return true;
+		}
+		if (queued.world) {
+			return here->IsInteriorCell() || here->GetRuntimeData().worldSpace != queued.world;
+		}
+		return queued.interior && queued.interior != here;
+	}
+
+	// A trip the engine makes on its own (a script's or the console's move, coc, fast travel, jail, a
+	// door taken with its loading screen) lets go of everything held behind doors before it starts,
+	// as our own crossing does (Begin). Let go only on arrival, the engine had already made a held cell
+	// the player's and the release detached it under it (the frame never ended, ENGINE.md), and a
+	// street merged into the room left had the engine's objects root still moved for the change.
+	void ReleaseBeforeEngineTrip(RE::PlayerCharacter* a_player)
+	{
+		if (arrivalYaw || !a_player->GetPlayerRuntimeData().queuedTargetLoc.isValid || !LeavesSpace(a_player)) {
+			return;
+		}
+		Portal::Manager::ReleaseAll("the engine is taking the player to another space", 3.0f);
+		Portal::RemoteCell::DropKeptGrid();
+	}
+
+	// coc and the like (PlayerCharacter::CenterOnCell_Impl, ID 40437) queue the trip and carry it out
+	// at once, not through Main::Update.
+	struct CenterOnCellTeleportHook
+	{
+		static void Thunk(RE::PlayerCharacter* a_player)
+		{
+			{
+				std::scoped_lock guard(lock);
+				ReleaseBeforeEngineTrip(a_player);
+			}
+			func(a_player);
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+
 	struct ProcessTeleportHook
 	{
 		static void Thunk(RE::PlayerCharacter* a_player)
 		{
 			std::scoped_lock guard(lock);
+			ReleaseBeforeEngineTrip(a_player);
 			const auto before = Clock::now();
 			seamlessTeleport = arrivalYaw.has_value();
 			// The teleport resets the third-person camera to the player's head, from where it eases
@@ -942,6 +989,9 @@ namespace Portal::Travel
 		REL::Relocation<std::uintptr_t> site{ REL::RelocationID(35565, 36564), REL::Relocate(0x53, 0x6E) };
 		Hooks::RequireCall(site.address(), REL::RelocationID(39366, 40438), "travel: teleport");
 		ProcessTeleportHook::func = SKSE::GetTrampoline().write_call<5>(site.address(), ProcessTeleportHook::Thunk);
+		REL::Relocation<std::uintptr_t> centerOnCell{ REL::RelocationID(39365, 40437), Hooks::Offset(0x26A, 0x26A, 0x26A, 0x270) };
+		Hooks::RequireCall(centerOnCell.address(), REL::RelocationID(39366, 40438), "travel: teleport of coc");
+		CenterOnCellTeleportHook::func = SKSE::GetTrampoline().write_call<5>(centerOnCell.address(), CenterOnCellTeleportHook::Thunk);
 		static LoadingScreenSink loadingScreen;
 		RE::UI::GetSingleton()->AddEventSink<RE::MenuOpenCloseEvent>(&loadingScreen);
 		REL::Relocation<std::uintptr_t> autosave{ REL::RelocationID(39366, 40438), REL::Relocate(0x897, 0x927) };

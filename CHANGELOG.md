@@ -4,6 +4,8 @@
 
 - Bottled Shaders with an upscaler (DLSS, FSR): no dark rectangle on the wall beside an open
   door, and the room seen through it is no longer too bright.
+- No hang when a script, spell, fast travel or the console moves the player elsewhere while a
+  room or street is shown behind a door.
 - With Helios: the street seen through an open doorway from indoors has its sun, rain and snow
   as outside, and its rain is heard there.
 

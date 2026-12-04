@@ -27,6 +27,9 @@ are in high process: everything in it happens with the player elsewhere.
   space comes up behind its door.
 - Packages, scenes, trigger boxes, furniture, activation by NPCs: as they happen in there. None
   is repeated when the player arrives.
+- Its detach (`OnCellDetach`, `OnUnload`) on a trip of the engine's own out of the player's space
+  (a script's or the console's move, `coc`, fast travel): right before the trip, before the
+  loading menu opens.
 
 ## Sent again by the plugin
 
