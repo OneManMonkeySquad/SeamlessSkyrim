@@ -184,6 +184,25 @@ the end. These were expensive to find. Add new ones in the same change that need
   destination's for a load door, the reference's display name for any other. The HUD asks again
   only when the crosshair update (ID 40620) sees the target change and sets
   `playerFlags.shouldUpdateCrosshair`; setting that flag yourself makes it ask the next frame.
+- **A use of a reference** is `TESObjectREFR::ActivateRef` (ID 19796). With an activator and not
+  default-only, it first sends `TESActivateEvent` (`OnActivate`; ScriptEventSourceHolder ID 14298,
+  its source + 0x58, SendEvent ID 20038, at + 0x3B4..+ 0x434), then activates the reference's
+  activate children (ID 20264), then the base object's Activate (vfunc 0x37, + 0x6BA); after a
+  use that did something, a notice (ID 20053 -> 20037, its source global ID 401082) and
+  `Actor::DispelAlteredStates` on the activator. So a use of a door the plugin opens instead has
+  told scripts already. An actor's use is handed to its action (ExtraAction, type 0xD, IDs
+  11996/11998/12000; ID 37864, two phases, done flag global ID 401093), which calls Activate
+  again later: not a way to send only the event.
+- **`BlockActivation`** (Papyrus native ID 56148: vm, stack, ref, bool) sets `kBlockActivate`
+  (ExtraFlags, ID 12042) and a change flag; ActivateRef tests it (ID 12043 (list, 1), + 0x552)
+  after the event and skips Activate, except for the player while their process's pending
+  target (middleHigh + 0x208, ID 39916) is that reference. `re_call 56148 [{int: 0}, {int: 0},
+  {ref}, {bool}]` blocks or unblocks one. ExtraFlags bit 2 is the redirect to an ash pile
+  (ExtraAshPileRef 0x85, ID 11776), not a block of the player.
+- **A doorway is mapped from both doors' 3D** (`Doors::TryCompute`) until its space is merged;
+  merged, from the doors' measurements, kept a few seconds after a door loses its 3D
+  (`Doors::ForgetUnloaded`). Belethor's outside door disabled in a save, loaded inside: the street
+  loads fully, "merge failed: door 0001A6F5 has no 3D", and nothing would open the door.
 - **Locked doors the player passes anyway:** `TESObjectDOOR::Activate` asks ID 17930 (SE 17529;
   door, actor, bool, bool, Activate passes true, true) whether the actor gets through a locked
   door without key or pick; then it takes them through and leaves both doors locked. For the

@@ -369,6 +369,11 @@ Diagnostics:
 - Jail: `re_call 40655 [{player}, {form: "0002816B"}, {bool: false}, {bool: true}]` (`GoToPrison`, Riften's crime
   faction) puts the player in a cell, a help box pauses the game (`e`), then `re_call 40657 [{player}]`
   (`ServePrisonTime`) releases them outside. The console's `gotojail` and `servetime` did nothing.
+- What scripts and other mods' sinks are told: bridge `script_events {reset}` counts cell attach and
+  detach, 3D loaded and move attach events per cell, and lists activations ("door by actor"),
+  since the last reset. A door blocked by a script: `re_call 56148 [{int: 0}, {int: 0}, {ref},
+  {bool: true}]` (false unblocks). A console command on a reference: bridge `console {command:
+  "disable", ref}`; `prid` and `<id>.disable` sent through `console` did nothing.
 - Quit to the main menu: `re_call 36601 [{singleton: 403449}]` (`Main::ResetGame`). The console's
   `cgf "Game.QuitToMainMenu"` did nothing.
 - `wide_bounds {cell, radius}`: nodes of a cell's 3D with a bound wider than `radius`, with their

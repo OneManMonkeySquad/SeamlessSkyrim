@@ -63,6 +63,10 @@ namespace Portal::Manager
 	void ForgetRoom();
 	void EnterRoomAfterLoad();
 
+	// A seamless crossing through a_door begins: scripts and other mods' sinks are told of the
+	// player's activation of it, unless the player's use of it already did for this trip.
+	void TellOfCrossing(RE::TESObjectREFR* a_door);
+
 	// After a seamless crossing has arrived: the space just left may be attached again at once
 	// (it is still loaded), so the door behind the player shows it instead of a hole.
 	void EndHoldoff(float a_seconds = 0.0f);

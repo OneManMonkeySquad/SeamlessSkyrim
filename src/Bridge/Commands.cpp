@@ -845,6 +845,105 @@ namespace
 		logger::info("remote render passes: {}", passes.dump());
 		return { { "logged", true } };
 	}
+
+	// What scripts and other mods' DLLs are told (EVENTS.md), counted from the sinks' side: cell
+	// attach and detach and 3D load and unload of references, by the cell they are in, and the
+	// activations, since the last reset. Registered at the first request.
+	class ScriptEvents final :
+		public RE::BSTEventSink<RE::TESCellAttachDetachEvent>,
+		public RE::BSTEventSink<RE::TESObjectLoadedEvent>,
+		public RE::BSTEventSink<RE::TESMoveAttachDetachEvent>,
+		public RE::BSTEventSink<RE::TESActivateEvent>
+	{
+	public:
+		struct Counts
+		{
+			std::uint32_t attached = 0, detached = 0, loaded = 0, unloaded = 0, moveAttached = 0, moveDetached = 0;
+		};
+
+		RE::BSEventNotifyControl ProcessEvent(const RE::TESCellAttachDetachEvent* a_event, RE::BSTEventSource<RE::TESCellAttachDetachEvent>*) override
+		{
+			std::scoped_lock lock(mutex);
+			auto& counts = ByCell(a_event->reference.get());
+			++(a_event->attached ? counts.attached : counts.detached);
+			return RE::BSEventNotifyControl::kContinue;
+		}
+
+		RE::BSEventNotifyControl ProcessEvent(const RE::TESObjectLoadedEvent* a_event, RE::BSTEventSource<RE::TESObjectLoadedEvent>*) override
+		{
+			std::scoped_lock lock(mutex);
+			auto& counts = ByCell(RE::TESForm::LookupByID<RE::TESObjectREFR>(a_event->formID));
+			++(a_event->loaded ? counts.loaded : counts.unloaded);
+			return RE::BSEventNotifyControl::kContinue;
+		}
+
+		RE::BSEventNotifyControl ProcessEvent(const RE::TESMoveAttachDetachEvent* a_event, RE::BSTEventSource<RE::TESMoveAttachDetachEvent>*) override
+		{
+			std::scoped_lock lock(mutex);
+			auto& counts = ByCell(a_event->movedRef.get());
+			++(a_event->isCellAttached ? counts.moveAttached : counts.moveDetached);
+			return RE::BSEventNotifyControl::kContinue;
+		}
+
+		RE::BSEventNotifyControl ProcessEvent(const RE::TESActivateEvent* a_event, RE::BSTEventSource<RE::TESActivateEvent>*) override
+		{
+			std::scoped_lock lock(mutex);
+			activations.push_back(std::format("{} by {}", a_event->objectActivated ? Hex(a_event->objectActivated->GetFormID()) : "none",
+				a_event->actionRef ? Hex(a_event->actionRef->GetFormID()) : "none"));
+			return RE::BSEventNotifyControl::kContinue;
+		}
+
+		json Report(bool a_reset)
+		{
+			std::scoped_lock lock(mutex);
+			json  cells = json::object();
+			Counts total;
+			for (const auto& [cell, c] : byCell) {
+				cells[Hex(cell)] = { { "attached", c.attached }, { "detached", c.detached }, { "loaded", c.loaded }, { "unloaded", c.unloaded },
+					{ "moveAttached", c.moveAttached }, { "moveDetached", c.moveDetached } };
+				total.attached += c.attached;
+				total.detached += c.detached;
+				total.loaded += c.loaded;
+				total.unloaded += c.unloaded;
+				total.moveAttached += c.moveAttached;
+				total.moveDetached += c.moveDetached;
+			}
+			json result{ { "attached", total.attached }, { "detached", total.detached }, { "loaded", total.loaded }, { "unloaded", total.unloaded },
+				{ "moveAttached", total.moveAttached }, { "moveDetached", total.moveDetached }, { "cells", cells }, { "activations", activations } };
+			if (a_reset) {
+				byCell.clear();
+				activations.clear();
+			}
+			return result;
+		}
+
+	private:
+		Counts& ByCell(RE::TESObjectREFR* a_ref)
+		{
+			auto* cell = a_ref ? a_ref->GetParentCell() : nullptr;
+			const auto id = cell ? cell->GetFormID() : 0;
+			const auto it = std::ranges::find(byCell, id, &std::pair<RE::FormID, Counts>::first);
+			return it != byCell.end() ? it->second : byCell.emplace_back(id, Counts{}).second;
+		}
+
+		std::mutex                                  mutex;
+		std::vector<std::pair<RE::FormID, Counts>> byCell;
+		std::vector<std::string>                    activations;
+	};
+
+	json ScriptEventCounts(const json& a_args)
+	{
+		static ScriptEvents* events = [] {
+			auto* sink = new ScriptEvents();
+			auto* sources = RE::ScriptEventSourceHolder::GetSingleton();
+			sources->AddEventSink<RE::TESCellAttachDetachEvent>(sink);
+			sources->AddEventSink<RE::TESObjectLoadedEvent>(sink);
+			sources->AddEventSink<RE::TESMoveAttachDetachEvent>(sink);
+			sources->AddEventSink<RE::TESActivateEvent>(sink);
+			return sink;
+		}();
+		return events->Report(a_args.value("reset", false));
+	}
 }
 
 namespace Bridge
@@ -853,6 +952,8 @@ namespace Bridge
 	{
 		static const std::unordered_map<std::string, Command> commands{
 			{ "ping", { Ping, false } },
+			// What scripts and sinks were told since the last {"reset": true} (EVENTS.md).
+			{ "script_events", { ScriptEventCounts } },
 			{ "state", { State } },
 			{ "console", { Console } },
 			{ "load_game", { LoadGame } },

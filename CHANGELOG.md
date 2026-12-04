@@ -24,6 +24,11 @@
 - Memory no longer grows with every room or street shown behind a door over a long session.
 - No crash when the graphics card's memory is full: a doorway goes without the view behind it
   until there is room.
+- Mods' scripts on a door also run when the player walks through it standing open, as when it
+  is used.
+- A door a quest or mod keeps shut stays shut, also to NPCs, until it is let open.
+- A door whose other side can't be shown (its outside door removed by a mod) takes the player
+  through with a loading screen when used, instead of staying shut.
 
 ## 0.11.2
 

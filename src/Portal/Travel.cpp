@@ -250,6 +250,7 @@ namespace
 		auto* leaving = player->GetParentCell();
 		const bool keepRooms = leaving && a_portal.cell && (leaving->IsInteriorCell() || a_portal.cell->IsInteriorCell());
 		Portal::Manager::ReleaseAll("player walked through the doorway", 3.0f, a_portal.cell != nullptr, keepRooms);
+		Portal::Manager::TellOfCrossing(door);
 
 		*skipLoadScreen = true;
 		// What activating a load door does for the player (TESObjectDOOR::HandleOpen, ID 17926):

@@ -16,6 +16,13 @@ calls run and is marked.
   there.
 - Every event of a space the engine attaches or detaches itself: a room that wasn't shown behind
   its door (locked, not loaded in time, portals off), trips with a loading screen.
+- The player's use of a door (`OnActivate`; `TESActivateEvent` and the door's activate children,
+  sent by ActivateRef before the door's own Activate, checked): it opens or shuts a seamless door
+  instead of the trip. A door blocked by a script (`BlockActivation`) isn't seamless while
+  blocked: shut, not opened by NPCs, the use goes to the scripts alone as in the game.
+- A door whose far side can't be shown (its far door disabled or without 3D, its space not
+  attached) or that isn't open 5 s after its use, used while the player stands at it: the engine's
+  trip with its loading screen, everything as in the game.
 
 ## Earlier than in the game
 
@@ -50,6 +57,12 @@ called directly), so that a script looking for the player on attach finds them:
 So a script gets attach and load twice with no detach between. Other mods' DLLs get them once,
 at the door: told again, DynDOLOD and others did their attach work a second time (~10 ms).
 
+Walking through a door the player didn't use for this trip (it stands open, an NPC opened it, its
+picture walked into): the player's activation of the door, once per trip, at the crossing
+(`TellOfWalkThrough`): `TESActivateEvent` to every sink (`OnActivate`), then its activate children.
+A use that opened the door, or one of a door standing open while the player stayed at it, already
+sent it: nothing more. Checked: one event per walk through, used or not.
+
 ## Later than in the game
 
 - Cell detached and 3D unloaded (`OnCellDetach`, `OnUnload`; ID 19188 -> 19362) for the space
@@ -67,6 +80,9 @@ at the door: told again, DynDOLOD and others did their attach work a second time
 - What closing the loading screen does besides (ID 13363 with show false: UI messages, the
   terrain manager's update, the save manager's queue, ID 35772; checked, no script event among
   them).
+- For a walk through without a use, what ActivateRef does after the door's Activate: its notice
+  (ID 20053 -> 20037, listeners not looked at) and the end of the player's invisibility
+  (`Actor::DispelAlteredStates`).
 
 ## Not looked at
 

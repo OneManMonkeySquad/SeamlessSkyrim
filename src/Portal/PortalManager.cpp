@@ -401,10 +401,19 @@ namespace
 		       !passesLock(a_door, RE::PlayerCharacter::GetSingleton(), true, true);
 	}
 
+	// A door a script keeps shut (a password door, a quest's door): the use goes to the script alone
+	// (ENGINE.md, Doors), which may let the player through or not. No doorway while blocked, whoever
+	// opened its pair and whatever the settings say; unlike a lock, not even while its pair stands
+	// open from the other side: walked through, the script was never asked.
+	bool ShutToPlayer(RE::TESObjectREFR* a_door)
+	{
+		return a_door->IsActivationBlocked() || LockedForPlayer(a_door);
+	}
+
 	RE::NiPointer<RE::TESObjectREFR> SpaceLink(RE::TESObjectREFR* a_ref, RE::TESObjectCELL* a_here)
 	{
 		auto* base = a_ref ? a_ref->GetBaseObject() : nullptr;
-		if (!base || !base->Is(RE::FormType::Door) || a_ref->IsDisabled() || !a_ref->Get3D() || LockedForPlayer(a_ref)) {
+		if (!base || !base->Is(RE::FormType::Door) || a_ref->IsDisabled() || !a_ref->Get3D() || ShutToPlayer(a_ref)) {
 			return nullptr;
 		}
 		// A marker door is no doorway: unseen, used by scripts (Riften's prison marker, which takes
@@ -823,6 +832,9 @@ namespace
 	bool OpenFromAfar(RE::TESObjectREFR* a_door, RE::FormID a_linked, bool a_linkedOutdoors)
 	{
 		using Portal::DoorUse::Force;
+		if (a_door->IsActivationBlocked()) {
+			return false;
+		}
 		switch (Portal::DoorUse::GetForce()) {
 		case Force::kAllOpen:
 			return true;
@@ -855,7 +867,8 @@ namespace
 		}
 		const bool outdoors = Outdoors(a_door);
 		const auto key = Portal::Doors::CorrectionDoor(a_door->GetFormID(), outdoors, a_linked, a_linkedOutdoors);
-		return Portal::DoorUse::GetForce() == Portal::DoorUse::Force::kNone && !PairLocked(a_door, a_linked) && Portal::Doors::AlwaysOpen(key) && SpaceShown(a_door->GetFormID());
+		return Portal::DoorUse::GetForce() == Portal::DoorUse::Force::kNone && !PairLocked(a_door, a_linked) && !a_door->IsActivationBlocked() && Portal::Doors::AlwaysOpen(key) &&
+		       SpaceShown(a_door->GetFormID());
 	}
 
 	bool StandsOpen(RE::TESObjectREFR* a_door, RE::TESObjectREFR* a_linked)
@@ -866,7 +879,7 @@ namespace
 	// The pair's doors are to be open now.
 	bool Wanted(RE::TESObjectREFR* a_door, RE::FormID a_linked, bool a_linkedOutdoors)
 	{
-		return StandsOpen(a_door, a_linked, a_linkedOutdoors) || Portal::DoorUse::Used(a_door->GetFormID()) || Portal::DoorUse::Used(a_linked);
+		return !a_door->IsActivationBlocked() && (StandsOpen(a_door, a_linked, a_linkedOutdoors) || Portal::DoorUse::Used(a_door->GetFormID()) || Portal::DoorUse::Used(a_linked));
 	}
 
 	bool Wanted(RE::TESObjectREFR* a_door, RE::TESObjectREFR* a_linked)
@@ -2566,24 +2579,99 @@ namespace
 	// (DoorUseSoundHook).
 	thread_local RE::FormID silentDoor = 0;
 
+	// The player's uses of seamless doors, each of which told scripts and other mods' sinks of the
+	// activation (ActivateRef sends TESActivateEvent before it calls the door's Activate, ENGINE.md,
+	// Doors), for the trip through the door the use is for: walking through it sends no second one
+	// (TellOfWalkThrough).
+	struct PlayerUse
+	{
+		RE::FormID door;
+		bool       opened;           // the use opened the pair: it counts until the pair shuts
+		float      left;             // it stood open: seconds the use counts for
+		float      shutFor = 0.0f;   // opened: seconds since the use, the door still shut; < 0 once open
+	};
+	// The player's use is the main thread's, the bridge's activate another's.
+	std::recursive_mutex   playerUsesLock;
+	std::vector<PlayerUse> playerUses;  // under playerUsesLock
+
+	// While TellOfWalkThrough sends its activation: ours, no use to act on (ActivateSink).
+	thread_local bool tellingWalkThrough = false;
+
+	void NotePlayerUse(RE::FormID a_door, bool a_opened)
+	{
+		std::scoped_lock lock(playerUsesLock);
+		std::erase_if(playerUses, [&](const PlayerUse& a_use) { return a_use.door == a_door; });
+		playerUses.push_back({ a_door, a_opened, Portal::DoorUse::kOpenSeconds });
+	}
+
+	void ForgetPlayerUse(RE::FormID a_door, RE::FormID a_linked)
+	{
+		std::scoped_lock lock(playerUsesLock);
+		std::erase_if(playerUses, [&](const PlayerUse& a_use) { return a_use.door == a_door || a_use.door == a_linked; });
+	}
+
+	void BeforeEngineTrip(RE::TESObjectREFR* a_door);
+
+	// Why the space behind a_door can't be shown for the player's use of it to be walked through,
+	// if it can't: nothing opens it then, and the use is carried out the engine's way. The doorway
+	// is mapped by both doors' 3D (Doors::TryCompute) until the space is merged: a far door
+	// disabled or without a model leaves it unmapped, its space loaded and the door shut for good.
+	// Merged, it was mapped from the doors' measurements, which outlast the far door's 3D for a few
+	// seconds (Doors::ForgetUnloaded): one disabled just before still opened.
+	const char* FarSideUnshowable(RE::TESObjectREFR* a_door, RE::TESObjectREFR* a_linked)
+	{
+		auto* cell = a_linked->GetParentCell();
+		if (cell && cell->GetFormID() == failedCell && failedCooldown > 0.0f) {
+			return "its space could not be attached";
+		}
+		const auto portal = GetActive();
+		if (portal && portal->sourceDoor == a_door->GetFormID() && remote.Healthy() && remote.FullyLoaded() && !remote.merged && !a_linked->Get3D()) {
+			return a_linked->IsDisabled() ? "its far door is disabled" : "its far door has no 3D in its loaded space";
+		}
+		return nullptr;
+	}
+
 	// Using a seamless door opens it, or shuts it again if it was opened by a use; never the
 	// engine's trip through it with a loading screen (walking through the open doorway is the
 	// trip). One that stands open (a city gate, set to stand open always, all doors forced open)
 	// can't be shut. Also right after its lock was picked, when the engine uses the door itself.
+	// Unless the door can't open for its far side: then the use is the engine's, as without the mod.
 	struct DoorActivateHook
 	{
 		static bool Thunk(RE::TESObjectDOOR* a_door, RE::TESObjectREFR* a_target, RE::TESObjectREFR* a_activator, std::uint8_t a_arg3, RE::TESBoundObject* a_object, std::int32_t a_count)
 		{
 			if (auto* linked = enabled && a_target && a_activator == RE::PlayerCharacter::GetSingleton() ? UsedPairOf(a_target) : nullptr) {
 				const auto id = a_target->GetFormID();
+				// Used again while it hasn't begun to open (its street still loading): the player wants
+				// through now.
+				const bool again = [&] {
+					std::scoped_lock lock(playerUsesLock);
+					const auto       earlier = std::ranges::find(playerUses, id, &PlayerUse::door);
+					return earlier != playerUses.end() && earlier->opened && earlier->shutFor >= 0.0f;
+				}();
+				// Before the door that stands open: one set to stand open always (Belethor's, from inside)
+				// stands open only in name while its far door is gone.
+				const char* engineWay = again ? "used again before it opened" : FarSideUnshowable(a_target, linked);
+				if (engineWay) {
+					logger::info("portal: door {:08X} used: taken the engine's way, {}", id, engineWay);
+					Portal::DoorUse::Shut(id);
+					ForgetPlayerUse(id, linked->GetFormID());
+					BeforeEngineTrip(a_target);
+					return func(a_door, a_target, a_activator, a_arg3, a_object, a_count);
+				}
 				if (StandsOpen(a_target, linked)) {
 					logger::info("portal: door {:08X} used: stands open", id);
-				} else if (Portal::DoorUse::Used(id)) {
+					NotePlayerUse(id, false);
+				} else if (Portal::DoorUse::Used(id) && Portal::Doors::IsOpen(id)) {
 					if (Portal::DoorUse::Shut(id)) {
 						PlayDoorSound(id, linked->GetFormID(), false);
 					}
-				} else if (Portal::DoorUse::Use(id, linked->GetFormID())) {
-					PlayDoorSound(id, linked->GetFormID(), true);
+					ForgetPlayerUse(id, linked->GetFormID());
+				} else {
+					if (Portal::DoorUse::Use(id, linked->GetFormID())) {
+						PlayDoorSound(id, linked->GetFormID(), true);
+					}
+					NotePlayerUse(id, true);
 				}
 				return true;
 			}
@@ -2712,8 +2800,14 @@ namespace
 	public:
 		RE::BSEventNotifyControl ProcessEvent(const RE::TESActivateEvent* a_event, RE::BSTEventSource<RE::TESActivateEvent>*) override
 		{
-			// Opened or shut (DoorActivateHook), not travelled through.
-			if (a_event && a_event->objectActivated && a_event->actionRef.get() == RE::PlayerCharacter::GetSingleton() && UsedPairOf(a_event->objectActivated.get())) {
+			// Opened or shut (DoorActivateHook), not travelled through; or walked through already
+			// (TellOfWalkThrough). A door blocked by a script isn't used by the engine at all: the
+			// script decides.
+			if (tellingWalkThrough) {
+				return RE::BSEventNotifyControl::kContinue;
+			}
+			if (a_event && a_event->objectActivated && a_event->actionRef.get() == RE::PlayerCharacter::GetSingleton() &&
+				(UsedPairOf(a_event->objectActivated.get()) || a_event->objectActivated->IsActivationBlocked())) {
 				return RE::BSEventNotifyControl::kContinue;
 			}
 			// The player used a door the normal way.
@@ -2723,6 +2817,90 @@ namespace
 			return RE::BSEventNotifyControl::kContinue;
 		}
 	} activateSink;
+
+	// The player goes through a_door without having used it for this trip (it stood open, an NPC
+	// opened it, a stand-in was walked into): scripts on the door (OnActivate, a quest's stage set
+	// on it) and other mods' sinks (TESActivateEvent) are told of the player's activation, as a
+	// door trip of the engine's begins with one, and the references the door activates in turn
+	// (its activate children) are, as ActivateRef does next. Not ActivateRef itself: for an actor
+	// it hands the use to the actor's action (ID 37864), which uses the door through its Activate
+	// again, now or later: a use of a door left behind.
+	void TellOfWalkThrough(RE::TESObjectREFR* a_door)
+	{
+		const auto id = a_door->GetFormID();
+		{
+			std::scoped_lock lock(playerUsesLock);
+			if (const auto use = std::ranges::find(playerUses, id, &PlayerUse::door); use != playerUses.end()) {
+				playerUses.erase(use);
+				return;
+			}
+		}
+		auto*                        player = RE::PlayerCharacter::GetSingleton();
+		const RE::TESActivateEvent event{ RE::NiPointer<RE::TESObjectREFR>(a_door), RE::NiPointer<RE::TESObjectREFR>(player) };
+		tellingWalkThrough = true;
+		RE::ScriptEventSourceHolder::GetSingleton()->SendEvent(&event);
+		tellingWalkThrough = false;
+		a_door->InitChildActivates(player);
+		logger::info("portal: door {:08X} walked through without a use: its activation by the player sent", id);
+	}
+
+	// Per frame. A use that opened its pair counts until the pair shuts; one of a door standing open,
+	// while the player stays at the door and a few seconds after. A use whose door hasn't begun to
+	// open is carried out the engine's way, with its loading screen, once its far side turns out not
+	// to be showable, or after kUseWait (a slow disk): while the player still stands at the door,
+	// which they used to go through.
+	void UpdatePlayerUses(RE::PlayerCharacter* a_player, float a_delta)
+	{
+		constexpr float kUseWait = 5.0f;
+		constexpr float kStillAt = 250.0f;
+		const auto      at = [&](RE::TESObjectREFR* a_door) { return a_door && a_player->GetPosition().GetDistance(Portal::Doors::Center(a_door)) <= kStillAt; };
+		RE::TESObjectREFR* take = nullptr;
+		RE::TESObjectREFR* takeLinked = nullptr;
+		const char*        why = nullptr;
+		{
+			std::scoped_lock lock(playerUsesLock);
+			std::erase_if(playerUses, [&](PlayerUse& a_use) {
+				if (a_use.opened) {
+					return !Portal::DoorUse::Used(a_use.door);
+				}
+				a_use.left = at(Lookup(a_use.door)) ? Portal::DoorUse::kOpenSeconds : a_use.left - a_delta;
+				return a_use.left <= 0.0f;
+			});
+			for (auto& use : playerUses) {
+				if (!use.opened || use.shutFor < 0.0f) {
+					continue;
+				}
+				if (Portal::Doors::IsOpen(use.door)) {
+					use.shutFor = -1.0f;
+					continue;
+				}
+				use.shutFor += a_delta;
+				auto* door = Lookup(use.door);
+				auto* linked = door ? UsedPairOf(door) : nullptr;
+				if (!linked) {
+					continue;
+				}
+				why = FarSideUnshowable(door, linked);
+				if (!why && use.shutFor > kUseWait) {
+					why = "not open 5 s after its use";
+				}
+				if (why && at(door)) {
+					take = door;
+					takeLinked = linked;
+					break;
+				}
+			}
+		}
+		if (!take) {
+			return;
+		}
+		logger::info("portal: door {:08X} used: taken the engine's way, {}", take->GetFormID(), why);
+		Portal::DoorUse::Shut(take->GetFormID());
+		ForgetPlayerUse(take->GetFormID(), takeLinked->GetFormID());
+		crossCooldown = 1.0f;
+		BeforeEngineTrip(take);
+		Portal::Travel::ThroughDoor(take);
+	}
 
 	// A doorway standing open while the space behind it isn't there to walk into (a stand-in: its
 	// picture, the space still loading) is walked through all the same. Its door stays solid;
@@ -2768,7 +2946,7 @@ namespace
 		const auto  position = a_player->GetPosition();
 		for (const auto& [id, standIn] : standIns) {
 			auto* ref = Lookup(id);
-			if (standIn.handedOver || standIn.swing < 0.5f || !ref || !ref->Get3D() || !InPlayerSpace(ref, a_here) || LockedForPlayer(ref)) {
+			if (standIn.handedOver || standIn.swing < 0.5f || !ref || !ref->Get3D() || !InPlayerSpace(ref, a_here) || ShutToPlayer(ref)) {
 				continue;
 			}
 			const auto  center = Portal::Doors::Center(ref);
@@ -2862,6 +3040,7 @@ namespace
 		auto* ref = Lookup(door);
 		logger::info("portal: door {:08X} walked into before the space behind it was there: taken the engine's way", door);
 		BeforeEngineTrip(ref);
+		TellOfWalkThrough(ref);
 		Portal::Travel::ThroughDoor(ref);
 	}
 
@@ -3247,7 +3426,8 @@ namespace Portal::Manager
 				auto* door = Lookup(id);
 				auto* linked = LinkedOf(door);
 				auto* base = door ? door->GetBaseObject() : nullptr;
-				const bool locked = door && door->IsLocked() && Portal::DoorUse::GetForce() != Portal::DoorUse::Force::kAllOpen;
+				// A door blocked by a script keeps NPCs out too (ActivateRef skips any actor's use).
+				const bool locked = door && (door->IsActivationBlocked() || (door->IsLocked() && Portal::DoorUse::GetForce() != Portal::DoorUse::Force::kAllOpen));
 				if (!linked || !base || static_cast<RE::TESObject*>(base)->IsMarker() || locked || Doors::PortalOff(id) || Doors::PortalOff(linked->GetFormID()) ||
 				    Doors::LiesFlat(door) || Doors::LiesFlat(linked)) {
 					continue;
@@ -3350,6 +3530,8 @@ namespace Portal::Manager
 		standInScanCell = nullptr;
 		standInScanMerged = nullptr;
 		Portal::DoorUse::Clear();
+		std::scoped_lock lock(playerUsesLock);
+		playerUses.clear();
 	}
 
 	void LetGoOfWorld(std::string_view a_reason)
@@ -3436,6 +3618,7 @@ namespace Portal::Manager
 		for (const auto& [door, linked] : Portal::DoorUse::Update(a_delta)) {
 			PlayDoorSound(door, linked, false);
 		}
+		UpdatePlayerUses(player, a_delta);
 		const auto candidate = CandidateDoor(player, a_delta);
 		if (const auto portal = GetActive()) {
 			auto*       door = Lookup(portal->sourceDoor);
@@ -3445,10 +3628,10 @@ namespace Portal::Manager
 			// door): the space is placed by the door pair, so it has to be the nearest door's.
 			const bool  better = candidate && (candidate->cell != portal->cell || candidate->door->GetFormID() != portal->sourceDoor) &&
 			                     candidate->rank + kSwitchMargin < (door && linkedDoor ? Rank(player->GetPosition(), door, linkedDoor) : FLT_MAX);
-			// A shop closing for the night locks its door.
+			// A shop closing for the night locks its door; a quest's script blocks one.
 			const bool  off = Portal::Doors::PortalOff(portal->sourceDoor) || Portal::Doors::PortalOff(portal->linkedDoor);
-			const bool  locked = door && LockedForPlayer(door);
-			const char* end = reach > ReleaseRadius() ? "player walked away" : better ? "a closer door" : locked ? "door locked" :
+			const bool  locked = door && ShutToPlayer(door);
+			const char* end = reach > ReleaseRadius() ? "player walked away" : better ? "a closer door" : locked ? (door->IsActivationBlocked() ? "door blocked by a script" : "door locked") :
 			                  off                         ? "portal switched off for this door" :
 			                                                nullptr;
 			// Walking in a room walked into, the player stands on its copied collision: it isn't let
@@ -3803,6 +3986,11 @@ namespace Portal::Manager
 	void ForgetRoom()
 	{
 		roomLoaded.reset();
+	}
+
+	void TellOfCrossing(RE::TESObjectREFR* a_door)
+	{
+		TellOfWalkThrough(a_door);
 	}
 
 	void EnterRoomAfterLoad()
@@ -5165,7 +5353,7 @@ namespace Portal::Manager
 				const auto target = std::ranges::find(warmTargets, cell->GetFormID(), &WarmTarget::cell);
 				auto*      door = target != warmTargets.end() ? Lookup(target->door) : nullptr;
 				auto*      linked = target != warmTargets.end() ? Lookup(target->linked) : nullptr;
-				if (!door || !linked || !door->Get3D() || !linked->Get3D() || LockedForPlayer(door)) {
+				if (!door || !linked || !door->Get3D() || !linked->Get3D() || ShutToPlayer(door)) {
 					continue;
 				}
 				// Drawn while its door is to be open (Wanted), and on while it swings shut.
