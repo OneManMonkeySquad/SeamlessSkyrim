@@ -2,6 +2,8 @@
 
 ## Latest
 
+## 0.12.2
+
 - With ENB or without a shader mod: no crash on looking through a doorway alongside another mod
   that hooks the game's draw calls (SkyrimBottlePrototype).
 - With a shader mod that switched itself off at an incompatible mod, the
