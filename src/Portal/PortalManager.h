@@ -55,9 +55,9 @@ namespace Portal::Manager
 	// Saving while walking in a room walked into from outdoors: the player is outdoors, inside the
 	// walls of the room's house, on the room's copied collision. Before the save (kSaveGame): where
 	// they are in the room is noted, for the SKSE co-save. After loading that save (kPostLoadGame)
-	// they are carried into the room itself, to that place. Returns false when the player isn't in
-	// such a room (the portal is let go as usual then).
-	bool NoteRoomForSave();
+	// they are carried into the room itself, to that place. Nothing is noted when the player isn't
+	// in such a room.
+	void NoteRoomForSave();
 	void SaveRoom(SKSE::SerializationInterface* a_interface);
 	void LoadRoom(SKSE::SerializationInterface* a_interface);
 	void ForgetRoom();

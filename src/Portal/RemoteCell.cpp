@@ -20,6 +20,9 @@ namespace
 	// Set around our own detach of a cell (KeepHeld).
 	bool detachingRemote = false;
 
+	// Set around Prewarm's attach and detach of a cell (QuietAttachEventHook).
+	thread_local bool prewarming = false;
+
 	// The engine's detach (ID 19130), for a cell we let go of while the player stays where they are.
 	void DetachCell(RE::TESObjectCELL* a_cell, bool a_arg)
 	{
@@ -1616,12 +1619,14 @@ namespace Portal
 			REL::Relocation<std::uint8_t (*)(RE::TESObjectCELL*, bool)> finishAttach{ REL::RelocationID(18594, 19063) };
 			loadTempData(cell);
 			attachingRemote = true;
+			prewarming = true;
 			attachCell(cell, scene.get());
 			finishAttach(cell, true);
 			attachingRemote = false;
 			// Off our root before the engine's detach, as in Release.
 			scene->DetachChild(Cell3D(cell));
 			DetachCell(cell, true);
+			prewarming = false;
 		}
 		prewarmLand = cell;
 	}
@@ -2628,6 +2633,25 @@ namespace Portal
 			static inline REL::Relocation<decltype(Thunk)> func;
 		};
 
+		// The cell attach and detach events of each reference (ID 19187 + 0x33A and ID 19188 + 0x86
+		// send them, ID 19362), held back while Prewarm attaches a cell beyond the street and detaches
+		// it again in the same call: every script (OnCellAttach, OnCellDetach) and mod's sink heard
+		// each reference of 16 cells at uGrids 5 attached and detached, with the player indoors.
+		// Neither is sent, so to them the cell stays as the engine left it.
+		struct QuietAttachEventHook
+		{
+			using Send_t = void(RE::BSTEventSource<RE::TESCellAttachDetachEvent>*, const RE::TESCellAttachDetachEvent*);
+
+			template <int kSite>
+			static void Thunk(RE::BSTEventSource<RE::TESCellAttachDetachEvent>* a_source, const RE::TESCellAttachDetachEvent* a_event)
+			{
+				if (!prewarming) {
+					sends[kSite](a_source, a_event);
+				}
+			}
+			static inline std::array<Send_t*, 2> sends{};
+		};
+
 	}
 
 	// TES::SetCurrentCell (ID 13316) + 0x50E: going indoors, each attached cell of the grid is
@@ -3132,6 +3156,12 @@ namespace Portal
 		Hooks::RequireCall(roomFinish.address(), REL::RelocationID(18594, 19063), "portal: room attach finish on walking in");
 		RoomAttachHook::func = SKSE::GetTrampoline().write_call<5>(roomAttach.address(), RoomAttachHook::Thunk);
 		RoomFinishHook::func = SKSE::GetTrampoline().write_call<5>(roomFinish.address(), RoomFinishHook::Thunk);
+		REL::Relocation<std::uintptr_t> attachEvent{ REL::RelocationID(18701, 19187), REL::Relocate(0x3B7, 0x33A) };
+		REL::Relocation<std::uintptr_t> detachEvent{ REL::RelocationID(18702, 19188), REL::Relocate(0x84, 0x86) };
+		Hooks::RequireCall(attachEvent.address(), REL::RelocationID(18947, 19362), "portal: cell attach event of a reference");
+		Hooks::RequireCall(detachEvent.address(), REL::RelocationID(18947, 19362), "portal: cell detach event of a reference");
+		QuietAttachEventHook::sends[0] = reinterpret_cast<QuietAttachEventHook::Send_t*>(SKSE::GetTrampoline().write_call<5>(attachEvent.address(), QuietAttachEventHook::Thunk<0>));
+		QuietAttachEventHook::sends[1] = reinterpret_cast<QuietAttachEventHook::Send_t*>(SKSE::GetTrampoline().write_call<5>(detachEvent.address(), QuietAttachEventHook::Thunk<1>));
 		REL::Relocation<std::uintptr_t> clearedSite{ REL::RelocationID(13172, 13317), REL::Relocate(0x29F, 0x34C) };
 		Hooks::RequireCall(clearedSite.address(), REL::RelocationID(99704, 106338), "portal: world lights cleared on walking out");
 		WorldLightsClearedHook::func = SKSE::GetTrampoline().write_call<5>(clearedSite.address(), WorldLightsClearedHook::Thunk);

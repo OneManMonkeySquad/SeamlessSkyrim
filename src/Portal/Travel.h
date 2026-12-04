@@ -35,10 +35,6 @@ namespace Portal::Travel
 	// Just came through a doorway: how far the camera may trail behind the player this frame.
 	[[nodiscard]] std::optional<float> CameraLimit();
 
-	// Before a save or load: the door the player came out of is put back to normal. Held open it
-	// carries activation-blocking flags, which would be written into the save with the door.
-	void CloseArrivalDoor();
-
 	// Before a load: nothing of the last crossing carries over into the loaded game.
 	void ForgetTrip();
 

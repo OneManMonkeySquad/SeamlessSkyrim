@@ -307,6 +307,13 @@ the end. These were expensive to find. Add new ones in the same change that need
 - **Detaching or attaching a cell tells every mod's sink about each reference** (ID 19188 or
   19187 -> ID 19362, the cell attach/detach event). In the test load order DynDOLOD's sink is
   most of a cell's attach: 10 of 14 profile samples under ID 19362 on a first walk out.
+  The calls: ID 19187 + 0x33A and ID 19188 + 0x86 (SE 18701 + 0x3B7, 18702 + 0x84, send 18947;
+  AE 1.6.353 and 1.6.1170 as 1.7.104). The event says only the reference and attached or not:
+  `OnCellAttach` / `OnCellDetach` on each. No `TESObjectLoadedEvent` with them.
+- **A save made with spaces attached behind doors** loads as one made with them let go: the save
+  records cells and references, not attach states; after loading, the far side's people aren't in
+  high process until attached again. Saved so in a room with the street shown and in a street with
+  a room merged, loaded in the session and after a fresh launch: no crash, nothing out of place.
 - **Walking out with every grid cell already attached, nothing installs the world scene's room
   graph**: ID 13317 + 0x78 takes the interior's out, and the next engine attach of a cell would
   install the worldspace's (ID 20513, `TESWorldSpace` + 0x130; a cell's own if it has one, ID

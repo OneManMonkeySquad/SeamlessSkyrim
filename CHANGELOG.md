@@ -29,6 +29,8 @@
 - A door a quest or mod keeps shut stays shut, also to NPCs, until it is let open.
 - A door whose other side can't be shown (its outside door removed by a mod) takes the player
   through with a loading screen when used, instead of staying shut.
+- Saving, or the street being readied while indoors, no longer sets off mods' scripts in the
+  street or room behind a door as if the player had left and come back.
 
 ## 0.11.2
 

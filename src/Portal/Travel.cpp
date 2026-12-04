@@ -1235,13 +1235,6 @@ namespace Portal::Travel
 		return let;
 	}
 
-	void CloseArrivalDoor()
-	{
-		std::scoped_lock guard(lock);
-		// `arrival` itself stays: the camera is still let out as before; only the door is shut.
-		SetArrivalDoorOpen(false);
-	}
-
 	void ForgetTrip()
 	{
 		std::scoped_lock guard(lock);

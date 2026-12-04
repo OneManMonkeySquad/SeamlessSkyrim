@@ -3928,27 +3928,22 @@ namespace Portal::Manager
 		}
 	}
 
-	bool NoteRoomForSave()
+	void NoteRoomForSave()
 	{
 		const auto portal = ReadyPortal();
 		if (!portal || !playerInRoom || !remote.CollisionMerged()) {
 			roomToSave.reset();
-			return false;
+			return;
 		}
 		auto*      player = RE::PlayerCharacter::GetSingleton();
 		const auto mapping = Doors::TryCompute(*portal);
 		if (!mapping) {
 			roomToSave.reset();
-			return false;
+			return;
 		}
 		roomToSave = RoomSave{ portal->sourceDoor, mapping->toLinked * player->GetPosition() + RE::NiPoint3{ 0.0f, 0.0f, 4.0f }, player->GetAngleZ() + mapping->yawDelta };
-		// Kept as they are, the room and the passage through its house stay under the player while
-		// the save is written. The spaces kept out of sight behind other doors must not go into it.
-		ReleaseWarm("saving");
-		attachHoldoff = std::max(attachHoldoff, 3.0f);
 		logger::info("portal: saving in the room behind {:08X}: noted at ({:.0f},{:.0f},{:.0f}) in it", roomToSave->door, roomToSave->position.x, roomToSave->position.y,
 			roomToSave->position.z);
-		return true;
 	}
 
 	void SaveRoom(SKSE::SerializationInterface* a_interface)

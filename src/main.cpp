@@ -3,7 +3,6 @@
 #include "Bridge/FrameHooks.h"
 #include "Portal/NpcTravel.h"
 #include "Portal/PortalManager.h"
-#include "Portal/Travel.h"
 #include "Render/Backend.h"
 #include "UI/Menu.h"
 #include "Probe.h"
@@ -39,18 +38,13 @@ namespace
 				AgentMode::InstallAutoLoad();
 			}
 			break;
-		// A foreign cell attached under our root must never end up in a save, and a load replaces
-		// the world the portal refers to; the manager re-attaches on the next frames anyway.
+		// The spaces shown and kept behind doors stay attached while the game is saved: a save made
+		// so loads as one made with them let go (ENGINE.md, Cells and spaces), and letting them go
+		// told every script of each of their references detached and attached again, per save.
 		case SKSE::MessagingInterface::kSaveGame:
-			// The save is written over the next frames; re-attaching right away (seen 0.1 s later)
-			// would put the cell back while it's being serialized.
-			// Except in a room walked into: let go, it would leave the player standing in the walls
-			// of its house, and fall (see Manager::NoteRoomForSave).
-			if (!Portal::Manager::NoteRoomForSave()) {
-				Portal::Manager::ReleaseAll("saving", 3.0f);
-				Portal::Travel::CloseArrivalDoor();
-			}
+			Portal::Manager::NoteRoomForSave();
 			break;
+		// A load replaces the world the portal refers to; the manager attaches again afterwards.
 		case SKSE::MessagingInterface::kPreLoadGame:
 			Portal::Manager::LetGoOfWorld("loading a save");
 			break;

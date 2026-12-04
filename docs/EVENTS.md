@@ -83,6 +83,12 @@ sent it: nothing more. Checked: one event per walk through, used or not.
 - For a walk through without a use, what ActivateRef does after the door's Activate: its notice
   (ID 20053 -> 20037, listeners not looked at) and the end of the player's invisibility
   (`Actor::DispelAlteredStates`).
+- Attach and detach (`OnCellAttach`, `OnCellDetach`) of the street cells beyond the shown ones
+  that are attached for a moment to read their models ahead (`RemoteCell::Prewarm`,
+  `QuietAttachEventHook`): at Belethor's 16 cells, 1590 references each way. Their 3D is loaded
+  and unloaded without `TESObjectLoadedEvent` (checked, none counted).
+- Anything on saving: the spaces shown and kept stay attached (until 0.11.2 each save detached
+  and attached them again, ~1860 events each way indoors with the street shown).
 
 ## Not looked at
 
