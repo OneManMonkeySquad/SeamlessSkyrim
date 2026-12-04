@@ -252,7 +252,9 @@ largest of them (`orphans: true`: D3D textures whose engine texture is already g
 class of each holder from MSVC RTTI; `mem_holders` does the same for any addresses. Freed memory
 still holds old pointers, so a holder is a lead, not proof. Tracking hooks AddRef/Release of
 textures: leave it off for timing measurements. `(Get-Counter "\GPU Process Memory(pid_<id>*)\Total
-Committed")` shows GPU memory the game holds; private bytes follow it.
+Committed")` shows GPU memory the game holds; private bytes follow it. What is live after a walk
+includes what the space the player stands in uses: for a leak take marks A and B with the same
+rounds after each, and subtract the groups since B from those since A.
 
 Test suite (`run_suite`):
 - Runs the routes listed in `tools/skyrim-mcp/suite.json`: only paths that broke more than once

@@ -585,6 +585,13 @@ the end. These were expensive to find. Add new ones in the same change that need
 
 ## Rendering a second view
 
+- **Volumetric lighting targets:** setting the quality (ID 100299 / 107016) frees the two 3D
+  targets (`texture3DRenderTargets` 0 and 1) through descriptor +0x68 / +0x70 (ID 100315 / 107032),
+  which are only set once volumetric lighting has rendered, then `Renderer` makes new ones (ID
+  77256) over the old without a release. Community Shaders sets the quality at every change
+  between indoors and outdoors (`VolumetricLighting::EarlyPrepass`); in a room without a sun nothing
+  renders, so each way out leaked the pair (2 x 10.5 MB). `VolumetricTargetsHook` releases them
+  after the engine's free.
 - **Frame:** `Main::RenderPlayerView` (ID 36559) → shadow maps → `RenderDepth` (107139) →
   `RenderShadowmasks` (107140) → `RenderWorld` (107142, executes the accumulated draw lists) →
   `RenderFirstPersonView` (107129) → `RenderWaterEffects` (36560) → post.

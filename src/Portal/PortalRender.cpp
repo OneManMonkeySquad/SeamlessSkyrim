@@ -3215,6 +3215,29 @@ namespace
 		}
 		static inline REL::Relocation<decltype(Thunk)> func;
 	};
+
+	// The engine's change of the volumetric lighting quality frees the two 3D targets through
+	// pointers its descriptor only holds once volumetric lighting has rendered with them, then makes
+	// new ones over the old. Community Shaders sets the quality at every change between indoors and
+	// outdoors, and in a room without a sun nothing renders: every way out left the pair made on the
+	// way in (21 MB at 320x192x90), with a loading screen as well.
+	struct VolumetricTargetsHook
+	{
+		static void Thunk(void* a_descriptor)
+		{
+			func(a_descriptor);
+			auto& targets = RE::BSGraphics::Renderer::GetSingleton()->GetRendererData().texture3DRenderTargets;
+			for (const auto index : { RE::RENDER_TARGETS_3D::kVOLUMETRIC_LIGHTING_ACCUMULATION, RE::RENDER_TARGETS_3D::kVOLUMETRIC_LIGHTING_ACCUMULATION_COPY }) {
+				// Texture, unordered access view, shader resource view.
+				for (auto* member : { &targets[index].unk00, &targets[index].unk08, &targets[index].unk10 }) {
+					if (auto* object = reinterpret_cast<IUnknown*>(std::exchange(*member, 0))) {
+						object->Release();
+					}
+				}
+			}
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
 }
 
 namespace Portal::Render
@@ -3254,6 +3277,9 @@ namespace Portal::Render
 		Hooks::RequireCall(refraction.address(), REL::RelocationID(100861, 107655), "portal: refraction passes query");
 		Hooks::RequireCall(worldDepth.address(), REL::RelocationID(75650, 77457), "portal: world depth target");
 		RenderWorldHook::func = trampoline.write_call<5>(renderWorld.address(), RenderWorldHook::Thunk);
+		REL::Relocation<std::uintptr_t> volumetricFree{ REL::RelocationID(100299, 107016), 0x28 };
+		Hooks::RequireCall(volumetricFree.address(), REL::RelocationID(100315, 107032), "portal: volumetric lighting's targets freed");
+		VolumetricTargetsHook::func = trampoline.write_call<5>(volumetricFree.address(), VolumetricTargetsHook::Thunk);
 		ActorCullHook::Install();
 		PrecipitationUpdateHook::Install();
 		REL::Relocation<std::uintptr_t> playerView{ REL::RelocationID(35559, 36558), REL::Relocate(0x11D, 0x11D) };
