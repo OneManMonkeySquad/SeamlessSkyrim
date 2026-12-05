@@ -2,6 +2,8 @@
 
 ## Latest
 
+- The installer no longer says that without a shader mod the rooms behind doors aren't drawn.
+
 ## 0.12.2
 
 - With ENB or without a shader mod: no crash on looking through a doorway alongside another mod

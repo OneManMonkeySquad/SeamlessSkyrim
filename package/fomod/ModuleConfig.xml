@@ -156,7 +156,7 @@
 							</typeDescriptor>
 						</plugin>
 						<plugin name="None of these">
-							<description>No Community Shaders, Bottled Shaders or Open Shaders, or a version not listed. Doors still open without a loading screen, but the rooms behind them aren't drawn into the street.</description>
+							<description>No Community Shaders, Bottled Shaders or Open Shaders (ENB is fine): the rooms behind doors are drawn with the game's own shaders. Choose this too for a version not listed here, but then the rooms behind doors aren't drawn into the street; doors still open without a loading screen.</description>
 							<files />
 							<typeDescriptor>
 								<dependencyType>
@@ -212,7 +212,7 @@
 				<group name="You haven't said which shader mod you use" type="SelectExactlyOne">
 					<plugins order="Explicit">
 						<plugin name="Go back and choose one">
-							<description>Press Back and choose your Community Shaders, Bottled Shaders or Open Shaders, or "None of these". If you finish here, no patch is installed: doors still open without a loading screen, but the rooms behind them aren't drawn into the street.</description>
+							<description>Press Back and choose your Community Shaders, Bottled Shaders or Open Shaders, or "None of these". If you finish here, no patch is installed: fine without any of them, but with one of them the rooms behind doors aren't drawn into the street.</description>
 							<files />
 							<typeDescriptor>
 								<type name="Required" />
