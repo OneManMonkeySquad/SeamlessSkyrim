@@ -1,3 +1,4 @@
+#include "Bridge/ActorTrace.h"
 #include "Bridge/FrameHooks.h"
 
 #include "Paths.h"
@@ -107,6 +108,7 @@ namespace
 			}
 			func(a_this, a_delta);
 			SteerPlayer(a_this, a_delta);
+			ActorTrace::Frame();
 			{
 				const Perf::Scope scope("manager update");
 				Portal::Manager::Update(a_delta);

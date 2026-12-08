@@ -3,6 +3,7 @@
 #include "Hooks.h"
 #include "Portal/Havok.h"
 #include "Portal/NpcTravel.h"
+#include "Tune.h"
 
 #include <mutex>
 #include <shared_mutex>
@@ -220,7 +221,7 @@ namespace
 	// group keeps of the target (ID 44725) is shared by fighters on both sides once the first is
 	// through: put into the doorway too, it sent that one back in after a target standing next to it.
 	// a_observer in its own space's coordinates, a_target in the other's; the result in the observer's.
-	constexpr float kStandIn = 30.0f;
+	const Tune::Number kStandIn{ "sight.standIn", 30.0f };
 
 	RE::NiPoint3 InDoorway(const Joined& a_joined, const RE::NiPoint3& a_observer, const RE::NiPoint3& a_target)
 	{
@@ -242,7 +243,7 @@ namespace
 
 	// From this far off the place in the doorway the fighter goes through. Not nearer: a fighter
 	// circles its target's place at about a weapon's reach, and at 60 units most never got there.
-	constexpr float kAtDoor = 120.0f;
+	const Tune::Number kAtDoor{ "sight.atDoor", 120.0f };
 
 	// A load door (TESObjectDOOR::Activate, ID 17922) moves an NPC only once it has faded out in
 	// front of it: its first use starts the fade, and the NPC's own action uses the door again when
@@ -312,8 +313,9 @@ namespace
 				Note(a_observer, a_target, *a_level, *a_seen);
 				// Having come to the doorway after whom it fights, it goes through: on the far side the
 				// two share a space, and the engine's fight is whole.
-				const auto away = a_observer->GetPosition() - *a_position;
-				if (a_observer->GetActorRuntimeData().currentCombatTarget == a_target->GetHandle() && away.x * away.x + away.y * away.y < kAtDoor * kAtDoor &&
+				const auto  away = a_observer->GetPosition() - *a_position;
+				const float atDoor = kAtDoor;
+				if (a_observer->GetActorRuntimeData().currentCombatTarget == a_target->GetHandle() && away.x * away.x + away.y * away.y < atDoor * atDoor &&
 					std::abs(away.z) < joined->opening->halfHeight) {
 					UseDoor(a_observer, joined->fromHere ? joined->opening->hereDoor : joined->opening->behindDoor);
 				}

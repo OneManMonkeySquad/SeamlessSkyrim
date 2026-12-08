@@ -168,7 +168,7 @@
     "cell": "PinewatchExterior",
     "headingDeg": 294.70001220703125,
     "interior": false,
-    "note": "Outside Pinewatch's front door 00015E65 (locked: bridge console {command: \"unlock\", ref}; doors {force: 1} opens it), 220 units in front, looking into the cabin (Pinewatch01, door 00015A2D). Nobody else around. For sight through a doorway: bridge console {command: \"placeatme 3DECC\", ref: \"00015A2D\"} puts a bandit inside the door; it must notice the player (bridge sight {ref}) and come out after them. Traps: BUILD.md, Enemies through a doorway.",
+    "note": "Outside Pinewatch's front door 00015E65 (locked: bridge console {command: \"unlock\", ref}; doors {force: 1} opens it), 220 units in front, looking into the cabin (Pinewatch01, door 00015A2D). Nobody else around. Save SeamlessTestPinewatchDoor is this place at noon, clear, unlocked. For sight through a doorway: BUILD.md, Enemies through a doorway.",
     "pos": [
       -8981.0,
       -76658.9921875,

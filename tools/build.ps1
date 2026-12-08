@@ -18,6 +18,8 @@ tools\build.ps1                      # RelWithDebInfo, copied into the game
 tools\build.ps1 -NoDeploy            # does it compile? Safe while the game runs
 .EXAMPLE
 tools\build.ps1 -CommunityShaders    # the fork's DLL too, copied into the game
+.EXAMPLE
+tools\build.ps1 -Quiet               # errors and the result line only
 #>
 [CmdletBinding()]
 param(
@@ -26,6 +28,10 @@ param(
 	[ValidateSet('RelWithDebInfo', 'Release', 'Debug')][string]$Config = 'RelWithDebInfo',
 	# Compile and link only; the game's files stay as they are.
 	[switch]$NoDeploy,
+	# Errors and the result line only, no warnings: for a caller that pays for every line it reads.
+	# (Cutting the output short with Select-Object -First instead ends the pipeline, not the
+	# compile: the result line is never seen, and the next build collides with this one.)
+	[switch]$Quiet,
 	# Also build the Community Shaders fork (Release, about 1.5 minutes).
 	[switch]$CommunityShaders,
 	[string]$CsFork = 'E:\projects\CommunityShaders-Seamless',
@@ -48,6 +54,7 @@ if (-not $cmake) {
 if (-not $cmake) { throw 'cmake not found (neither on PATH nor in Visual Studio).' }
 
 $msbuild = @('-nologo')
+if ($Quiet) { $msbuild += @('-v:quiet', '-clp:ErrorsOnly') }
 # The copy into the game is the project's post-build event; this turns it off for one build
 # without reconfiguring.
 $noCopy = @('-p:PostBuildEventUseInBuild=false')

@@ -443,12 +443,29 @@ Frame rate:
   behaviour-tree nodes, what its group knows of its targets and its search.
 - Bridge `capture_events {directory}` (`""` ends it): the 60-frame burst NpcTravel takes at each
   NPC it carries through a door is written there (`npc_NN`, for `frames_sheet`).
-- Enemies through a doorway (place `pinewatch-door-look-in`), traps: someone placed at the door
-  is through it before a `setpos` lands (place at ref 0010DE80, out of sight, then `setpos` and
-  `setangle`: someone facing away doesn't notice). `disable`, `setpos`, `enable` drops them into
-  the basement. At night or in fog the same enemy 600 units off notices nothing or loses the
-  player again (`set gamehour to 12`); in fog it is also hardly seen deep in the room. In a town
-  the guards have it first. Wolves can't use doors.
+- `tune` (bridge and tool): a number of the code changed while the game runs, for a value that
+  would otherwise be tried with a build and a game start each (`Tune::Number` in `src/Tune.h`;
+  so far `sight.atDoor`, `sight.standIn`). Make a constant one when a test needs to vary it.
+- `spawn` (bridge and tool): someone placed at a reference and, in the same frame, put at a
+  position and heading; `hold` leaves them without AI until `spawn {release}`. Placed by console
+  and moved by a second command they had noticed the player, or walked off, in between.
+- `scene` (bridge and tool): the hour, the weather (0000081A is clear) and detection on or off,
+  set or read. At night or in fog an enemy 600 units off notices nothing, and nothing deep in a
+  room is seen through its doorway.
+- `trace_actor` (bridge `trace`): one actor every frame for some seconds, returned as the frames
+  where something changed (cell, fight, target, movement node, walked through a door, hidden,
+  a jump). The row where `walked` turns true is frame 0 of that crossing's `capture_events`
+  burst.
+- Enemies through a doorway: save `SeamlessTestPinewatchDoor` (in front of Pinewatch's door,
+  unlocked, noon, clear; `doors {force: 1}` opens it at once). `spawn` base 0003DECC at
+  00015A2D with `hold`, at the door or at `[-1900, -420, 624]` heading 94 (400 units inside,
+  facing the door), release, `trace_actor`. In a town the guards have a bandit first. Wolves
+  can't use doors.
+- `frames_sheet` takes `frames: [first, last]` and `every`: a sheet of all 60 frames is a large
+  picture. `read_log crash` gives the report's head (exception and stack), not the DLL list.
+- `tools\build.ps1 -Quiet`: errors and the result line only. Don't cut its output short with
+  `Select-Object -First`: that ends the pipeline while the compile goes on, and the next build
+  fails on the locked PDB.
 - What the merged room costs: a profile with `merged_cull {"mode": 3}` and one without, compared
   function by function (the sampler takes the same number of samples per second either way).
 - `sampler_report.py file --own` counts the samples by the path through our own functions they

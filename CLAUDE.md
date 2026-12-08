@@ -38,6 +38,7 @@ wrong.
 ```powershell
 tools\build.ps1             # build and copy into the game; the game must not be running
 tools\build.ps1 -NoDeploy   # compile only; safe while the game runs
+tools\build.ps1 -Quiet      # errors and the result line only
 ```
 
 Don't call `cmake` directly: it isn't on `PATH`.

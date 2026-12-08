@@ -1,5 +1,6 @@
 #include "Bridge/Commands.h"
 
+#include "Bridge/ActorTrace.h"
 #include "Bridge/AgentMode.h"
 #include "Bridge/FrameHooks.h"
 #include "Bridge/GpuTrack.h"
@@ -21,6 +22,7 @@
 #include "Portal/StreetWeather.h"
 #include "Portal/Travel.h"
 #include "Probe.h"
+#include "Tune.h"
 
 // Defined next to SeamlessPortal_IsMergedShape (PortalManager.cpp).
 
@@ -990,6 +992,88 @@ namespace Bridge
 					 list.back()["walked"] = Portal::NpcTravel::Walking(actor.get());
 				 }
 				 return list;
+			 } } },
+			// Someone for a test, where and as the test needs them: `base` placed at `at` (a reference
+			// in the space wanted; without one, the player), then in the same frame put at `pos`
+			// facing `headingDeg`. Placed by console and moved by a second command, they had noticed
+			// the player and walked off in between. `hold`: without AI until `spawn {release: ref}`,
+			// while the rest of the scene is set up.
+			{ "spawn", { [](const json& a) {
+				 if (a.contains("release")) {
+					 auto* held = RequireRef(a, "release")->As<RE::Actor>();
+					 if (!held) {
+						 throw std::runtime_error("not an actor");
+					 }
+					 held->EnableAI(true);
+					 return json{ { "released", Hex(held->GetFormID()) } };
+				 }
+				 auto* base = RE::TESForm::LookupByID<RE::TESBoundObject>(ParseFormID(a.at("base")));
+				 if (!base) {
+					 throw std::runtime_error("no such base object");
+				 }
+				 RE::TESObjectREFR* at = a.contains("at") ? RequireRef(a, "at") : RequirePlayer();
+				 const auto         placed = at->PlaceObjectAtMe(base, false);
+				 if (a.contains("pos")) {
+					 const auto& p = a.at("pos");
+					 placed->SetPosition(RE::NiPoint3{ p.at(0).get<float>(), p.at(1).get<float>(), p.at(2).get<float>() });
+				 }
+				 auto* actor = placed->As<RE::Actor>();
+				 if (actor && a.contains("headingDeg")) {
+					 actor->SetHeading(a.at("headingDeg").get<float>() * RE::NI_PI / 180.0f);
+				 }
+				 if (actor && a.value("hold", false)) {
+					 actor->EnableAI(false);
+				 }
+				 auto* cell = placed->GetParentCell();
+				 return json{ { "id", Hex(placed->GetFormID()) }, { "cell", cell ? Hex(cell->GetFormID()) : "" }, { "pos", Vec(placed->GetPosition()) } };
+			 } } },
+			// What a test's outcome hangs on besides the test: the hour (at night an enemy notices
+			// far less), the weather (`weather`: a form ID, set at once; in fog nothing deep in a room
+			// is seen) and whether anyone detects anyone (console `tdetect` only toggles). Without
+			// arguments: as they are.
+			{ "scene", { [](const json& a) {
+				 auto* calendar = RE::Calendar::GetSingleton();
+				 auto* sky = RE::Sky::GetSingleton();
+				 if (a.contains("hour")) {
+					 calendar->gameHour->value = a.at("hour").get<float>();
+				 }
+				 if (a.contains("weather")) {
+					 auto* weather = RE::TESForm::LookupByID<RE::TESWeather>(ParseFormID(a.at("weather")));
+					 if (!weather) {
+						 throw std::runtime_error("no such weather");
+					 }
+					 sky->ForceWeather(weather, true);
+				 }
+				 if (a.contains("detection")) {
+					 RE::ProcessLists::GetSingleton()->runDetection = a.at("detection").get<bool>();
+				 }
+				 return json{ { "hour", calendar->GetHour() }, { "weather", sky->currentWeather ? Hex(sky->currentWeather->GetFormID()) : "" },
+					 { "detection", RE::ProcessLists::GetSingleton()->runDetection } };
+			 } } },
+			// Numbers of the code changed while the game runs (Tune.h): `tune {name, value}`; without
+			// arguments, all of them. Back to the built value with the next game start.
+			{ "tune", { [](const json& a) {
+				 if (a.contains("name") && !Tune::Set(a.at("name").get<std::string>(), a.at("value").get<float>())) {
+					 throw std::runtime_error("no such number; `tune` without arguments lists them");
+				 }
+				 return Tune::List();
+			 } } },
+			// One actor frame by frame (ActorTrace.h): `trace {ref, seconds}` starts it, `trace`
+			// without arguments gives the rows so far. The row where `walked` turns true is frame 0
+			// of the burst `capture_events` writes for that crossing.
+			{ "trace", { [](const json& a) {
+				 if (a.contains("ref")) {
+					 auto* actor = RequireRef(a)->As<RE::Actor>();
+					 if (!actor) {
+						 throw std::runtime_error("not an actor");
+					 }
+					 ActorTrace::Request request{ actor->GetHandle() };
+					 request.seconds = a.value("seconds", request.seconds);
+					 request.jump = a.value("jump", request.jump);
+					 request.everySeconds = a.value("every", request.everySeconds);
+					 ActorTrace::Start(request);
+				 }
+				 return ActorTrace::Result();
 			 } } },
 			// Who was last found to detect whom across an open doorway, at what level and seeing which
 			// part of them (Portal::Sight), and the doorways open to sight now. With `ref` (and

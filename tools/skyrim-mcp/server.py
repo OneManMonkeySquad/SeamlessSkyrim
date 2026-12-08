@@ -1317,20 +1317,22 @@ def summarize_burst(directory: Path, crop: list[float] | None = None) -> tuple[d
     return summary, images, odd, ms
 
 
-def contact_sheet(images: list[PILImage.Image], ms: list[int], odd: list[int], max_width: int = 2000) -> bytes:
-    """All frames of a burst in one picture, in order, each labelled with its index and time."""
+def contact_sheet(images: list[PILImage.Image], ms: list[int], odd: list[int], shown: list[int] | None = None, max_width: int = 2000) -> bytes:
+    """The frames of a burst in one picture, in order, each labelled with its index and time.
+    shown: the indices to put on it; all without."""
     from PIL import ImageDraw, ImageFont
 
-    columns = 4 if len(images) <= 16 else 6
+    shown = list(range(len(images))) if shown is None else shown
+    columns = 4 if len(shown) <= 16 else 6
     width = max_width // columns
     height = round(width * images[0].height / images[0].width)
-    rows = -(-len(images) // columns)
+    rows = -(-len(shown) // columns)
     sheet = PILImage.new("RGB", (columns * width, rows * height))
     draw = ImageDraw.Draw(sheet)
     font = ImageFont.load_default(size=max(14, width // 22))
-    for i, img in enumerate(images):
-        x, y = (i % columns) * width, (i // columns) * height
-        sheet.paste(img.resize((width, height), PILImage.LANCZOS), (x, y))
+    for at, i in enumerate(shown):
+        x, y = (at % columns) * width, (at // columns) * height
+        sheet.paste(images[i].resize((width, height), PILImage.LANCZOS), (x, y))
         label = f"{i:02}  {ms[i]} ms" + ("  ODD" if i in odd else "")
         box = draw.textbbox((x + 6, y + 4), label, font=font)
         draw.rectangle((box[0] - 4, box[1] - 2, box[2] + 4, box[3] + 2), fill=(0, 0, 0))
@@ -1342,11 +1344,14 @@ def contact_sheet(images: list[PILImage.Image], ms: list[int], odd: list[int], m
     return out.getvalue()
 
 
-def burst_reply(directory: Path, crop: list[float] | None) -> list[Any]:
+def burst_reply(directory: Path, crop: list[float] | None, frames: list[int] | None = None, every: int = 1) -> list[Any]:
     summary, images, odd, ms = summarize_burst(directory, crop)
     if not images:
         return [json.dumps(summary)]
-    return [json.dumps(summary), Image(data=contact_sheet(images, ms, odd), format="jpeg")]
+    first, last = frames or [0, len(images) - 1]
+    # The odd ones always: they are what a sheet is looked at for.
+    shown = sorted(set(range(max(first, 0), min(last, len(images) - 1) + 1, max(every, 1))) | set(odd))
+    return [json.dumps(summary), Image(data=contact_sheet(images, ms, odd, shown), format="jpeg")]
 
 
 @mcp.tool(structured_output=False)  # as frames_sheet
@@ -1370,15 +1375,20 @@ def capture_frames(frames: int = 16, crop: list[float] | None = None, name: str 
 
 # A text and a picture: as structured output the picture can't be serialized.
 @mcp.tool(structured_output=False)
-def frames_sheet(directory: str, crop: list[float] | None = None) -> list[Any]:
+def frames_sheet(directory: str, crop: list[float] | None = None, frames: list[int] | None = None, every: int = 1) -> list[Any]:
     """The contact sheet and odd frames of a burst already taken: a folder that capture_frames or
-    run_route returned (absolute, or its name), optionally cropped as in capture_frames."""
-    return burst_reply(frames_dir(directory), crop)
+    run_route returned (absolute, or its name), optionally cropped as in capture_frames.
+
+    frames: [first, last] to put on the sheet, every: each n-th of them. A sheet of 60 frames is a
+    large picture; the summary and the odd frames are of the whole burst either way, and odd frames
+    are always on the sheet."""
+    return burst_reply(frames_dir(directory), crop, frames, every)
 
 
 @mcp.tool()
 def read_log(source: str = "plugin", lines: int = 120) -> dict[str, Any]:
-    """Tail of a log: "plugin" (SeamlessSkyrim.log), "skse" (skse64.log) or "crash" (newest Crash Logger report)."""
+    """Tail of a log: "plugin" (SeamlessSkyrim.log) or "skse" (skse64.log); of "crash" (the newest
+    Crash Logger report) the head: the exception and the call stack. Its tail is the list of DLLs."""
     if source == "plugin":
         path = PLUGIN_LOG
     elif source == "skse":
@@ -1396,8 +1406,64 @@ def read_log(source: str = "plugin", lines: int = 120) -> dict[str, Any]:
     return {
         "path": str(path),
         "modified": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(path.stat().st_mtime)),
-        "lines": text[-lines:],
+        "lines": text[:lines] if source == "crash" else text[-lines:],
     }
+
+
+@mcp.tool()
+def tune(name: str = "", value: float | None = None) -> dict[str, Any]:
+    """A number of the plugin's code changed while the game runs (src/Tune.h), instead of a build
+    and a game start per value. Without arguments: every number, its value now and as built."""
+    return bridge.call("tune", name=name, value=value) if name else bridge.call("tune")
+
+
+@mcp.tool()
+def spawn(base: str = "", at: str = "", pos: list[float] | None = None, heading_deg: float | None = None, hold: bool = False, release: str = "") -> dict[str, Any]:
+    """Put someone into the world for a test: `base` at the reference `at` (one in the space
+    wanted; without, the player), moved to `pos` and turned to `heading_deg` in the same frame.
+
+    hold: without AI (it notices nobody and doesn't walk off) until spawn(release=its id), while
+    the rest is set up."""
+    if release:
+        return bridge.call("spawn", release=release)
+    args: dict[str, Any] = {"base": base, "hold": hold}
+    if at:
+        args["at"] = at
+    if pos:
+        args["pos"] = pos
+    if heading_deg is not None:
+        args["headingDeg"] = heading_deg
+    return bridge.call("spawn", **args)
+
+
+@mcp.tool()
+def scene(hour: float | None = None, weather: str = "", detection: bool | None = None) -> dict[str, Any]:
+    """What a test's outcome hangs on besides the test: the hour of day, the weather (a form ID,
+    0000081A is clear; set at once) and whether anyone detects anyone. Returns them as they are."""
+    args: dict[str, Any] = {}
+    if hour is not None:
+        args["hour"] = hour
+    if weather:
+        args["weather"] = weather
+    if detection is not None:
+        args["detection"] = detection
+    return bridge.call("scene", **args)
+
+
+@mcp.tool()
+def trace_actor(ref: str, seconds: float = 10, jump: float = 60, every: float = 1) -> dict[str, Any]:
+    """Watch one actor for `seconds`, every frame, and return the frames where something changed:
+    its cell, fight, target, the movement node of its fight's AI, being walked through a door,
+    hidden or faded, or a move of more than `jump` units in one frame; and one row each `every`
+    seconds. Start what it should show first (spawn with hold, then release)."""
+    bridge.call("trace", ref=ref, seconds=seconds, jump=jump, every=every)
+    deadline = time.monotonic() + seconds + 5
+    while time.monotonic() < deadline:
+        time.sleep(0.5)
+        result = bridge.call("trace")
+        if result["done"]:
+            break
+    return result
 
 
 # ---- tools: reverse engineering -----------------------------------------------------------
