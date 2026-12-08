@@ -248,6 +248,10 @@ namespace
 		if (ImGui::Checkbox(T::Label("door.opens_inward"), &inward)) {
 			Portal::Doors::SetOpensInward(pair.key->GetFormID(), inward);
 		}
+		bool swapped = Portal::Doors::HingeSwapped(pair.key->GetFormID());
+		if (ImGui::Checkbox(T::Label("door.hinge_swapped"), &swapped)) {
+			Portal::Doors::SetHingeSwapped(pair.key->GetFormID(), swapped);
+		}
 		bool always = Portal::Doors::AlwaysOpen(pair.key->GetFormID());
 		if (ImGui::Checkbox(T::Label("door.always_open"), &always)) {
 			Portal::Doors::SetAlwaysOpen(pair.key->GetFormID(), always);

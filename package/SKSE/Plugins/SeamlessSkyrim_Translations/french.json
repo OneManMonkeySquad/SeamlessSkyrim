@@ -34,6 +34,7 @@
 	"door.save": "Enregistrer les réglages de la porte",
 	"door.portal": "Porte sans chargement (désactivé : une porte ordinaire avec écran de chargement)",
 	"door.opens_inward": "S'ouvre vers l'intérieur (désactivé : vers l'extérieur, sur la rue)",
+	"door.hinge_swapped": "Charnières de l'autre côté (si la poignée est du côté des charnières)",
 	"door.always_open": "Toujours ouverte (pas seulement à l'utilisation)",
 	"door.picture_from_afar": "Couleur unie tant qu'elle n'a pas d'image (une porte murée derrière)",
 	"door.turn_help": "Si la pièce derrière l'embrasure ne s'aligne pas avec l'extérieur, tournez-la ici. Elle suit le curseur en direct.",

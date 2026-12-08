@@ -47,12 +47,23 @@ namespace Portal::Doors
 		};
 		std::unordered_map<RE::FormID, SwungReach> swungReach;
 		std::unordered_map<RE::FormID, std::vector<LeafBox>> swungLeaves;
-		// MatchHinges: doors whose leaf swings around its other end, so
-		// that the pair's two doors hinge on the same jamb. And the pairs already compared.
-		std::vector<RE::FormID>    flippedHinge;
-		std::vector<std::uint64_t> hingesCompared;
+		// MatchHinges: the pairs compared so far.
+		struct HingePair
+		{
+			RE::FormID key;       // the pair's correction door
+			RE::FormID other;
+			bool       opposite;  // hung on opposite jambs
+		};
+		std::vector<HingePair> hingePairs;
 
-		bool Flipped(RE::FormID a_door) { return std::ranges::find(flippedHinge, a_door) != flippedHinge.end(); }
+		// The door's leaf swings around its other end: the door that isn't the correction door where
+		// the pair is hung on opposite jambs, so that both hinge on the same one; with the pair set
+		// to hinge on the other side (HingeSwapped), the other way around.
+		bool Flipped(RE::FormID a_door)
+		{
+			const auto it = std::ranges::find_if(hingePairs, [&](const HingePair& a_pair) { return a_pair.key == a_door || a_pair.other == a_door; });
+			return it != hingePairs.end() && (it->opposite && a_door == it->other) != HingeSwapped(it->key);
+		}
 
 		const RE::NiTransform* ClosedLocal(RE::FormID a_door, const RE::NiAVObject* a_node)
 		{
@@ -851,6 +862,7 @@ namespace Portal::Doors
 		std::unordered_set<RE::FormID>        opensInward;  // under correctionsLock, keyed by CorrectionDoor
 		std::unordered_set<RE::FormID>        alwaysOpen;   // under correctionsLock, keyed by CorrectionDoor
 		std::unordered_set<RE::FormID>        farPicture;   // under correctionsLock, keyed by CorrectionDoor
+		std::unordered_set<RE::FormID>        hingeSwapped;  // under correctionsLock, keyed by CorrectionDoor
 		std::unordered_map<RE::FormID, RE::NiPoint3> shifts;  // under correctionsLock
 		bool                                  correctionsLoaded = false;
 
@@ -970,8 +982,9 @@ namespace Portal::Doors
 					portalsOff.insert(a_door);
 				}
 			});
-			// [DoorOpensIn], [DoorAlwaysOpen] and [DoorFarPicture] =1.
-			for (const auto& [section, set] : { std::pair{ L"DoorOpensIn", &opensInward }, std::pair{ L"DoorAlwaysOpen", &alwaysOpen }, std::pair{ L"DoorFarPicture", &farPicture } }) {
+			// [DoorOpensIn], [DoorAlwaysOpen], [DoorFarPicture] and [DoorHingeSwapped] =1.
+			for (const auto& [section, set] : { std::pair{ L"DoorOpensIn", &opensInward }, std::pair{ L"DoorAlwaysOpen", &alwaysOpen }, std::pair{ L"DoorFarPicture", &farPicture },
+					 std::pair{ L"DoorHingeSwapped", &hingeSwapped } }) {
 				each(section, [set](RE::FormID a_door, const wchar_t* a_value) {
 					if (std::wcstol(a_value, nullptr, 10) != 0) {
 						set->insert(a_door);
@@ -1012,11 +1025,13 @@ namespace Portal::Doors
 				opensInward.erase(door);
 				alwaysOpen.erase(door);
 				farPicture.erase(door);
+				hingeSwapped.erase(door);
 				shifts.erase(door);
 			}
 			Apply(tunings);
-			logger::info("portal: {} door turn(s), {} door shift(s), {} swing angle(s), {} leaf shift(s), {} portal(s) off, {} opening inward, {} always open, {} gate(s) with a picture from afar loaded; {} door(s) tuned by the player",
-				corrections.size(), shifts.size(), swingDegrees.size(), leafShifts.size(), portalsOff.size(), opensInward.size(), alwaysOpen.size(), farPicture.size(), tuned.size());
+			logger::info("portal: {} door turn(s), {} door shift(s), {} swing angle(s), {} leaf shift(s), {} portal(s) off, {} opening inward, {} always open, {} gate(s) with a picture from afar, {} hinged on the other side loaded; {} door(s) tuned by the player",
+				corrections.size(), shifts.size(), swingDegrees.size(), leafShifts.size(), portalsOff.size(), opensInward.size(), alwaysOpen.size(), farPicture.size(), hingeSwapped.size(),
+				tuned.size());
 		}
 
 		RE::NiTransform TurnAround(float a_radians, const RE::NiPoint3& a_center)
@@ -1178,8 +1193,11 @@ namespace Portal::Doors
 		::WritePrivateProfileStringW(L"DoorOpensIn", wkey.c_str(), inward ? L"1" : nullptr, file.c_str());
 		::WritePrivateProfileStringW(L"DoorAlwaysOpen", wkey.c_str(), open ? L"1" : nullptr, file.c_str());
 		::WritePrivateProfileStringW(L"DoorFarPicture", wkey.c_str(), picture ? L"1" : nullptr, file.c_str());
-		logger::info("portal: door {} saved: turned {:.2f} degrees, opens by {:.0f} degrees{}{}{}{}", key, degrees, swing,
-			off ? ", portal off" : ", portal on", inward ? ", opens inward" : "", open ? ", always open" : "", picture ? ", picture from afar" : "");
+		const bool swapped = HingeSwapped(a_door);
+		::WritePrivateProfileStringW(L"DoorHingeSwapped", wkey.c_str(), swapped ? L"1" : nullptr, file.c_str());
+		logger::info("portal: door {} saved: turned {:.2f} degrees, opens by {:.0f} degrees{}{}{}{}{}", key, degrees, swing,
+			off ? ", portal off" : ", portal on", inward ? ", opens inward" : "", open ? ", always open" : "", picture ? ", picture from afar" : "",
+			swapped ? ", hinged on the other side" : "");
 	}
 
 	RE::NiPoint3 Shift(RE::FormID a_door)
@@ -1250,6 +1268,24 @@ namespace Portal::Doors
 			opensInward.insert(a_door);
 		} else {
 			opensInward.erase(a_door);
+		}
+	}
+
+	bool HingeSwapped(RE::FormID a_door)
+	{
+		std::scoped_lock lock(correctionsLock);
+		LoadCorrections();
+		return hingeSwapped.contains(a_door);
+	}
+
+	void SetHingeSwapped(RE::FormID a_door, bool a_swapped)
+	{
+		std::scoped_lock lock(correctionsLock);
+		LoadCorrections();
+		if (a_swapped) {
+			hingeSwapped.insert(a_door);
+		} else {
+			hingeSwapped.erase(a_door);
 		}
 	}
 
@@ -1442,10 +1478,13 @@ namespace Portal::Doors
 
 	void MatchHinges(const Manager::Active& a_portal)
 	{
-		const auto pair = (std::uint64_t{ std::min(a_portal.sourceDoor, a_portal.linkedDoor) } << 32) | std::max(a_portal.sourceDoor, a_portal.linkedDoor);
 		{
 			std::scoped_lock lock(geometryLock);
-			if (std::ranges::find(hingesCompared, pair) != hingesCompared.end()) {
+			const auto       compared = [&](const HingePair& a_pair) {
+                return (a_pair.key == a_portal.sourceDoor && a_pair.other == a_portal.linkedDoor) ||
+				       (a_pair.key == a_portal.linkedDoor && a_pair.other == a_portal.sourceDoor);
+			};
+			if (std::ranges::any_of(hingePairs, compared)) {
 				return;
 			}
 		}
@@ -1480,29 +1519,27 @@ namespace Portal::Doors
 		};
 		const auto here = endsOf(source);
 		const auto there = endsOf(linked);
-		std::scoped_lock lock(geometryLock);
-		hingesCompared.push_back(pair);
-		std::erase(flippedHinge, a_portal.sourceDoor);
-		std::erase(flippedHinge, a_portal.linkedDoor);
-		if (!here || !there) {
-			return;
-		}
-		// The far door's hinge, brought over the doorway: at this door's hinge end, or its free end.
-		const auto flat = [](const RE::NiPoint3& a_v) { return RE::NiPoint3{ a_v.x, a_v.y, 0.0f }.Length(); };
-		const auto thereHinge = mapping->toLinked.Invert() * there->hinge;
-		const float toHinge = flat(thereHinge - here->hinge);
-		const float toFree = flat(thereHinge - here->freeEnd);
-		const float width = flat(here->freeEnd - here->hinge);
-		if (toFree >= toHinge || toHinge - toFree < 0.25f * width) {
-			return;  // they agree, or the two doorways don't line up well enough to tell
-		}
 		// The pair's correction door (the outdoor one) keeps its hinge; the other swings around its
-		// other end. Seen crossing, the door drawn changes to the other side's: hinged on the other
-		// jamb, its leaf jumped across the doorway in the middle of its swing.
-		auto*      keeps = CorrectionDoor(source, linked);
-		const auto flips = keeps == source ? a_portal.linkedDoor : a_portal.sourceDoor;
-		flippedHinge.push_back(flips);
-		logger::info("portal: door {:08X} hinges on the other jamb from {:08X}: swung around its other end", flips, keeps->GetFormID());
+		// other end (Flipped). Seen crossing, the door drawn changes to the other side's: hinged on
+		// the other jamb, its leaf jumped across the doorway in the middle of its swing.
+		const auto key = CorrectionDoor(source, linked)->GetFormID();
+		const auto other = key == a_portal.sourceDoor ? a_portal.linkedDoor : a_portal.sourceDoor;
+		bool       opposite = false;
+		if (here && there) {
+			// The far door's hinge, brought over the doorway: at this door's hinge end, or its free end.
+			const auto flat = [](const RE::NiPoint3& a_v) { return RE::NiPoint3{ a_v.x, a_v.y, 0.0f }.Length(); };
+			const auto thereHinge = mapping->toLinked.Invert() * there->hinge;
+			const float toHinge = flat(thereHinge - here->hinge);
+			const float toFree = flat(thereHinge - here->freeEnd);
+			const float width = flat(here->freeEnd - here->hinge);
+			// Not where the two doorways don't line up well enough to tell.
+			opposite = toFree < toHinge && toHinge - toFree >= 0.25f * width;
+		}
+		std::scoped_lock lock(geometryLock);
+		hingePairs.push_back({ key, other, opposite });
+		if (opposite) {
+			logger::info("portal: door {:08X} hinges on the other jamb from {:08X}: one of them swung around its other end", other, key);
+		}
 	}
 
 	namespace

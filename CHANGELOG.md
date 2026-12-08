@@ -4,6 +4,8 @@
 
 - An NPC met in a doorway no longer pushes you back into the place you just walked out of.
 - The installer no longer says that without a shader mod the rooms behind doors aren't drawn.
+- A door that swings around the side its handle is on can be set to hinge on the other side
+  (the door's page in the menu).
 
 ## 0.12.2
 

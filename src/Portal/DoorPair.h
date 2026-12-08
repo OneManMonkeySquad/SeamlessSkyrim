@@ -131,6 +131,12 @@ namespace Portal::Doors
 	// doesn't jump across the doorway as the player crosses and the door drawn changes. Single
 	// animated leaves only. Once per pair, as soon as both doors have 3D; cheap after that.
 	void MatchHinges(const Manager::Active& a_portal);
+	// The pair hinges on the other jamb (the menu, stored with the correction): each of its doors
+	// swings around the other end than MatchHinges left it. Where the two are hung on opposite
+	// jambs, one of them always swings around its handle's end; this picks which, the indoor door
+	// keeping its hinge instead of the outdoor one. Also for a door whose hinge was guessed wrong.
+	[[nodiscard]] bool HingeSwapped(RE::FormID a_door);
+	void               SetHingeSwapped(RE::FormID a_door, bool a_swapped);
 
 	// The pair's doorway stands open whatever the player's distance (the menu, stored with the
 	// correction), shown by its picture while the space behind isn't there (Snapshot).

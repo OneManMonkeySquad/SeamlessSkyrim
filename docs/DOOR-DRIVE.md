@@ -40,7 +40,10 @@ hinge, mapped over the doorway, is compared with the source door's leaf. Where i
 end, the door that isn't the pair's correction door (the outdoor one keeps its hinge) swings around
 its leaf's other end (`Swing` and `LeafEdges` read `Flipped`), and the log says so. Single animated
 leaves only: double doors hinge on both jambs from either side, and an unanimated door's hinge is a
-guess. The flipped leaf's hinge hardware swings with its free end.
+guess. The flipped leaf's hinge hardware swings with its free end, its handle sitting at the hinge:
+seen from indoors by default. The menu's "Hinged on the other side" (`HingeSwapped`,
+`[DoorHingeSwapped]`) turns every leaf of the pair around its other end, so the indoor door keeps
+its hinge and the outdoor one is the flipped one; it also corrects a hinge guessed wrong.
 
 ## Known gaps
 
