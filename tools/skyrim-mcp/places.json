@@ -164,6 +164,17 @@
       11499.9677734375
     ]
   },
+  "pinewatch-door-look-in": {
+    "cell": "PinewatchExterior",
+    "headingDeg": 294.70001220703125,
+    "interior": false,
+    "note": "Outside Pinewatch's front door 00015E65 (locked: bridge console {command: \"unlock\", ref}; doors {force: 1} opens it), 220 units in front, looking into the cabin (Pinewatch01, door 00015A2D). Nobody else around. For sight through a doorway: bridge console {command: \"placeatme 3DECC\", ref: \"00015A2D\"} puts a bandit inside the door; it must notice the player (bridge sight {ref}) and come out after them. Traps: BUILD.md, Enemies through a doorway.",
+    "pos": [
+      -8981.0,
+      -76658.9921875,
+      2194.978759765625
+    ]
+  },
   "riften-bee-and-barb-door": {
     "cell": "RiftenOrigin",
     "headingDeg": 224.99998474121094,
@@ -283,6 +294,17 @@
       -178770.0,
       3388.278076171875,
       -2182.92919921875
+    ]
+  },
+  "uthgerds-house-look-out": {
+    "cell": "WhiterunUthgerdTheUnbrokensHouse",
+    "headingDeg": 180.0,
+    "interior": true,
+    "note": "Inside Uthgerd's House (Whiterun, empty), 250 units in front of its door 000918E6 looking out at the street (door 00036F00; locked in a new game: `console unlock` on it from the street first; bridge doors {force: 1} opens it). For sight through a doorway: an enemy put in the street outside (bridge console {command: \"placeatme 23ABE\", ref: \"00036F00\"}) must notice the player and come in (bridge sight {ref}).",
+    "pos": [
+      2216.91259765625,
+      1852.9998779296875,
+      317.83782958984375
     ]
   },
   "whiterun-belethors-picture-floating": {

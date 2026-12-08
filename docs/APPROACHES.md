@@ -62,6 +62,15 @@ stand-in (`UpdateStandIns`), the portal (`OpenDoor`), the merged room (`UpdateMe
 `LetGoOf` keeps it 3 s for the next. The door walked out of is hidden until its portal is ready
 (`Travel`'s `SetArrivalDoorOpen`).
 
+## Sight through a doorway (`Sight`)
+
+Through a doorway whose space is merged and whose door stands open, actors detect each other:
+detection's distance, angle and line of sight are worked out through the opening (one ray in
+each world), and the two encounter zones may fight each other. A fighter is told its target is
+in the doorway, and within 120 units of it is put through the door as if it had used it
+(`NpcTravel` walks it). Dropped: the place a group keeps of its target put into the doorway as
+well (sent a fighter already through back in).
+
 ## Loose things through a doorway (`ItemTravel`)
 
 For anything with one loose physics body that isn't a person or an arrow in flight, at a doorway

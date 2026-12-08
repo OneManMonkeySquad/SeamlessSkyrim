@@ -53,6 +53,14 @@ Most spells are missile projectiles and come with this.
 4. **Follows from that:** sneak eye, greetings, crime witnesses, the start of combat. Pursuit
    through the door already works (`NpcTravel`).
 
+Done (`Portal/Sight`, AE 1.7.104; the other versions' sites read off, not run): 2 and 3 as
+planned, for the doorways whose space is merged and whose door stands open. Besides: an open
+doorway is a gap in the combat boundary between the two encounter zones; a fighter is given the
+doorway as where it noticed its target, and at the doorway uses the door (no engine code moves
+a fighter after a target in another loaded space: ENGINE.md, Detection and fights). Open: a
+fighter that lost its target on the other side searches its own side only; ranged enemies shoot
+at the doorway's wall (phase 1); greetings and crime witnesses not looked at.
+
 ## Phase 3: loose physics objects
 
 Done another way (`ItemTravel`, APPROACHES.md): no collision copied; a thing is flown through

@@ -24,6 +24,9 @@ namespace Portal::NpcTravel
 	void Update(const std::vector<Doorway>& a_doorways);
 
 	// No portal: forget what was tracked.
+	// Main thread: a_actor is being walked through a doorway now.
+	bool Walking(RE::Actor* a_actor);
+
 	void Reset();
 
 	// A save about to be loaded, or the world torn down for the main menu: walks under way are

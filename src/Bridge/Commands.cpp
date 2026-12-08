@@ -13,9 +13,11 @@
 #include "Portal/ItemTravel.h"
 #include "Portal/LightScene.h"
 #include "Portal/MergedCull.h"
+#include "Portal/NpcTravel.h"
 #include "Portal/PortalManager.h"
 #include "Portal/PortalRender.h"
 #include "Portal/RemoteCell.h"
+#include "Portal/Sight.h"
 #include "Portal/StreetWeather.h"
 #include "Portal/Travel.h"
 #include "Probe.h"
@@ -970,10 +972,38 @@ namespace Bridge
 					 }
 					 const auto pos = actor->GetPosition();
 					 auto*      cell = actor->GetParentCell();
+					 // The base a leveled actor was made from: its own is made up at run time.
+					 auto*      leveled = actor->extraList.GetByType<RE::ExtraLeveledCreature>();
 					 list.push_back({ { "id", Hex(actor->GetFormID()) }, { "name", actor->GetDisplayFullName() }, { "cell", cell ? Hex(cell->GetFormID()) : "" },
-						 { "pos", { pos.x, pos.y, pos.z } }, { "has3D", actor->Get3D() != nullptr } });
+						 { "pos", { pos.x, pos.y, pos.z } }, { "has3D", actor->Get3D() != nullptr }, { "base", Hex((leveled ? leveled->originalBase : actor->GetActorBase())->GetFormID()) }, { "dead", actor->IsDead() },
+						 { "inCombat", actor->IsInCombat() } });
+					 // Why someone isn't seen: the engine's fade, its 3D hidden, or drawn somewhere else.
+					 auto* process = actor->GetActorRuntimeData().currentProcess;
+					 if (auto* high = process ? process->high : nullptr) {
+						 list.back()["fade"] = { high->fadeState.underlying(), high->fadeAlpha };
+					 }
+					 if (auto* root = actor->Get3D()) {
+						 const auto& at = root->world.translate;
+						 list.back()["culled"] = root->GetAppCulled();
+						 list.back()["drawnAt"] = { at.x, at.y, at.z };
+					 }
+					 list.back()["walked"] = Portal::NpcTravel::Walking(actor.get());
 				 }
 				 return list;
+			 } } },
+			// Who was last found to detect whom across an open doorway, at what level and seeing which
+			// part of them (Portal::Sight), and the doorways open to sight now. With `ref` (and
+			// `target`, else the player): that actor's line of sight worked out now, step by step.
+			{ "sight", { [](const json& a) {
+				 if (!a.contains("ref")) {
+					 return Portal::Sight::Status();
+				 }
+				 auto* observer = RequireRef(a)->As<RE::Actor>();
+				 auto* target = a.contains("target") ? RE::TESForm::LookupByID<RE::Actor>(ParseFormID(a.at("target"))) : RequirePlayer();
+				 if (!observer || !target) {
+					 throw std::runtime_error("not an actor");
+				 }
+				 return Portal::Sight::Explain(observer, target);
 			 } } },
 			{ "activate", { Activate } },
 			// Tests of loose things through doorways (Portal::ItemTravel). `item {base}` puts one in

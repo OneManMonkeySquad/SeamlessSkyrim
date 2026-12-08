@@ -435,6 +435,20 @@ Frame rate:
 - Bridge `actors`: every actor in the high process with its cell and position, also the street's
   seen from indoors (`refs_near` sees the player's cell only). Polled at 10 Hz it shows people
   walking or standing still (people moving in jumps showed up as still between steps of 100+ units).
+  Also `inCombat`, `dead`, `base`, and why someone isn't seen: `fade` (the engine's fade state
+  and alpha), `culled`, `drawnAt` (its 3D), `walked` (NpcTravel is walking it through a door).
+- Bridge `sight`: the doorways open to sight, the last detections across one, `worked` (all
+  detections so far; standing still means none run) and `detectionOn` (off after `tdetect`).
+  `sight {ref}`: that actor's line of sight to the player step by step, and in a fight its
+  behaviour-tree nodes, what its group knows of its targets and its search.
+- Bridge `capture_events {directory}` (`""` ends it): the 60-frame burst NpcTravel takes at each
+  NPC it carries through a door is written there (`npc_NN`, for `frames_sheet`).
+- Enemies through a doorway (place `pinewatch-door-look-in`), traps: someone placed at the door
+  is through it before a `setpos` lands (place at ref 0010DE80, out of sight, then `setpos` and
+  `setangle`: someone facing away doesn't notice). `disable`, `setpos`, `enable` drops them into
+  the basement. At night or in fog the same enemy 600 units off notices nothing or loses the
+  player again (`set gamehour to 12`); in fog it is also hardly seen deep in the room. In a town
+  the guards have it first. Wolves can't use doors.
 - What the merged room costs: a profile with `merged_cull {"mode": 3}` and one without, compared
   function by function (the sampler takes the same number of samples per second either way).
 - `sampler_report.py file --own` counts the samples by the path through our own functions they

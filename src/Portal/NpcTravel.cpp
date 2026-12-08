@@ -87,6 +87,8 @@ namespace
 		bool            crossed = false;
 		bool            driven = false;  // moved by us, because it didn't walk by itself
 		float           speed;  // units per second, and the animation graph's Speed meanwhile
+		bool            held = false;  // its movement is taken from its AI meanwhile (HoldMovement)
+		const RE::TESForm* space = nullptr;  // the side it is walked on
 	};
 	std::vector<Walk> walks;
 
@@ -106,6 +108,12 @@ namespace
 	bool Walking(RE::Actor* a_actor)
 	{
 		return std::ranges::any_of(walks, [&](const Walk& a_walk) { return a_walk.actor.get().get() == a_actor; });
+	}
+
+	// An interior is its cell, the outdoors its worldspace.
+	const RE::TESForm* SpaceOf(const RE::TESObjectCELL* a_cell)
+	{
+		return a_cell->IsInteriorCell() ? static_cast<const RE::TESForm*>(a_cell) : a_cell->GetRuntimeData().worldSpace;
 	}
 
 	void WatchArrivals()
@@ -176,9 +184,23 @@ namespace
 	}
 	constexpr float   kWalkSpeed = 90.0f;
 
+	// The AI of an NPC in a fight doesn't stand still for the walk as any other's does: it went on
+	// moving the NPC along its own path, and for the walk's quarter second the NPC was drawn at
+	// either place in turn (a bandit coming out after the player, flickering between the doorway
+	// and the room). A fighter's movement is taken from its AI meanwhile, the way a script's
+	// SetPlayerControls does (SetDontMove's flag, kMovementBlocked, doesn't stop it).
+	void HoldMovement(RE::Actor* a_actor, bool a_held)
+	{
+		auto* controller = a_actor->GetActorRuntimeData().movementController.get();
+		a_held ? controller->SetControlsDriven() : controller->SetAIDriven();
+	}
+
 	void EndWalk(Walk& a_walk, RE::Actor* a_actor)
 	{
 		if (a_actor) {
+			if (a_walk.held) {
+				HoldMovement(a_actor, false);
+			}
 			a_actor->NotifyAnimationGraph("moveStop");
 			// After being held on the walk, the AI left the NPC standing on the marker for one to two
 			// seconds (the next one through the door walked into it); with its package evaluated
@@ -206,7 +228,22 @@ namespace
 				if (auto* controller = actor->GetCharController()) {
 					controller->gravity = a_walk.gravity;
 				}
+				if (a_walk.held) {
+					HoldMovement(actor.get(), false);
+				}
 				logger::info("portal: {} left normal movement in the doorway of {:08X}; its walk through ended where it is", actor->GetDisplayFullName(), a_walk.door);
+				return true;
+			}
+			// Through the door again before the walk was over (a fighter after someone who went back):
+			// the walk's places are the other side's, and moved on along it the NPC ended up at this
+			// side's coordinates there, cells away. Update sees the new crossing and walks that.
+			if (auto* cell = actor ? actor->GetParentCell() : nullptr; cell && SpaceOf(cell) != a_walk.space) {
+				if (auto* controller = actor->GetCharController()) {
+					controller->gravity = a_walk.gravity;
+				}
+				if (a_walk.held) {
+					HoldMovement(actor.get(), false);
+				}
 				return true;
 			}
 			if (actor && actor->Get3D()) {
@@ -265,6 +302,8 @@ namespace Portal::NpcTravel
 		Hooks::RequireCall(site.address(), REL::RelocationID(38289, 39255), "npc travel: door idle");
 		DoorIdleHook::func = SKSE::GetTrampoline().write_call<5>(site.address(), DoorIdleHook::Thunk);
 	}
+
+	bool Walking(RE::Actor* a_actor) { return ::Walking(a_actor); }
 
 	void Reset()
 	{
@@ -357,7 +396,10 @@ namespace Portal::NpcTravel
 						// At its own pace: someone running in runs on, someone who stopped at the door walks.
 						const float speed = old.speed > 30.0f ? old.speed : kWalkSpeed;
 						walks.push_back({ actor->GetHandle(), through->doorway->pair.sourceDoor, start, marker, seen.heading, controller ? controller->gravity : 1.0f, std::chrono::steady_clock::now(), wentIn,
-							std::clamp(startDepth / (startDepth - markerDepth), 0.0f, 1.0f), false, false, speed });
+							std::clamp(startDepth / (startDepth - markerDepth), 0.0f, 1.0f), false, false, speed, actor->IsInCombat(), SpaceOf(cell) });
+						if (walks.back().held) {
+							HoldMovement(actor.get(), true);
+						}
 						actor->SetPosition(start, true);
 						actor->NotifyAnimationGraph("moveStart");
 						seen.position = start;

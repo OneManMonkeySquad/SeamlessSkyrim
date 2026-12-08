@@ -586,6 +586,41 @@ the end. These were expensive to find. Add new ones in the same change that need
   reference is added under the lock. Community Shaders' PBR materials have their vtable in its
   DLL. Bridge `materials` lists entries whose material is gone (AE only).
 
+### Detection and fights between two spaces
+
+- **Detection:** requests are worked off on job threads (ID 42742, SE 41659), each by ID 37774
+  (SE 36758). A request is dropped, the level left at -1000, when `ProcessLists::runDetection`
+  is off (console `tdetect`), when either actor is deleted or disabled, and when the observer is
+  far from the player or the target: the distance between two places (ID 18517, SE 18132, of
+  `{position, space}` from ID 19784), "infinite" between two spaces. ID 37774 takes the distance
+  between the references (ID 19824, SE 19397, sixty other callers, among them
+  `Actor::StartCombat`), the angle off the observer's heading (ID 37773) and the line of sight
+  (ID 37768: `TES::Pick` in the world the player is in, between places as they are drawn; skipped
+  beyond the range the angle leaves). Its call sites moved: angle and sight at +0x217 / +0x29C on
+  SE, +0x217 / +0x297 on AE before 1.7.99, +0x220 / +0x2A0 on 1.7.104. Someone in a fight asks
+  for its target's detection every frame.
+- **Combat boundary** (ID 47331, SE 46067, `(zoneFrom, zoneTo)`): true for the same encounter
+  zone (none: the default one, ID 400884) or when the first has "disable combat boundary".
+  False, the target selector (IDs 47195, 47196) drops the target and the fight is stopped the
+  frame it started (`Actor::UpdateCombat`, ID 38565, queues task 43). A cell's zone:
+  `loadedData->encounterZone`. Callers: IDs 33218, 47195, 47196, 48547; SE has one more copy
+  inlined in 45922 (+0x2F6).
+- **Nobody fights across two spaces.** Who follows the player through a load door is moved by
+  the door's own trip. A fighter advances on the position its own detection gave (ID 37774's
+  position out, raw coordinates taken as its own space's); what its group keeps of the target
+  (`CombatTarget`, written by ID 44725 after each member's detection, the place from ID 19784
+  with its space) it uses when the target is lost: it searches around it within its own space
+  (`searchDoors`, IDs 44765 / 30660; "Investigating Door" walks to a door and waits 3 s, never
+  through). That place rewritten into the fighter's space works for one fighter; with group
+  members on both sides the one already through read it and went back in through the door.
+- **`TESObjectDOOR::Activate`** (ID 17922) moves an NPC only when it has faded out in front of
+  the door (`high->fadeState == kTeleportOut`, ID 39451); a first use only starts the fade.
+  `ActivateRef` by an actor hands the use to the actor's action (ID 37864), which a fight puts
+  off.
+- **Moving a fighter by hand:** its AI goes on moving it between `SetPosition` calls (drawn at
+  either place in turn). `kMovementBlocked` doesn't stop that;
+  `movementController->SetControlsDriven()` does, `SetAIDriven()` gives it back.
+
 ## Rendering a second view
 
 - **Volumetric lighting targets:** setting the quality (ID 100299 / 107016) frees the two 3D

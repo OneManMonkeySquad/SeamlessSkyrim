@@ -22,6 +22,7 @@
 #include "Portal/Travel.h"
 #include "Portal/RemoteCell.h"
 #include "Portal/ShapeSet.h"
+#include "Portal/Sight.h"
 #include "Portal/StreetLOD.h"
 #include "Portal/StreetWeather.h"
 #include "Portal/WaterReflections.h"
@@ -3221,6 +3222,7 @@ namespace Portal::Manager
 		Portal::Travel::Install();
 		Portal::CullingProcess::Install();
 		Portal::CameraLimit::Install();
+		Portal::Sight::Install();
 		Portal::StreetLOD::Install();
 		Portal::WaterReflections::Install();
 		Portal::WeatherSounds::Install();
@@ -3630,6 +3632,7 @@ namespace Portal::Manager
 		Portal::Travel::ForgetTrip();
 		Portal::NpcTravel::Forget();
 		Portal::ItemTravel::Forget();
+		Portal::Sight::Update({});
 	}
 
 	void Update(float a_delta)
@@ -3684,6 +3687,7 @@ namespace Portal::Manager
 			Portal::CameraLimit::ClearPlane();
 			Portal::CameraLimit::ClearFirstPersonStop();
 			Portal::CameraLimit::ClearMergedRoom();
+			Portal::Sight::Update({});
 			return;
 		}
 		auto* player = RE::PlayerCharacter::GetSingleton();
@@ -3933,6 +3937,7 @@ namespace Portal::Manager
 			}
 		}
 		SetShownCells(remote.merged || ActivePortal().has_value());
+		Sight::UseDoors();
 		if (const auto portal = ReadyPortal()) {
 			std::vector<NpcTravel::Doorway> doorways{ { *portal, remote.Cells() } };
 			for (const auto& beside : besideRooms) {
@@ -3955,6 +3960,14 @@ namespace Portal::Manager
 				}
 			}
 			ItemTravel::Update(doorways, a_delta);
+			std::vector<Sight::Doorway> open;
+			for (const auto& doorway : doorways) {
+				const auto mapping = doorway.open ? Doors::TryCompute(doorway.pair) : std::nullopt;
+				if (mapping) {
+					open.push_back({ here, doorway.space->Cell(), doorway.pair.sourceDoor, doorway.pair.linkedDoor, *mapping, doorway.space->Placed().toSource });
+				}
+			}
+			Sight::Update(open);
 		}
 		// Not from a crossing (Travel's Update(0)): the engine's image space is the old space's still.
 		UpdateImageSpace(a_delta > 0.0f);

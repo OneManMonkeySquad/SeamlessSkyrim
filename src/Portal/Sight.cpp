@@ -1,0 +1,562 @@
+#include "Portal/Sight.h"
+
+#include "Hooks.h"
+#include "Portal/Havok.h"
+#include "Portal/NpcTravel.h"
+
+#include <mutex>
+#include <shared_mutex>
+
+namespace
+{
+	// As the engine tells spaces apart (ID 19784): an interior is its cell, the outdoors its
+	// worldspace.
+	const RE::TESForm* SpaceOf(const RE::TESObjectCELL* a_cell)
+	{
+		if (a_cell->IsInteriorCell()) {
+			return a_cell;
+		}
+		const RE::TESForm* world = a_cell->GetRuntimeData().worldSpace;
+		return world ? world : a_cell;
+	}
+
+	struct Opening
+	{
+		const RE::TESForm* here;    // the player's space
+		const RE::TESForm* behind;  // the space merged behind the door
+		RE::FormID         hereDoor;
+		RE::FormID         behindDoor;
+		// Held: a space let go is still listed until the next frame's Update, and detection runs on
+		// job threads meanwhile.
+		RE::NiPointer<RE::bhkWorld> hereWorld;
+		RE::NiPointer<RE::bhkWorld> behindWorld;
+		// As the engine has them for anyone in these cells (ID 18988); either may be none.
+		const RE::BGSEncounterZone* hereZone;
+		const RE::BGSEncounterZone* behindZone;
+		RE::NiTransform             toBehind;
+		RE::NiTransform             toHere;
+		RE::NiTransform             fromDrawn;  // where the space behind is drawn to its own coordinates
+		// In the player's space.
+		RE::NiPoint3 center;
+		RE::NiPoint3 inward;  // horizontal unit vector, into the space behind
+		float        halfWidth;
+		float        halfHeight;
+	};
+
+	std::shared_mutex    lock;
+	std::vector<Opening> openings;
+
+	// An observer and a target at an open doorway, for as long as this is held: on either side of
+	// it, or both in the space merged behind it.
+	struct Joined
+	{
+		std::shared_lock<std::shared_mutex> held;
+		const Opening*                      opening;
+		bool                                across;    // on either side
+		bool                                fromHere;  // the observer is in the player's space
+
+		// The other side's coordinates to where the observer sees them through the doorway.
+		[[nodiscard]] const RE::NiTransform& ToObserver() const { return fromHere ? opening->toHere : opening->toBehind; }
+	};
+
+	std::optional<Joined> Find(const RE::TESForm* a_observer, const RE::TESForm* a_target)
+	{
+		std::shared_lock held(lock);
+		for (const auto& opening : openings) {
+			if (opening.here == a_observer && opening.behind == a_target) {
+				return Joined{ std::move(held), &opening, true, true };
+			}
+			if (opening.behind == a_observer && (opening.here == a_target || opening.behind == a_target)) {
+				return Joined{ std::move(held), &opening, opening.here == a_target, false };
+			}
+		}
+		return std::nullopt;
+	}
+
+	// The detection being worked out on this thread, when it is one at a doorway.
+	thread_local const Joined* current = nullptr;
+
+	struct Result
+	{
+		RE::FormID                            observer;
+		RE::FormID                            target;
+		std::int32_t                          level;
+		std::uint32_t                         seen;  // the part of the target in sight (ACTOR_LOS_LOCATION), 0: none
+		std::chrono::steady_clock::time_point at;
+	};
+	std::atomic<std::uint64_t> worked{ 0 };  // detections worked out, at a doorway or not; tests tell a game with none (tdetect) by it
+	std::mutex          resultsLock;
+	std::vector<Result> results;  // the last of each pair; tests read them
+
+	void Note(const RE::Actor* a_observer, const RE::Actor* a_target, std::int32_t a_level, std::uint32_t a_seen)
+	{
+		const Result     result{ a_observer->GetFormID(), a_target->GetFormID(), a_level, a_seen, std::chrono::steady_clock::now() };
+		std::scoped_lock held(resultsLock);
+		const auto       known = std::ranges::find_if(results, [&](const Result& a_known) { return a_known.observer == result.observer && a_known.target == result.target; });
+		if (known != results.end()) {
+			*known = result;
+			return;
+		}
+		if (results.size() >= 256) {
+			results.erase(std::ranges::min_element(results, {}, &Result::at));
+		}
+		results.push_back(result);
+	}
+
+	// Nothing stands between the two points in a_world but a_target (the ray ends inside its body).
+	// On the layer and with the system group the engine's own line of sight uses: the observer's
+	// group, so the ray leaves its head.
+	// a_trace: for tests, what the ray met.
+	bool Clear(RE::bhkWorld* a_world, const RE::NiPoint3& a_from, const RE::NiPoint3& a_to, std::uint32_t a_group, const RE::TESObjectREFR* a_target, json* a_trace = nullptr)
+	{
+		RE::bhkPickData pick;
+		pick.rayInput.from = Portal::Havok::ToHavok(a_from);
+		pick.rayInput.to = Portal::Havok::ToHavok(a_to);
+		pick.rayInput.filterInfo.filter = a_group | static_cast<std::uint32_t>(RE::COL_LAYER::kLOS);
+		const bool hit = a_world->PickObject(pick) && pick.rayOutput.HasHit();
+		auto*      met = hit ? RE::TESHavokUtilities::FindCollidableRef(*pick.rayOutput.rootCollidable) : nullptr;
+		if (a_trace) {
+			a_trace->push_back({ { "from", { a_from.x, a_from.y, a_from.z } }, { "to", { a_to.x, a_to.y, a_to.z } }, { "length", a_from.GetDistance(a_to) }, { "hit", hit },
+				{ "at", hit ? pick.rayOutput.hitFraction : 1.0f }, { "met", met ? std::format("{:08X}", met->GetFormID()) : "" } });
+		}
+		return !hit || (a_target && met == a_target);
+	}
+
+	std::uint32_t GroupOf(RE::Actor* a_actor)
+	{
+		RE::CFilter filter{ 0u };
+		if (auto* controller = a_actor->GetCharController()) {
+			controller->GetCollisionFilterInfo(filter);
+		}
+		return filter.filter & 0xFFFF0000;
+	}
+
+	// Each world is closed off around its own door: the wall or box behind a room's door, the
+	// building's volume behind a street door, standing up to 26 units in front of the door plane
+	// (Whiterun Stables). Neither side's ray is cast this close to the plane.
+	constexpr float kPassage = 40.0f;
+
+	// a_eye in the observer's space, a_point in the target's: the line between them passes through
+	// the opening, and is free in each side's own world up to the doorway.
+	bool SeesThrough(const Joined& a_joined, const RE::NiPoint3& a_eye, const RE::NiPoint3& a_point, std::uint32_t a_group, const RE::TESObjectREFR* a_target, json* a_trace = nullptr)
+	{
+		const auto& opening = *a_joined.opening;
+		const auto  eye = a_joined.fromHere ? a_eye : opening.toHere * a_eye;
+		const auto  point = a_joined.fromHere ? opening.toHere * a_point : a_point;
+		const auto& here = a_joined.fromHere ? eye : point;
+		const auto& behind = a_joined.fromHere ? point : eye;
+		const auto  depthOf = [&](const RE::NiPoint3& a_at) {
+            const auto offset = a_at - opening.center;
+            return offset.x * opening.inward.x + offset.y * opening.inward.y;
+		};
+		const float hereDepth = depthOf(here);
+		const float behindDepth = depthOf(behind);
+		// (Someone standing in the doorway itself, past its plane, is on neither side's wrong side.)
+		const auto  at = [&](float a_depth) { return here + (behind - here) * std::clamp((a_depth - hereDepth) / std::max(behindDepth - hereDepth, 1.0f), 0.0f, 1.0f); };
+		const auto  offset = at(0.0f) - opening.center;
+		if (a_trace) {
+			a_trace->push_back({ { "depthHere", hereDepth }, { "depthBehind", behindDepth }, { "side", offset.x * opening.inward.y - offset.y * opening.inward.x }, { "up", offset.z },
+				{ "halfWidth", opening.halfWidth }, { "halfHeight", opening.halfHeight } });
+		}
+		if (std::abs(offset.x * opening.inward.y - offset.y * opening.inward.x) > opening.halfWidth || std::abs(offset.z) > opening.halfHeight) {
+			return false;
+		}
+		const auto* hereTarget = a_joined.fromHere ? nullptr : a_target;
+		const auto* behindTarget = a_joined.fromHere ? a_target : nullptr;
+		if (hereDepth < -kPassage && !Clear(opening.hereWorld.get(), here, at(-kPassage), a_joined.fromHere ? a_group : 0, hereTarget, a_trace)) {
+			return false;
+		}
+		return behindDepth <= kPassage || Clear(opening.behindWorld.get(), opening.toBehind * at(kPassage), opening.toBehind * behind, a_joined.fromHere ? 0 : a_group, behindTarget, a_trace);
+	}
+
+	// A part of an actor (Actor::CalculateLOSLocation, ID 37771) in its own space's coordinates. The
+	// engine's are where the actor's head and torso are drawn, which for a space merged behind a
+	// door is in the player's space, at the doorway.
+	RE::NiPoint3 PartOf(RE::Actor* a_actor, RE::ACTOR_LOS_LOCATION a_part, const RE::NiTransform* a_fromDrawn)
+	{
+		using Part = RE::ACTOR_LOS_LOCATION;
+		auto* middleHigh = a_actor->GetActorRuntimeData().currentProcess->middleHigh;
+		auto* node = !middleHigh || a_part == Part::kFeet ? nullptr : a_part == Part::kTorso ? middleHigh->torsoNode : middleHigh->headNode;
+		if (!node) {
+			return a_actor->CalculateLOSLocation(a_part);  // from its position
+		}
+		return a_fromDrawn ? *a_fromDrawn * node->world.translate : node->world.translate;
+	}
+
+	// Actor::CalculateLOS (ID 37768) for an observer or a target in a space merged behind a door,
+	// where the engine's is wrong: it casts in the world the player is in (TES::Pick), between
+	// places as they are drawn. The same parts of the target in the same order: all three of the
+	// player and of whom the observer fights, the head of anyone else.
+	RE::ACTOR_LOS_LOCATION Sees(RE::Actor* a_observer, RE::Actor* a_target, const Joined& a_joined, json* a_trace = nullptr)
+	{
+		using Part = RE::ACTOR_LOS_LOCATION;
+		if (!a_target->Get3D() || !a_target->GetActorRuntimeData().currentProcess) {
+			return Part::kNone;
+		}
+		static constexpr std::array all{ Part::kTorso, Part::kHead, Part::kFeet };
+		const auto&         opening = *a_joined.opening;
+		const bool          whole = a_target->IsPlayerRef() || a_observer->GetActorRuntimeData().currentCombatTarget == a_target->GetHandle();
+		const auto          parts = std::span(all).subspan(whole ? 0 : 1, whole ? 3 : 1);
+		const auto          eye = PartOf(a_observer, Part::kEye, a_joined.fromHere ? nullptr : &opening.fromDrawn);
+		const std::uint32_t group = GroupOf(a_observer);
+		for (const auto part : parts) {
+			const auto point = PartOf(a_target, part, a_joined.across && !a_joined.fromHere ? nullptr : &opening.fromDrawn);
+			if (a_joined.across ? SeesThrough(a_joined, eye, point, group, a_target, a_trace) : Clear(opening.behindWorld.get(), eye, point, group, a_target, a_trace)) {
+				return part;
+			}
+		}
+		return Part::kNone;
+	}
+
+	// Where someone on the other side of the doorway is, for whoever goes after them: in the
+	// doorway, where the line to them passes it, on the floor a step in front of the door plane.
+	// The engine has nobody fight across two spaces (who follows the player through a load door is
+	// moved after them by the door's own trip), and takes any place for one in the observer's own:
+	// where the target is seen through the doorway is behind a wall there, and a fighter advancing
+	// on it ends up at the wall nearest to it (Pinewatch: 230 units beside the door). The doorway is
+	// on its navmesh, in the direction it sees its target in, and the way to it.
+	//
+	// Only what each fighter itself noticed (the detection's position) is put there. The place its
+	// group keeps of the target (ID 44725) is shared by fighters on both sides once the first is
+	// through: put into the doorway too, it sent that one back in after a target standing next to it.
+	// a_observer in its own space's coordinates, a_target in the other's; the result in the observer's.
+	constexpr float kStandIn = 30.0f;
+
+	RE::NiPoint3 InDoorway(const Joined& a_joined, const RE::NiPoint3& a_observer, const RE::NiPoint3& a_target)
+	{
+		// In the player's space's coordinates.
+		const auto& opening = *a_joined.opening;
+		const auto  from = a_joined.fromHere ? a_observer : opening.toHere * a_observer;
+		const auto  to = a_joined.fromHere ? opening.toHere * a_target : a_target;
+		const auto  depthOf = [&](const RE::NiPoint3& a_at) { return (a_at.x - opening.center.x) * opening.inward.x + (a_at.y - opening.center.y) * opening.inward.y; };
+		const float fromDepth = depthOf(from);
+		const float toDepth = depthOf(to);
+		const auto  crossing = from + (to - from) * (std::abs(fromDepth - toDepth) > 1.0f ? std::clamp(fromDepth / (fromDepth - toDepth), 0.0f, 1.0f) : 0.5f);
+		const float reach = std::max(opening.halfWidth - 20.0f, 0.0f);
+		const float side = std::clamp((crossing.x - opening.center.x) * opening.inward.y - (crossing.y - opening.center.y) * opening.inward.x, -reach, reach);
+		const float depth = a_joined.fromHere ? -kStandIn : kStandIn;
+		const RE::NiPoint3 doorway{ opening.center.x + opening.inward.y * side + opening.inward.x * depth, opening.center.y - opening.inward.x * side + opening.inward.y * depth,
+			opening.center.z - opening.halfHeight };
+		return a_joined.fromHere ? doorway : opening.toBehind * doorway;
+	}
+
+	// From this far off the place in the doorway the fighter goes through. Not nearer: a fighter
+	// circles its target's place at about a weapon's reach, and at 60 units most never got there.
+	constexpr float kAtDoor = 120.0f;
+
+	// A load door (TESObjectDOOR::Activate, ID 17922) moves an NPC only once it has faded out in
+	// front of it: its first use starts the fade, and the NPC's own action uses the door again when
+	// it is through. A fight puts that action off, and nobody fades at these doors (NpcTravel). So:
+	// faded already, and used once.
+	//
+	// Asked for by the detection (a job thread), done on the main thread before NpcTravel looks for
+	// who changed sides, which then walks it through in the same frame.
+	std::mutex                                          useLock;
+	std::vector<std::pair<RE::ActorHandle, RE::FormID>> uses;
+
+	void UseDoor(RE::Actor* a_actor, RE::FormID a_door)
+	{
+		std::scoped_lock held(useLock);
+		// Asked for on every detection while it stands at the door.
+		if (std::ranges::find(uses, a_actor->GetHandle(), &std::pair<RE::ActorHandle, RE::FormID>::first) == uses.end()) {
+			uses.emplace_back(a_actor->GetHandle(), a_door);
+		}
+	}
+
+	void UseAskedDoors()
+	{
+		std::vector<std::pair<RE::ActorHandle, RE::FormID>> now;
+		{
+			std::scoped_lock held(useLock);
+			now.swap(uses);
+		}
+		for (const auto& [who, doorID] : now) {
+			auto  actor = who.get();
+			auto* door = RE::TESForm::LookupByID<RE::TESObjectREFR>(doorID);
+			// Asked for a frame ago: since then it may have died or been disabled (no process), and
+			// the door's cell may be gone.
+			auto* process = actor && door ? actor->GetActorRuntimeData().currentProcess : nullptr;
+			if (!process || !process->high || actor->IsDead() || actor->GetParentCell() != door->GetParentCell() || Portal::NpcTravel::Walking(actor.get())) {
+				continue;
+			}
+			logger::info("sight: {} goes through the door {:08X} after its target", actor->GetDisplayFullName(), doorID);
+			process->high->fadeState = RE::HighProcessData::FADE_STATE::kTeleportOut;
+			door->GetBaseObject()->Activate(door, actor.get(), 0, nullptr, 1);
+		}
+	}
+
+	// The detection of one actor by another (ID 37774): from its distance, the angle it is seen at,
+	// the line of sight, the light on it and the noise it makes. Its only caller works the queue of
+	// detection requests off, on job threads.
+	struct DetectionHook
+	{
+		static void Thunk(RE::Actor* a_observer, RE::Actor* a_target, std::int32_t* a_level, bool* a_arg4, bool* a_arg5, std::uint32_t* a_seen, RE::NiPoint3* a_position, float* a_arg8, float* a_arg9,
+			float* a_arg10)
+		{
+			++worked;
+			auto* observerCell = a_observer->GetParentCell();
+			auto* targetCell = a_target->GetParentCell();
+			// (The engine's own condition for working anything out, and writing the position.)
+			const bool live = observerCell && targetCell && a_observer->GetActorRuntimeData().currentProcess && a_target->GetActorRuntimeData().currentProcess;
+			const auto joined = live ? Find(SpaceOf(observerCell), SpaceOf(targetCell)) : std::nullopt;
+			if (!joined) {
+				func(a_observer, a_target, a_level, a_arg4, a_arg5, a_seen, a_position, a_arg8, a_arg9, a_arg10);
+				return;
+			}
+			current = &*joined;
+			func(a_observer, a_target, a_level, a_arg4, a_arg5, a_seen, a_position, a_arg8, a_arg9, a_arg10);
+			current = nullptr;
+			if (joined->across) {
+				// Where the target was noticed: what the observer goes by when it advances on it.
+				*a_position = InDoorway(*joined, a_observer->GetPosition(), *a_position);
+				Note(a_observer, a_target, *a_level, *a_seen);
+				// Having come to the doorway after whom it fights, it goes through: on the far side the
+				// two share a space, and the engine's fight is whole.
+				const auto away = a_observer->GetPosition() - *a_position;
+				if (a_observer->GetActorRuntimeData().currentCombatTarget == a_target->GetHandle() && away.x * away.x + away.y * away.y < kAtDoor * kAtDoor &&
+					std::abs(away.z) < joined->opening->halfHeight) {
+					UseDoor(a_observer, joined->fromHere ? joined->opening->hereDoor : joined->opening->behindDoor);
+				}
+			}
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+
+	// A function taken over at its entry: a_entry, its first instructions (whole ones, at least five
+	// bytes, none relative to where it stands), run from a stub that continues behind them. The stub
+	// is what the hook calls for the function itself.
+	template <class F>
+	F* AtEntry(REL::RelocationID a_function, std::span<const std::uint8_t> a_entry, F* a_thunk, std::string_view a_what)
+	{
+		const REL::Relocation<std::uintptr_t> target{ a_function };
+		Hooks::Require(std::memcmp(reinterpret_cast<const void*>(target.address()), a_entry.data(), a_entry.size()) == 0, a_what);
+		auto& trampoline = SKSE::GetTrampoline();
+		auto* stub = static_cast<std::uint8_t*>(trampoline.allocate(a_entry.size() + 14));
+		std::memcpy(stub, a_entry.data(), a_entry.size());
+		const std::uint8_t jump[6] = { 0xFF, 0x25, 0x00, 0x00, 0x00, 0x00 };  // jmp [rip+0]
+		std::memcpy(stub + a_entry.size(), jump, sizeof(jump));
+		const std::uintptr_t resume = target.address() + a_entry.size();
+		std::memcpy(stub + a_entry.size() + sizeof(jump), &resume, sizeof(resume));
+		trampoline.write_branch<5>(target.address(), a_thunk);
+		return reinterpret_cast<F*>(stub);
+	}
+
+	// How far apart two references are (ID 19824, squared): "infinite" for two in different spaces,
+	// at which the engine looks no further. Detection asks, and so does whoever is about to start a
+	// fight (Actor::StartCombat, ID 38561: not with someone beyond its reach), among sixty callers:
+	// hooked at its entry, for two people on either side of an open doorway. Its first instruction
+	// (mov [rsp+8], rbx) is all AtEntry moves.
+	struct DistanceHook
+	{
+		static constexpr std::array<std::uint8_t, 5> kEntry{ 0x48, 0x89, 0x5C, 0x24, 0x08 };
+
+		static float Thunk(RE::TESObjectREFR* a_from, RE::TESObjectREFR* a_to, bool a_disabledToo, bool a_anySpace)
+		{
+			// As the engine: nowhere near a deleted reference, or a disabled one unless asked for.
+			if (a_to && !a_anySpace && a_from->Is(RE::FormType::ActorCharacter) && a_to->Is(RE::FormType::ActorCharacter) && !a_to->IsDeleted() && (a_disabledToo || !a_to->IsDisabled())) {
+				auto* fromCell = a_from->GetParentCell();
+				auto* toCell = a_to->GetParentCell();
+				if (fromCell && toCell && SpaceOf(fromCell) != SpaceOf(toCell)) {
+					const auto through = [&](const Joined& a_joined) { return a_from->GetPosition().GetSquaredDistance(a_joined.ToObserver() * a_to->GetPosition()); };
+					if (current) {
+						// This thread holds the doorways' lock for a detection: not looked up again.
+						const auto* observer = current->fromHere ? current->opening->here : current->opening->behind;
+						const auto* target = current->fromHere ? current->opening->behind : current->opening->here;
+						const bool  itsPair = current->across && SpaceOf(fromCell) == observer && SpaceOf(toCell) == target;
+						return itsPair ? through(*current) : original(a_from, a_to, a_disabledToo, a_anySpace);
+					}
+					if (const auto joined = Find(SpaceOf(fromCell), SpaceOf(toCell))) {
+						return through(*joined);
+					}
+				}
+			}
+			return original(a_from, a_to, a_disabledToo, a_anySpace);
+		}
+
+		static void Install() { original = AtEntry(REL::RelocationID(19397, 19824), kEntry, Thunk, "sight: the distance between two references"); }
+		static inline float (*original)(RE::TESObjectREFR*, RE::TESObjectREFR*, bool, bool) = nullptr;
+	};
+
+	// How far off the observer's heading a place is (ID 37773), here the target's.
+	struct AngleHook
+	{
+		static float Thunk(RE::Actor* a_observer, const RE::NiPoint3* a_place)
+		{
+			if (!current || !current->across) {
+				return func(a_observer, a_place);
+			}
+			const auto seenAt = current->ToObserver() * *a_place;
+			return func(a_observer, &seenAt);
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+
+	// The line of sight (ID 37768). Detection asks for the whole circle here: the angle goes into
+	// its formula by itself (AngleHook).
+	struct SightHook
+	{
+		static RE::ACTOR_LOS_LOCATION Thunk(RE::Actor* a_observer, RE::Actor* a_target, float a_viewCone)
+		{
+			return current ? Sees(a_observer, a_target, *current) : func(a_observer, a_target, a_viewCone);
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+
+	// Before working a request off, its caller (ID 42742) drops it when the observer is far from
+	// the player or from the target: the distance between two places (ID 18517, squared), "infinite"
+	// between two spaces. Behind a doorway nobody detected anyone, each other included.
+	struct Place
+	{
+		RE::NiPoint3       position;
+		std::uint32_t      pad;
+		const RE::TESForm* space;
+	};
+	struct FarHook
+	{
+		static float Thunk(const Place* a_observer, const Place* a_other)
+		{
+			if (a_observer->space != a_other->space) {
+				if (const auto joined = Find(a_observer->space, a_other->space)) {
+					return a_observer->position.GetSquaredDistance(joined->ToObserver() * a_other->position);
+				}
+			}
+			return func(a_observer, a_other);
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+}
+
+namespace Portal::Sight
+{
+	// Whether someone of one encounter zone may fight someone in another (ID 47331): only when the
+	// first zone has no combat boundary. That keeps a dungeon's enemies off a player standing in
+	// front of its open door, in their sight, and ends a fight the moment it starts. An open
+	// doorway between the two zones is a gap in the boundary.
+	struct BoundaryHook
+	{
+		static bool Thunk(const RE::BGSEncounterZone* a_from, const RE::BGSEncounterZone* a_to)
+		{
+			if (func(a_from, a_to)) {
+				return true;
+			}
+			std::shared_lock held(lock);
+			return std::ranges::any_of(openings, [&](const Opening& a_opening) {
+				return (a_opening.hereZone == a_from && a_opening.behindZone == a_to) || (a_opening.hereZone == a_to && a_opening.behindZone == a_from);
+			});
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+
+	void Install()
+	{
+		auto&      trampoline = SKSE::GetTrampoline();
+		const auto requests = REL::RelocationID(41659, 42742);
+		const auto detection = REL::RelocationID(36758, 37774);
+		const auto site = [](REL::RelocationID a_function, std::ptrdiff_t a_se, std::ptrdiff_t a_ae, REL::RelocationID a_callee, std::string_view a_what) {
+			const REL::Relocation<std::uintptr_t> at{ a_function, REL::Relocate(a_se, a_ae) };
+			Hooks::RequireCall(at.address(), a_callee, a_what);
+			return at.address();
+		};
+		DetectionHook::func = trampoline.write_call<5>(site(requests, 0x526, 0x67B, detection, "sight: detection"), DetectionHook::Thunk);
+		// One hook for both calls: they lead to the same function.
+		const auto distance = REL::RelocationID(18132, 18517);
+		FarHook::func = trampoline.write_call<5>(site(requests, 0x3B4, 0x4FD, distance, "sight: an observer far from the player"), FarHook::Thunk);
+		trampoline.write_call<5>(site(requests, 0x3D7, 0x520, distance, "sight: an observer far from its target"), FarHook::Thunk);
+		DistanceHook::Install();
+		AngleHook::func = trampoline.write_call<5>(site(detection, 0x217, Hooks::Offset(0, 0x217, 0x217, 0x220), REL::RelocationID(36757, 37773), "sight: a target's angle"), AngleHook::Thunk);
+		const auto boundary = REL::RelocationID(46067, 47331);
+		const auto fight = [&](REL::RelocationID a_function, std::ptrdiff_t a_se, std::ptrdiff_t a_ae) {
+			BoundaryHook::func = trampoline.write_call<5>(site(a_function, a_se, a_ae, boundary, "sight: a combat boundary"), BoundaryHook::Thunk);
+		};
+		fight(REL::RelocationID(32471, 33218), 0x149, 0x121);
+		fight(REL::RelocationID(45922, 47195), 0x616, 0x557);
+		fight(REL::RelocationID(45923, 47196), 0x3C, 0x3C);
+		fight(REL::RelocationID(47411, 48547), 0x320, 0x35B);
+		if (REL::Module::IsSE()) {
+			// Its copy of ID 47196, inlined.
+			fight(REL::RelocationID(45922, 47195), 0x2F6, 0);
+		}
+		SightHook::func = trampoline.write_call<5>(site(detection, 0x29C, Hooks::Offset(0, 0x297, 0x297, 0x2A0), REL::RelocationID(36752, 37768), "sight: line of sight"), SightHook::Thunk);
+	}
+
+	void Update(const std::vector<Doorway>& a_doorways)
+	{
+		std::vector<Opening> now;
+		for (const auto& doorway : a_doorways) {
+			const auto& mapping = doorway.mapping;
+			now.push_back({ SpaceOf(doorway.here), SpaceOf(doorway.behind), doorway.hereDoor, doorway.behindDoor, RE::NiPointer<RE::bhkWorld>(doorway.here->GetbhkWorld()), RE::NiPointer<RE::bhkWorld>(doorway.behind->GetbhkWorld()),
+				doorway.here->GetRuntimeData().loadedData->encounterZone, doorway.behind->GetRuntimeData().loadedData->encounterZone, mapping.toLinked,
+				mapping.toLinked.Invert(), doorway.drawn.Invert(), mapping.sourceCenter, mapping.inward, mapping.halfWidth, mapping.halfHeight });
+		}
+		std::unique_lock held(lock);
+		openings.swap(now);
+	}
+
+	void UseDoors() { UseAskedDoors(); }
+
+	json Explain(RE::Actor* a_observer, RE::Actor* a_target)
+	{
+		json       trace = json::array();
+		const auto joined = Find(SpaceOf(a_observer->GetParentCell()), SpaceOf(a_target->GetParentCell()));
+		const auto fights = a_observer->GetActorRuntimeData().currentCombatTarget.get();
+		json       out{ { "joined", joined.has_value() }, { "level", a_observer->RequestDetectionLevel(a_target) }, { "inCombat", a_observer->IsInCombat() },
+			{ "fights", fights ? fights->GetDisplayFullName() : "" } };
+		if (auto* controller = a_observer->GetActorRuntimeData().combatController) {
+			// What the fight's AI is doing: the nodes of its behaviour tree each of its threads is in.
+			json threads = json::array();
+			for (auto* thread : controller->behaviorController->activeThreads) {
+				std::string path;
+				for (const auto& frame : thread->stackFrame) {
+					path += std::string(frame.first->name.c_str()) + "/";
+				}
+				threads.push_back(path + (thread->currentNode ? thread->currentNode->name.c_str() : ""));
+			}
+			json targets = json::array();
+			for (const auto& target : controller->combatGroup->targets) {
+				const auto& known = target.lastKnownLoc;
+				targets.push_back({ { "target", std::format("{:08X}", target.targetHandle.get() ? target.targetHandle.get()->GetFormID() : 0) }, { "level", target.detectLevel },
+					{ "flags", target.flags.underlying() }, { "knownAt", { known.pos.x, known.pos.y, known.pos.z } }, { "knownIn", std::format("{:08X}", known.space ? known.space->GetFormID() : 0) } });
+			}
+			const auto& state = *controller->state;
+			out["combat"] = { { "fleeing", state.isFleeing }, { "detected", state.isDetected }, { "targetLost", state.targetLost }, { "unreachable", state.unreachableLocations.size() },
+				{ "threads", threads }, { "targets", targets } };
+			json  doors = json::array();
+			auto& group = *controller->combatGroup;
+			for (const auto& door : group.searchDoors) {
+				doors.push_back({ std::format("{:08X}", door.doorHandle.get() ? door.doorHandle.get()->GetFormID() : 0), std::format("{:08X}", door.linkedDoorHandle.get() ? door.linkedDoorHandle.get()->GetFormID() : 0),
+					door.unk08, door.unk09, door.unk0A });
+			}
+			out["combat"]["search"] = { { "state", group.searchState }, { "radius", group.searchRadius }, { "at", { group.searchTargetLoc.pos.x, group.searchTargetLoc.pos.y, group.searchTargetLoc.pos.z } },
+				{ "in", std::format("{:08X}", group.searchTargetLoc.space ? group.searchTargetLoc.space->GetFormID() : 0) }, { "doors", doors }, { "locations", group.searchLocations.size() } };
+		}
+		if (joined) {
+			out["across"] = joined->across;
+			out["seen"] = static_cast<int>(Sees(a_observer, a_target, *joined, &trace));
+			out["steps"] = trace;
+		}
+		return out;
+	}
+
+	json Status()
+	{
+		json doorways = json::array();
+		{
+			std::shared_lock held(lock);
+			for (const auto& opening : openings) {
+				doorways.push_back({ { "here", std::format("{:08X}", opening.here->GetFormID()) }, { "behind", std::format("{:08X}", opening.behind->GetFormID()) },
+					{ "center", { opening.center.x, opening.center.y, opening.center.z } } });
+			}
+		}
+		json             last = json::array();
+		const auto       now = std::chrono::steady_clock::now();
+		std::scoped_lock held(resultsLock);
+		for (const auto& result : results) {
+			auto* observer = RE::TESForm::LookupByID<RE::Actor>(result.observer);
+			auto* target = RE::TESForm::LookupByID<RE::Actor>(result.target);
+			last.push_back({ { "observer", observer ? observer->GetDisplayFullName() : "?" }, { "observerId", std::format("{:08X}", result.observer) },
+				{ "target", target ? target->GetDisplayFullName() : "?" }, { "level", result.level }, { "seen", result.seen },
+				{ "secondsAgo", std::chrono::duration<float>(now - result.at).count() } });
+		}
+		return { { "doorways", doorways }, { "detections", last }, { "worked", worked.load() }, { "detectionOn", RE::ProcessLists::GetSingleton()->runDetection } };
+	}
+}
