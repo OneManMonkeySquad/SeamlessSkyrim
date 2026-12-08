@@ -3422,6 +3422,96 @@
       }
     ]
   },
+  "winterhold-frozen-hearth-npc-out-past-player": {
+    "note": "Winterhold: out of the Frozen Hearth and straight back in (0001759E / 000177FB), stopping where the crossing sets the player down, 12 units inside the door; a Lydia placed in the inn before (AI off meanwhile: global tai, nothing selected) then walks out past them and shoves them ~6 units towards the door. Was (0.12.2, a user's report): the shove carried the player out through the door and the next step back in, seen as being put back at the door as if just entered. The last check fails on any crossing after the walk in.",
+    "steps": [
+      {
+        "load": "SeamlessTestFrozenHearthInside"
+      },
+      {
+        "move": [
+          1900,
+          60,
+          2
+        ]
+      },
+      {
+        "console": "player.placeatme 000A2C8E 1"
+      },
+      {
+        "console": "tai"
+      },
+      {
+        "move": [
+          2500,
+          -300,
+          2
+        ]
+      },
+      {
+        "wait": 1
+      },
+      {
+        "activate": "0001759E"
+      },
+      {
+        "walk": {
+          "pos": [
+            2540,
+            -600
+          ],
+          "stop_distance": 30,
+          "timeout_seconds": 15
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            110138,
+            101567
+          ],
+          "stop_distance": 30,
+          "timeout_seconds": 6
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            110694,
+            101792
+          ],
+          "stop_distance": 30,
+          "timeout_seconds": 20
+        }
+      },
+      {
+        "check": {
+          "cell": "WinterholdTheFrozenHearth",
+          "name": "walked-in",
+          "scene": false
+        }
+      },
+      {
+        "console": "tai"
+      },
+      {
+        "wait": 30
+      },
+      {
+        "check": {
+          "cell": "WinterholdTheFrozenHearth",
+          "logAbsent": [
+            "crossing door"
+          ],
+          "logPresent": [
+            "carried Lydia in"
+          ],
+          "name": "npc-walked-out",
+          "scene": false
+        }
+      }
+    ]
+  },
   "winterhold-frozen-hearth-porch-npc": {
     "note": "Winterhold: load SeamlessTestFrozenHearthInside, walk out of the Frozen Hearth (0001759E) and stop in the doorway (the passage through the inn's building, 00062EB6, is open while the player stands there), place a Lydia (base 000A2C8E) on the porch beside the player. Was: the passage made the whole building non-collidable, porch included; she dropped to the ground under it at once (z about -9025) and anyone left standing there stood in the porch waist-deep for good (the user's report: NPCs at the inn's entrance). Look at, right after the route (she wanders off within seconds): the bridge's `actors` gives her z about -8955, on the porch boards.",
     "steps": [

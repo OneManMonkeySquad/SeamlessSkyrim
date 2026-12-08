@@ -2366,11 +2366,15 @@ namespace
 		static float      lastDepth = 0.0f;
 		// Come out of this doorway and not yet out of it, the player stands as far behind its plane as
 		// they were short of the other side's when they were carried through: only walking back in
-		// carries them back, not standing there. Nor being moved there: an NPC met in the doorway (one
-		// that went through alongside, or stands at the door on its own way out) shoved the player
-		// back a little, which carried them straight back out, and in again on the next step.
+		// carries them back, not standing there.
 		const bool        cameOut = arrivalHold && arrivalHold->door == a_portal.sourceDoor;
-		const bool        approaching = lastDoor == a_portal.sourceDoor && depth > lastDepth + 0.05f && (!cameOut || walkingIn);
+		// Getting nearer by their own steering, not by being moved: an NPC on its way out shoved a
+		// player standing inside the door towards it (6 units, the Frozen Hearth), which carried them
+		// out, and in again on the next step. Any steering towards the doorway counts, so that someone
+		// coming in along the wall is still carried through before the camera reaches the picture;
+		// pushed or jumping past the plane without it, they are carried through there (below).
+		const bool        steeringIn = a_player->IsMoving() && steerX * mapping.inward.x + steerY * mapping.inward.y > 0.0f;
+		const bool        approaching = lastDoor == a_portal.sourceDoor && depth > lastDepth + 0.05f && (cameOut ? walkingIn : steeringIn);
 		lastDoor = a_portal.sourceDoor;
 		lastDepth = depth;
 		// In first person nothing holds the camera back from the doorway (the stop at its plane,

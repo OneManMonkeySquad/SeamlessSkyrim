@@ -518,6 +518,9 @@ the end. These were expensive to find. Add new ones in the same change that need
   `MovementMessageActivateDoor`'s idle call (the door idle hook doesn't see it), sometimes from
   more than 200 units in front of the door. After the move the AI's path goes on from the door's
   marker.
+- **An NPC whose way to a load door the player stands in bumps them along it:** it stops ~30
+  units behind them and the player slides ~10 units towards the door over 3 s, with no input;
+  then it steps back and comes again (the Frozen Hearth: 10 units in one run, 17 in another).
 - **Havok:** the engine steps only the current space's world (`*ID 400440`, in the jobs
   ID 18870 / 18897), with `bhkWorld` vfunc 0x32 (arg 0).
   - Stepping a second world from the main thread, beside that job, corrupted memory: it is
