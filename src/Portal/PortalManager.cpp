@@ -2364,7 +2364,13 @@ namespace
 		// towards the doorway is carried through.
 		static RE::FormID lastDoor = 0;
 		static float      lastDepth = 0.0f;
-		const bool        approaching = lastDoor == a_portal.sourceDoor && depth > lastDepth + 0.05f;
+		// Come out of this doorway and not yet out of it, the player stands as far behind its plane as
+		// they were short of the other side's when they were carried through: only walking back in
+		// carries them back, not standing there. Nor being moved there: an NPC met in the doorway (one
+		// that went through alongside, or stands at the door on its own way out) shoved the player
+		// back a little, which carried them straight back out, and in again on the next step.
+		const bool        cameOut = arrivalHold && arrivalHold->door == a_portal.sourceDoor;
+		const bool        approaching = lastDoor == a_portal.sourceDoor && depth > lastDepth + 0.05f && (!cameOut || walkingIn);
 		lastDoor = a_portal.sourceDoor;
 		lastDepth = depth;
 		// In first person nothing holds the camera back from the doorway (the stop at its plane,
@@ -2391,10 +2397,6 @@ namespace
 		// before the crossing, for good.
 		static float heldFor = 0.0f;
 		heldFor = !merged && walkingIn && inDoorway && depth >= -(lead + 30.0f) && !approaching ? heldFor + a_delta : 0.0f;
-		// Come out of this doorway and not yet out of it, the player stands as far behind its plane as
-		// they were short of the other side's when they were carried through: only walking back in
-		// carries them back, not standing there.
-		const bool      cameOut = arrivalHold && arrivalHold->door == a_portal.sourceDoor;
 		const bool      cross = merged ? (depth >= 15.0f && cameraDepth >= 2.0f) || depth >= kMergedCrossDepth :
 		                                 (depth >= -lead && inDoorway && (approaching || (depth >= 0.0f && !cameOut))) || cameraAtPicture || heldFor >= 0.2f;
 		if (crossCooldown <= 0.0f && cross && !(Portal::RemoteCell::debugSkip & 2048)) {

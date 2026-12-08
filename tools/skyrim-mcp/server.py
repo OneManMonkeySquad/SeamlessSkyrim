@@ -456,6 +456,11 @@ def game_launch(save: str | None = None, timeout_seconds: float = 300, backgroun
     """
     if game_process():
         return {"error": "Skyrim is already running", "status": game_status()}
+    # Vortex takes the DLL out of the game when the mod is disabled there: the game then starts
+    # without a bridge, and this call sat at the main menu until its timeout.
+    plugin = GAME_DIR / "Data" / "SKSE" / "Plugins" / "SeamlessSkyrim.dll"
+    if not plugin.exists():
+        raise BridgeError(f"{plugin} is missing: enable SeamlessSkyrim in Vortex and deploy, or run tools\\build.ps1")
     background.enabled = background_mode
     background.parked_hwnd = 0
     background.remember_user_window()

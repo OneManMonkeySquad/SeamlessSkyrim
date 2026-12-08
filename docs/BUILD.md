@@ -190,6 +190,8 @@ cp package/Shaders/Utility.hlsl "/e/SteamLibrary/steamapps/common/Skyrim Special
 Launching and the bridge:
 - `game_launch(save=...)` starts the game with the agent bridge and loads the save straight from
   the main menu (`SEAMLESS_AGENT_LOAD`).
+- With SeamlessSkyrim disabled in Vortex its DLL is gone from the game: the game starts without a
+  bridge and stays at the main menu. `game_launch` refuses to start then.
 - Background mode moves the game window to a second virtual desktop **once** per launch and then
   leaves it alone. `game_window_mode("show")` brings it to the front.
 - Launched games are silent (`game_audio` toggles it). The plugin mutes XAudio2 inside the game,
