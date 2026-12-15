@@ -167,6 +167,52 @@ namespace Portal::LightScene
 		return a_top && name && a_top->name.data() == name;
 	}
 
+	namespace
+	{
+		// The lights under a_cell3D out of an engine scene: those lit, and those waiting in its add
+		// queue for its next light update.
+		// The cell the player just left gets its lights made anew on the attach (ID 19059), and
+		// those wait in the queue. Missed, they went live in the world scene for the frame of
+		// arrival: the room walked into was lit by the one left behind as well (Jorrvaskr's hearth
+		// through its living quarters), the whole screen flashed bright, and eye adaptation took a
+		// few frames to dim it again.
+		void TakeUnder(RE::ShadowSceneNode* a_scene, const RE::NiAVObject* a_cell3D, std::vector<RE::NiPointer<RE::BSLight>>& a_lit, std::vector<RE::NiPointer<RE::BSLight>>& a_queued)
+		{
+			// Collected first: RemoveLight edits the arrays being iterated.
+			ForEachLight(a_scene, [&](RE::BSLight* a_light) {
+				if (a_light->light && IsUnder(a_light->light.get(), a_cell3D)) {
+					a_lit.emplace_back(a_light);
+				}
+			});
+			for (auto& light : a_lit) {
+				a_scene->RemoveLight(light);
+			}
+			auto&               data = a_scene->GetRuntimeData();
+			RE::BSSpinLockGuard locker(data.lightQueueLock);
+			auto&               queue = data.lightQueueAdd;
+			for (auto it = queue.begin(); it != queue.end();) {
+				if (*it && (*it)->light && IsUnder((*it)->light.get(), a_cell3D)) {
+					a_queued.push_back(*it);
+					it = queue.erase(it);
+				} else {
+					++it;
+				}
+			}
+		}
+	}
+
+	int Drop(const RE::NiAVObject* a_cell3D)
+	{
+		std::vector<RE::NiPointer<RE::BSLight>> lit;
+		std::vector<RE::NiPointer<RE::BSLight>> queued;
+		for (auto* engineScene : RE::BSShaderManager::State::GetSingleton().shadowSceneNode) {
+			if (engineScene) {
+				TakeUnder(engineScene, a_cell3D, lit, queued);
+			}
+		}
+		return static_cast<int>(lit.size() + queued.size());
+	}
+
 	int Adopt(RE::ShadowSceneNode* a_scene, const RE::NiAVObject* a_cell3D, const std::vector<RE::NiPointer<RE::BSLight>>& a_coming)
 	{
 		auto* portal = a_scene;
@@ -198,43 +244,15 @@ namespace Portal::LightScene
 			if (!engineScene || engineScene == portal) {
 				continue;
 			}
-			// Collect first: RemoveLight edits the arrays being iterated.
 			std::vector<RE::NiPointer<RE::BSLight>> lights;
-			ForEachLight(engineScene, [&](RE::BSLight* a_light) {
-				if (a_light->light && IsUnder(a_light->light.get(), a_cell3D)) {
-					lights.emplace_back(a_light);
-				}
-			});
-			for (auto& light : lights) {
-				engineScene->RemoveLight(light);
-				if (ours.insert(light.get()).second && lit.insert(light->light.get()).second) {
-					portal->AddLight(light.get());
-					++moved;
-				}
-			}
-			// The cell the player just left gets its lights made anew on the attach (ID 19059), and
-			// those wait in the scene's add queue until its next light update. Missed here, they
-			// went live in the world scene for the frame of arrival: the room walked into was lit
-			// by the one left behind as well (Jorrvaskr's hearth through its living quarters), the
-			// whole screen flashed bright, and eye adaptation took a few frames to dim it again.
 			std::vector<RE::NiPointer<RE::BSLight>> queued;
-			{
-				auto&               data = engineScene->GetRuntimeData();
-				RE::BSSpinLockGuard locker(data.lightQueueLock);
-				auto&               queue = data.lightQueueAdd;
-				for (auto it = queue.begin(); it != queue.end();) {
-					if (*it && (*it)->light && IsUnder((*it)->light.get(), a_cell3D)) {
-						queued.push_back(*it);
-						it = queue.erase(it);
-					} else {
-						++it;
+			TakeUnder(engineScene, a_cell3D, lights, queued);
+			for (const auto* taken : { &lights, &queued }) {
+				for (auto& light : *taken) {
+					if (ours.insert(light.get()).second && lit.insert(light->light.get()).second) {
+						portal->AddLight(light.get());
+						++moved;
 					}
-				}
-			}
-			for (auto& light : queued) {
-				if (ours.insert(light.get()).second && lit.insert(light->light.get()).second) {
-					portal->AddLight(light.get());
-					++moved;
 				}
 			}
 			if (!queued.empty()) {

@@ -19,6 +19,7 @@
 #include "Portal/MergedCull.h"
 #include "Portal/NpcTravel.h"
 #include "Portal/PortalRender.h"
+#include "Portal/Preload.h"
 #include "Portal/Travel.h"
 #include "Portal/RemoteCell.h"
 #include "Portal/ShapeSet.h"
@@ -468,7 +469,7 @@ namespace
 	}
 
 	// The interiors behind portal doors within reach of the last scan, best ranked first, each once
-	// (several doors can lead into one inn). Only collected while spaces are kept warm.
+	// (several doors can lead into one inn).
 	struct WarmTarget
 	{
 		RE::FormID cell;
@@ -504,7 +505,6 @@ namespace
 		auto*              here = a_player->GetParentCell();
 		const auto         origin = a_player->GetPosition();
 		const bool         outdoors = !here->IsInteriorCell();
-		const bool         collectWarm = shownRoomsSetting > 1;
 		const float        farReach = outdoors ? kWarmDistance * kSparseReach : kWarmDistance;
 		RE::TES::GetSingleton()->ForEachReferenceInRange(a_player, farReach + kWarmMargin, [&](RE::TESObjectREFR* a_ref) {
 			auto linked = PortalLink(a_ref, here);
@@ -549,7 +549,7 @@ namespace
 		}
 		const Found* best = nullptr;
 		for (const auto& door : found) {
-			if (collectWarm && door.cell && door.cell->IsInteriorCell()) {
+			if (door.cell && door.cell->IsInteriorCell()) {
 				// A room with two doors: which room is kept goes by the better rank of the two, but
 				// the door it is shown through is the nearer one. Taken by rank as well, the door
 				// changed as the player turned on the spot, to one out of reach, and the room's open
@@ -3187,6 +3187,7 @@ namespace Portal::Manager
 		const int keptBefore = static_cast<int>(::GetPrivateProfileIntW(L"Portals", L"iWarmPortals", 2, ini.c_str()));
 		SetShownRooms(static_cast<int>(::GetPrivateProfileIntW(L"Portals", L"iShownRooms", keptBefore, ini.c_str())));
 		pauseUnseen = ::GetPrivateProfileIntW(L"Portals", L"bPauseUnseenRooms", 1, ini.c_str()) != 0;
+		Portal::Preload::Install(::GetPrivateProfileIntW(L"Portals", L"bPreloadRooms", 1, ini.c_str()) != 0);
 		// Precision patches the engine's world step loop (ID 77851 + 0x407) with a pre-step hook
 		// that takes its own locks for whichever world is stepped; stepping a second world in the
 		// step job deadlocked the game in that hook (main thread waiting for the job, ID 35409).
@@ -3466,7 +3467,7 @@ namespace Portal::Manager
 				return;
 			}
 			auto* cell = RE::TESForm::LookupByID<RE::TESObjectCELL>(*next);
-			if (!cell) {
+			if (!cell || !Portal::RemoteCell::Read(cell)) {
 				return;
 			}
 			// No room: the farthest kept room makes way, only for a door clearly nearer than its own.
@@ -3820,6 +3821,15 @@ namespace Portal::Manager
 			logger::info("portal: {}", lastEvent);
 		}
 		UpdateWarm(here, a_delta);
+		{
+			std::vector<RE::FormID> rooms;
+			for (const auto& target : warmTargets) {
+				rooms.push_back(target.cell);
+			}
+			// The spaces attached behind doors load first.
+			const bool loading = (GetActive() && !(remote.Healthy() && remote.FullyLoaded())) || std::ranges::any_of(warm, [](const Portal::RemoteCell& a_space) { return !a_space.FullyLoaded(); });
+			Portal::Preload::Update(rooms, loading, a_delta);
+		}
 		std::vector<MergedCull::Room> culls;
 		if (const auto portal = GetActive()) {
 			remote.Update(a_delta);
@@ -5643,6 +5653,7 @@ namespace Portal::Manager
 
 	void BeforePlayerView()
 	{
+		Portal::Preload::BeforeView();
 		for (auto& beside : besideRooms) {
 			auto* space = KeptSpace(beside.cell);
 			if (!space) {
@@ -6011,6 +6022,7 @@ namespace Portal::Manager
 				 return json{ { "max", shownRoomsSetting }, { "distance", kWarmDistance }, { "sparse", sparse }, { "reach", warmReach }, { "activate", ActivateRadius() },
 					 { "spaces", out }, { "targets", warmTargets.size() } };
 			 }() },
+			{ "preload", Portal::Preload::Describe() },
 			{ "shownRooms", [] {
 				 json beside = json::array();
 				 for (const auto& room : besideRooms) {

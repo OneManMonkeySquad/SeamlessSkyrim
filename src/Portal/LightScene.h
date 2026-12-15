@@ -37,6 +37,10 @@ namespace Portal::LightScene
 	// a_coming: lights the scene is about to be given; another for the same NiLight isn't taken.
 	int Adopt(RE::ShadowSceneNode* a_scene, const RE::NiAVObject* a_cell3D, const std::vector<RE::NiPointer<RE::BSLight>>& a_coming = {});
 
+	// The lights under a_cell3D taken out of the engine's light scenes and into none: a room in
+	// memory that isn't attached (Preload). Returns how many. Its attach makes them again (ID 19059).
+	int Drop(const RE::NiAVObject* a_cell3D);
+
 	// Lights changing scene as they are. A light taken into a scene the engine's way (AddLight) is
 	// given a 200 KB culling process, built entry by entry (ID 76551), and a walk of the scene for
 	// the shapes it lights (ID 106401): ~0.2 ms each, 12-17 ms of a crossing for lights that were

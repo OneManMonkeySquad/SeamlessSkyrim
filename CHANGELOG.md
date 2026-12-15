@@ -4,6 +4,8 @@
 
 - **Enemies see you through an open doorway**, as everyone sees everyone there, and come through
   it after you.
+- The rooms behind nearby doors are read from disk before their doors open: no wait for the room
+  at a door on a slow disk or with many mods.
 - An NPC bumping into you at an open door no longer sends you out through it and back in.
 - The installer no longer says that without a shader mod the rooms behind doors aren't drawn.
 - A door that swings around the side its handle is on can be set to hinge on the other side

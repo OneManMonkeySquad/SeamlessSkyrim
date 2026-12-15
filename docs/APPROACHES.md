@@ -22,6 +22,11 @@ attached and still loading (a shop's first load: ~3 s), the player is held short
 instead, as at a city gate, for up to 8 s: let in, they stood against the wooden panel behind
 Belethor's door, the camera past the doorway's picture showing that panel until the room came.
 
+The rooms behind the nearest doors, shut ones too, are read into memory beforehand and neither
+drawn nor simulated (`Preload`, `[Portals] bPreloadRooms`; ENGINE.md, Preloading): as many as the
+engine's buffer of recent interiors holds beside the player's own and one spare
+(`uInterior Cell Buffer:General`, 3: two rooms outdoors, one indoors). Streets aren't read ahead.
+
 A door opens when it is used (the player, or an NPC reaching for it on its way through) and
 shuts 5 s after nobody stands in it; city gates and the doors set to stand open always stand
 open (`DoorUse`, `Wanted` in `PortalManager.cpp`). A portal let go with its door open (a closer

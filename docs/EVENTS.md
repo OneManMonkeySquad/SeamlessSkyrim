@@ -32,6 +32,10 @@ are in high process: everything in it happens with the player elsewhere.
 - Cell attached (`OnCellAttach`; `TESCellAttachDetachEvent`, one per reference: ID 19187 ->
   19362, checked) and 3D loaded (`OnLoad`; `TESObjectLoadedEvent`): to every sink, when the
   space comes up behind its door.
+- 3D loaded alone, earlier still and for rooms never looked into: a room behind a nearby door,
+  shut or not, is read into memory beforehand (`Preload`, the engine's own
+  `bPreloadLinkedInteriors` path), up to `uInterior Cell Buffer` - 1 rooms. Not attached: no
+  `OnCellAttach`, nothing runs in it. Pushed out of the buffer it unloads (`OnUnload`).
 - Packages, scenes, trigger boxes, furniture, activation by NPCs: as they happen in there. None
   is repeated when the player arrives.
 - Its detach (`OnCellDetach`, `OnUnload`) on a trip of the engine's own out of the player's space

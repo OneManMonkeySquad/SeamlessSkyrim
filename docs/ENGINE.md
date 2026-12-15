@@ -14,8 +14,26 @@ the end. These were expensive to find. Add new ones in the same change that need
     their 3D freed.
   - Interiors in the interior buffer have since been seen keeping their 3D (state Unattached,
     3D yes), and an attach then has nothing to build.
-- **Preloading:** the engine loads the data of interiors linked from nearby doors
-  (`bPreloadLinkedInteriors`), so exterior → interior targets are in memory early.
+- **Preloading** of the interiors behind nearby doors is in the engine but off:
+  `bPreloadLinkedInteriors:General` (ID 360510) is 0 by default (console `PreloadLinkedInteriors`,
+  ID 23183). On, the player's update (ID 40447 + 0xF79 -> 40847 -> 40845) queues the nearest
+  `uInterior Cell Buffer` interiors (ID 13378 -> 18540) and unloads the others' (ID 13370).
+  - The cell loader (`*ID 400899`, SE 514741: a `BSReadWriteLock`, then a `BSTHashMap` FormID ->
+    task at +8; it also reads exterior cells ahead, ID 18541). ID 18540 (SE 18149; loader, cell,
+    true) moves a cell already in the interior buffer to its front, or queues a `CellLoaderTask`
+    for the IO thread: ID 18527 loads the references (19111), builds the loaded data (18978) and
+    queues every reference's 3D; ID 18529 finishes on the main thread, takes the map entry out
+    and puts the cell at the buffer's front, unloading the one pushed off its end. The cell ends
+    Unattached with 3D, its actors with 3D and not in high process.
+  - A grid shift or change of space (ID 13288 + 0x6DD) finishes the tasks done (18545), cancels
+    those not begun (18543) and waits for the running ones (18544).
+  - **Its lights go live:** a reference's light is made when its 3D loads, into the world's light
+    scene, attached or not. Two rooms read ahead put 11 lights and 6 shadow lights at interior
+    coordinates into Whiterun's scene. `Preload::BeforeView` takes them out (`LightScene::Drop`).
+  - `Portal/Preload` queues the rooms itself (`[Portals] bPreloadRooms`), one at a time, and
+    leaves the engine's setting alone. A room read ahead attaches in 2-3 ms instead of 2.5 s
+    (Belethor's, first time), the frames meanwhile up to 21 ms from 12. Console `pcb` empties
+    the buffer; they are read again.
 - **Interior → exterior:** the linked door is a persistent reference with no parent cell until
   the exterior loads, so its cell has to be resolved and loaded by us.
 - **Attaching a cell that isn't current** (reversed from `TES::SetCurrentCell`):

@@ -8,6 +8,7 @@
 #include "Portal/DoorPair.h"
 #include "Portal/LightScene.h"
 #include "Portal/Pristine.h"
+#include "Portal/Preload.h"
 #include "Probe.h"
 
 namespace
@@ -649,7 +650,8 @@ namespace Portal
 	bool RemoteCell::Read(RE::TESObjectCELL* a_cell)
 	{
 		if (a_cell->IsInteriorCell()) {
-			return true;
+			// Being read on the cell loader's thread (Preload): attached once that is done.
+			return !Preload::Pending(a_cell);
 		}
 		// By count, not until every call is quick: a cell that can't be read would be tried forever.
 		static RE::FormID of = 0;
@@ -694,7 +696,8 @@ namespace Portal
 		handedOver.clear();
 		// A cell still loaded from the player's visit (they just came through the door) has nothing
 		// left to build; the long wait is for cells whose 3D is being loaded now.
-		bool preloaded = Cell3D(a_cell) != nullptr;
+		// One read into memory beforehand (Preload) counts once its references' 3D is there as well.
+		bool preloaded = Cell3D(a_cell) != nullptr && a_cell->cellState.get() != CellState::kBuilding3D;
 		// Attaching a cell, and fetching an exterior's neighbours, emptied the world scene of its
 		// lights (25 -> 0 in a lit room: seen from inside, every candle and fire went dark for
 		// good, since nothing makes them again while the cell stays loaded), through the change of
