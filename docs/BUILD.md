@@ -172,6 +172,10 @@ cp package/Shaders/Utility.hlsl "/e/SteamLibrary/steamapps/common/Skyrim Special
 - The lighting pixel shaders then recompile in the background for minutes (about 10 s each,
   queued). Until they're done, the patch doesn't show.
 - A shader that fails to compile is reported in `CommunityShaders.log` ("Failed to compile ...").
+- A feature switched off in `SettingsUser.json` for a test may stay on: the files in
+  `CommunityShaders\Overrides` are applied after it (the test game's Azurite turns IBL on there,
+  log "Loaded override"). Switch it off in both. `"Log Level": 1` (Advanced) logs every shader
+  loaded or compiled, with its time.
 - Without the game: copy the fork's `package/Shaders` and every `features/*/Shaders` into one
   folder (the installed layout) and run the SDK's `fxc` (`Windows Kitsin\<ver>d`) on a
   shader with `/I <that folder> /T ps_5_0 /E main /D PSHADER /D LIGHTING` and the features'

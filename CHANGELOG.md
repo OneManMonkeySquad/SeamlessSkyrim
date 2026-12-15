@@ -2,6 +2,9 @@
 
 ## Latest
 
+- No black street for a moment on the first walk out of a building after loading a game
+  (Image Based Lighting on).
+
 ## 0.13.0
 
 - **Enemies see you through an open doorway**, as everyone sees everyone there, and come through
