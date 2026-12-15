@@ -2,6 +2,8 @@
 
 ## Latest
 
+## 0.13.0
+
 - **Enemies see you through an open doorway**, as everyone sees everyone there, and come through
   it after you.
 - The rooms behind nearby doors are read from disk before their doors open: no wait for the room
