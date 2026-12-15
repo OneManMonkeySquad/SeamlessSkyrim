@@ -345,9 +345,17 @@ the end. These were expensive to find. Add new ones in the same change that need
 - **The exterior cell buffer** (`TES::exteriorBuffer`, +0xD0, `uExterior Cell Buffer` slots) lists
   the loaded exterior cells, attached ones first, packed (ID 13368, on a detach, stops at the
   first empty slot). ID 13434 puts a cell at its front and unloads the one pushed off the end.
-  ID 13721 doesn't take the cell it unloads out of the buffer; the engine empties the slot
-  itself. A cell made at runtime (Markarth's 'Wilderness') is freed by the unload: left in its
-  slot, the next load unloaded it again (ID 19130 + 0x891 on freed memory).
+  ID 13721 doesn't take the cell it unloads out of the buffer or the grid; the engine empties the
+  slot itself.
+- **Unloading an exterior cell frees it** when its last file is a master (`TESFile` + 0x438 bit 0)
+  or it was made at runtime (ID 13721 + 0x207 -> ID 20461): out of its worldspace's cell map (ID
+  20508) and deleted, read from the files again when wanted. Only a cell last changed by a plugin
+  stays in memory: 16 of the 25 round Whiterun's market in the test load order. ('Wilderness' is
+  the name of any unnamed exterior cell, not a sign of a runtime one.) Left in the buffer, the next
+  load unloaded it again (ID 19130 + 0x891 on freed memory). Left in a grid slot (the street a room
+  was walked into from), loading a game in an interior hung for good: `TES::SetCurrentCell` +
+  0x347 takes the grass off every cell round the grid's centre (ID 15375 on `BGSGrassManager`), a
+  slot's cell before the cell map's, and spun on the freed cell's `grassCreateLock` (+0x30).
 - **Two worldspaces can share a sky cell** (Windhelm's and Solitude's). Changing between them,
   `TES::SetWorldSpace` (ID 13315 + 0x1EB) gives it the new worldspace's room graph (ID 19168)
   without looking whether it is loaded: unloaded before, a crash.

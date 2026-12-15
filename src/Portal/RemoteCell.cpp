@@ -1365,11 +1365,21 @@ namespace Portal
 			}
 		}
 		REL::Relocation<void (*)(RE::TES*, RE::TESObjectCELL*)> unloadCell{ REL::RelocationID(13623, 13721) };
-		// Out of the engine's buffer of exterior cells first (TES + 0xD0, kept packed: ID 13368 stops
-		// at the first empty slot), as the engine empties a slot it unloads. Left in, a cell made at
-		// runtime (Markarth's 'Wilderness') was freed by the unload and unloaded once more from its
-		// slot when the load pushed it off the end (ID 13434 -> 13721 -> 19130 on freed memory).
+		// The unload frees a cell whose last file is a master, or that was made at runtime (ID 20461:
+		// the files give it again when wanted), and takes it out of its worldspace's cell map only.
+		// So out of the engine's other holders first, as the engine empties a slot before it unloads
+		// the slot's cell. Left in the buffer of exterior cells (TES + 0xD0, kept packed: ID 13368
+		// stops at the first empty slot), the load pushed it off the end and unloaded it again (ID
+		// 13434 -> 13721 -> 19130 on freed memory). Left in the grid (the street a room was walked
+		// into from), loading a game in an interior took the grass off it (`TES::SetCurrentCell` +
+		// 0x347 -> ID 15375) and spun for good on its freed lock.
 		auto*      tes = RE::TES::GetSingleton();
+		auto*      grid = tes->gridCells;
+		for (std::uint32_t i = 0; i < grid->length * grid->length; ++i) {
+			if (std::ranges::find(detached, grid->cells[i]) != detached.end()) {
+				grid->cells[i] = nullptr;
+			}
+		}
 		const auto slots = RE::GetINISetting("uExterior Cell Buffer:General")->data.u;
 		std::uint32_t kept = 0;
 		for (std::uint32_t i = 0; i < slots; ++i) {
