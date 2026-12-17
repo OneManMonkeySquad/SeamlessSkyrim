@@ -50,6 +50,12 @@ namespace Portal::ItemTravel
 
 	// Main thread: the shape is drawn on both sides of a merged doorway (a thing passing through it).
 	[[nodiscard]] bool IsUnmaskedShape(const RE::BSGeometry* a_shape);
+	// Main thread: a_root's shapes are, for a_frames frames more (a shot passing through, ShotTravel).
+	void ShowUnmasked(RE::NiAVObject* a_root, int a_frames);
+	// Main thread: the cell a thing at a_position belongs in: among a_cells (a merged space's, in its
+	// own coordinates), or of the player's space.
+	[[nodiscard]] RE::TESObjectCELL* CellAt(const std::vector<RE::TESObjectCELL*>& a_cells, const RE::NiPoint3& a_position);
+	[[nodiscard]] RE::TESObjectCELL* PlayerCellAt(const RE::NiPoint3& a_position);
 
 	// Tests: the player takes hold of a_ref as with the grab key, or lets go.
 	void Hold(RE::TESObjectREFR* a_ref);

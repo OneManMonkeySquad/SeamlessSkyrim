@@ -510,7 +510,18 @@ the end. These were expensive to find. Add new ones in the same change that need
   thing landed thousands of units off (the body set from a node not yet placed). In a cell merged
   behind a door, a thing under `DynamicNode` wasn't drawn (the user's report; the main view's cull
   leaves that slot out, Culling): there it hangs with the still ones and goes under `DynamicNode`
-  when the space is let go (`ItemTravel`).
+  when the space is let go (`ItemTravel`). Shots under the `DynamicNode` of Belethor's merged into
+  the world were drawn (`ShotTravel` lists their shapes with the room's).
+- **Shots** (arrows, bolts, spells' missiles) move on the job threads, one job each (ID 44122),
+  after the player's update. A step is ID 44199 (SE 43008; shot, from, to): the shot's phantom
+  (`unk0E0`, placed by ID 78771 / SE 76895) is cast from → to in its cell's world, and the shot put
+  there or where it hit (`impacts` grows). It also runs once at the launch. Then the engine places
+  the 3D (ID 44211 / SE 43020). `AddReference` moves a shot into another cell and its 3D under that
+  cell's `DynamicNode`; the phantom stays in its world until `MoveToWorld`.
+  - `Projectile::Launch` (ID 44108 / SE 42928) casts from the shooter to the launch point first:
+    a shot from the player launched in a room behind a door (another world) burst at once.
+  - An arrow launched without a bow's draw flies at a tenth of a drawn one's speed (~530 units a
+    second). A `linearVelocity` set right after the launch is kept, except by the player's arrows.
 - **Ownership:** a reference without an owner of its own is its cell's owner's (`GetOwner`), so
   moved into an owned cell it becomes that owner's; `SetOwner` gives it one of its own.
 - **Body and node:** `bhkRigidBody::GetTransform` / `SetPositionAndRotation` (vfunc 0x3A / 0x37) speak

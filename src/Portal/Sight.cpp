@@ -324,25 +324,6 @@ namespace
 		static inline REL::Relocation<decltype(Thunk)> func;
 	};
 
-	// A function taken over at its entry: a_entry, its first instructions (whole ones, at least five
-	// bytes, none relative to where it stands), run from a stub that continues behind them. The stub
-	// is what the hook calls for the function itself.
-	template <class F>
-	F* AtEntry(REL::RelocationID a_function, std::span<const std::uint8_t> a_entry, F* a_thunk, std::string_view a_what)
-	{
-		const REL::Relocation<std::uintptr_t> target{ a_function };
-		Hooks::Require(std::memcmp(reinterpret_cast<const void*>(target.address()), a_entry.data(), a_entry.size()) == 0, a_what);
-		auto& trampoline = SKSE::GetTrampoline();
-		auto* stub = static_cast<std::uint8_t*>(trampoline.allocate(a_entry.size() + 14));
-		std::memcpy(stub, a_entry.data(), a_entry.size());
-		const std::uint8_t jump[6] = { 0xFF, 0x25, 0x00, 0x00, 0x00, 0x00 };  // jmp [rip+0]
-		std::memcpy(stub + a_entry.size(), jump, sizeof(jump));
-		const std::uintptr_t resume = target.address() + a_entry.size();
-		std::memcpy(stub + a_entry.size() + sizeof(jump), &resume, sizeof(resume));
-		trampoline.write_branch<5>(target.address(), a_thunk);
-		return reinterpret_cast<F*>(stub);
-	}
-
 	// How far apart two references are (ID 19824, squared): "infinite" for two in different spaces,
 	// at which the engine looks no further. Detection asks, and so does whoever is about to start a
 	// fight (Actor::StartCombat, ID 38561: not with someone beyond its reach), among sixty callers:
@@ -375,7 +356,7 @@ namespace
 			return original(a_from, a_to, a_disabledToo, a_anySpace);
 		}
 
-		static void Install() { original = AtEntry(REL::RelocationID(19397, 19824), kEntry, Thunk, "sight: the distance between two references"); }
+		static void Install() { original = Hooks::AtEntry(REL::RelocationID(19397, 19824), kEntry, Thunk, "sight: the distance between two references"); }
 		static inline float (*original)(RE::TESObjectREFR*, RE::TESObjectREFR*, bool, bool) = nullptr;
 	};
 

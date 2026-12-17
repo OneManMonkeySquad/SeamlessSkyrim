@@ -53,6 +53,18 @@ namespace Portal::Doors
 	// to be let go. Every frame's work on a door pair waits for both doors this way.
 	std::optional<Mapping> TryCompute(const Manager::Active& a_portal);
 
+	// A point against a mapping's doorway, in the source side's coordinates.
+	struct At
+	{
+		float depth;  // > 0: beyond the door plane, the linked side
+		float side;
+		float up;  // above the doorway's bottom
+	};
+	[[nodiscard]] At Locate(const Mapping& a_mapping, const RE::NiPoint3& a_point);
+	// Within the opening, seen along the door's normal (a little below its bottom too: a thing on
+	// the floor of the threshold).
+	[[nodiscard]] bool InOpening(const Mapping& a_mapping, const At& a_at);
+
 	// Some interiors are a little turned against the outside they belong to (the doors' markers
 	// don't quite agree); the player can correct that by hand (the in-game menu). The correction
 	// belongs to the pair and is stored under one of its doors, the outdoor one where there is

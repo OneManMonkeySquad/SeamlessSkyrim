@@ -134,4 +134,23 @@ namespace Hooks
 	{
 		RequireTarget(reinterpret_cast<const std::uintptr_t*>(a_vtable)[a_index], a_function, a_what);
 	}
+
+	// A function taken over at its entry: a_entry, its first instructions (whole ones, at least five
+	// bytes, none relative to where it stands), run from a stub that continues behind them. The stub
+	// is what the hook calls for the function itself.
+	template <class F>
+	F* AtEntry(REL::RelocationID a_function, std::span<const std::uint8_t> a_entry, F* a_thunk, std::string_view a_what)
+	{
+		const REL::Relocation<std::uintptr_t> target{ a_function };
+		Hooks::Require(std::memcmp(reinterpret_cast<const void*>(target.address()), a_entry.data(), a_entry.size()) == 0, a_what);
+		auto& trampoline = SKSE::GetTrampoline();
+		auto* stub = static_cast<std::uint8_t*>(trampoline.allocate(a_entry.size() + 14));
+		std::memcpy(stub, a_entry.data(), a_entry.size());
+		const std::uint8_t jump[6] = { 0xFF, 0x25, 0x00, 0x00, 0x00, 0x00 };  // jmp [rip+0]
+		std::memcpy(stub + a_entry.size(), jump, sizeof(jump));
+		const std::uintptr_t resume = target.address() + a_entry.size();
+		std::memcpy(stub + a_entry.size() + sizeof(jump), &resume, sizeof(resume));
+		trampoline.write_branch<5>(target.address(), a_thunk);
+		return reinterpret_cast<F*>(stub);
+	}
 }

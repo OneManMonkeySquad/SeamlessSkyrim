@@ -104,7 +104,19 @@ whose other side is merged and whose door stands open.
   came from, it lay in the space left, in sight just beyond the door plane and out of reach, until
   the door shut on it.
 - **Not done:** thrown through a city gate (the portal pass, one Havok world), things of several
-  bodies (chains, bodies), arrows and spells (`docs/future/FUNCTIONAL-PORTALS.md`).
+  bodies (chains, bodies).
+
+## Shots through a doorway (`ShotTravel`)
+
+Arrows, bolts and spells' missiles, both ways, at a doorway whose other side is merged and whose
+door stands open. The engine's move of a shot by a step (ID 44199, ENGINE.md) is hooked: a step
+through the opening is cast in the shot's own world up to 40 units short of the door plane, flown
+by hand through the passage (each world is closed behind its door), and on the main thread moved
+into the other side's cell and world, its position, velocity and heading mapped. There the engine
+flies it on: hits and damage as without a door. It is drawn and masked with the side it is in, on
+both while in the doorway. The plan's fallback, a copy launched on the other side, wasn't needed.
+- **Not done:** beams, flames and cones; someone standing in the passage isn't hit; NPC archers
+  and mages don't shoot across a doorway (their aim, `docs/future/FUNCTIONAL-PORTALS.md`).
 
 ## Overview
 

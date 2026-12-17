@@ -42,6 +42,12 @@ Everything below needs a list of open doorways that worker threads (AI, the Havo
 
 Most spells are missile projectiles and come with this.
 
+Done (`Portal/ShotTravel`, AE 1.7.104; the other versions' sites read off, not run): 1, 3 and 4,
+with its own list of the open doorways for the job threads and no collision tags (APPROACHES.md).
+Moved into the other cell and world mid-flight, a shot flies on, so no fallback. 5: a firebolt
+through the doorway hurts someone on the other side, both ways; crime not looked at. Open:
+someone standing in the passage isn't hit; NPC archers and mages (phase 4).
+
 ## Phase 2: AI sees through
 
 1. **Spike:** find with the `re_*` tools where detection throws out a target in another cell, and
@@ -58,8 +64,8 @@ planned, for the doorways whose space is merged and whose door stands open. Besi
 doorway is a gap in the combat boundary between the two encounter zones; a fighter is given the
 doorway as where it noticed its target, and at the doorway uses the door (no engine code moves
 a fighter after a target in another loaded space: ENGINE.md, Detection and fights). Open: a
-fighter that lost its target on the other side searches its own side only; ranged enemies shoot
-at the doorway's wall (phase 1); greetings and crime witnesses not looked at.
+fighter that lost its target on the other side searches its own side only; ranged enemies don't
+shoot across (phase 4); greetings and crime witnesses not looked at.
 
 ## Phase 3: loose physics objects
 
@@ -84,7 +90,12 @@ objects.
 - **Beams (lightning):** continue the cast on the other side, drawn as two segments.
 - **Flames, cones, shouts, explosions:** volumes, not points. Left out until the rest works.
 - **NPC archers and mages:** their aiming needs the mapped target position, on top of phases 1
-  and 2.
+  and 2. A bandit archer in Belethor's with the player outside as its target kept its range from
+  the player's own (street) coordinates, walked to the room's wall and never fired. The aim is
+  worked out in ID 44396 (its only caller the `CombatProjectileAimController` update, ID 44384)
+  from the target's aim point (ID 47282, which takes head or torso nodes as drawn, else its
+  position) and its predicted position (ID 47309), which the turn towards it (ID 47310) uses too.
+  Where the range keeping reads the target wasn't looked for.
 - **More doors:** rooms beside the shown one, and city gates. Everything above is for the shown
   room first, in both directions.
 
@@ -93,7 +104,8 @@ objects.
 Each phase gets a stored place and route at the Bannered Mare and Belethor's, and bridge commands
 worth keeping:
 
-- `fire_projectile`: point, direction and type.
+- `fire_projectile`: point, direction and type. Built as `fire` and `shots` (BUILD.md), route
+  `belethors-shots-through-doorway`.
 - `detection`: who detects whom, at what level.
 - `push_object`.
 

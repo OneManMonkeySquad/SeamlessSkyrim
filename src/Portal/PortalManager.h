@@ -222,6 +222,10 @@ namespace Portal::Manager
 	// Main thread: someone entered or left the space merged behind a_door; its shapes are listed
 	// anew at once.
 	void RefreshMergedShapes(RE::FormID a_door);
+	// Main thread: a_root's shapes are masked as the room merged behind a_door's (0: as the player's
+	// space's) from now on, not from its shapes' next listing: a shot come through the doorway or
+	// launched in the room, which is too quick for that.
+	void ListShapes(RE::NiAVObject* a_root, RE::FormID a_door);
 	[[nodiscard]] nlohmann::json RemoteRenderPasses(bool a_drop);
 	// Any thread: the cell is on screen behind a door right now (merged into the world, or drawn
 	// by the portal pass).

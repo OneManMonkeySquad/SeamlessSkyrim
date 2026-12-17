@@ -23,6 +23,7 @@
 #include "Portal/Travel.h"
 #include "Portal/RemoteCell.h"
 #include "Portal/ShapeSet.h"
+#include "Portal/ShotTravel.h"
 #include "Portal/Sight.h"
 #include "Portal/StreetLOD.h"
 #include "Portal/StreetWeather.h"
@@ -3224,6 +3225,7 @@ namespace Portal::Manager
 		Portal::CullingProcess::Install();
 		Portal::CameraLimit::Install();
 		Portal::Sight::Install();
+		Portal::ShotTravel::Install();
 		Portal::StreetLOD::Install();
 		Portal::WaterReflections::Install();
 		Portal::WeatherSounds::Install();
@@ -3634,6 +3636,7 @@ namespace Portal::Manager
 		Portal::NpcTravel::Forget();
 		Portal::ItemTravel::Forget();
 		Portal::Sight::Update({});
+		Portal::ShotTravel::Update({});
 	}
 
 	void Update(float a_delta)
@@ -3689,6 +3692,7 @@ namespace Portal::Manager
 			Portal::CameraLimit::ClearFirstPersonStop();
 			Portal::CameraLimit::ClearMergedRoom();
 			Portal::Sight::Update({});
+			Portal::ShotTravel::Update({});
 			return;
 		}
 		auto* player = RE::PlayerCharacter::GetSingleton();
@@ -3970,6 +3974,7 @@ namespace Portal::Manager
 				}
 			}
 			ItemTravel::Update(doorways, a_delta);
+			ShotTravel::Update(doorways);
 			std::vector<Sight::Doorway> open;
 			for (const auto& doorway : doorways) {
 				const auto mapping = doorway.open ? Doors::TryCompute(doorway.pair) : std::nullopt;
@@ -5580,6 +5585,29 @@ namespace Portal::Manager
 		}
 	}
 
+	void ListShapes(RE::NiAVObject* a_root, RE::FormID a_door)
+	{
+		const auto list = [&](MergedRoom& a_room) {
+			const bool in = a_door && a_room.door == a_door;
+			// A listing under way replaces the room's shapes when it is done.
+			auto* listing = a_room.markPass ? &a_room.markPass->shapes : nullptr;
+			RE::BSVisit::TraverseScenegraphGeometries(a_root, [&](RE::BSGeometry* a_shape) {
+				for (auto* shapes : { &a_room.shapes, listing }) {
+					if (shapes && in) {
+						shapes->insert(a_shape);
+					} else if (shapes) {
+						shapes->erase(a_shape);
+					}
+				}
+				return RE::BSVisit::BSVisitControl::kContinue;
+			});
+		};
+		list(*primaryRoom);
+		for (auto& beside : besideRooms) {
+			list(*beside.state);
+		}
+	}
+
 	int ShownRooms()
 	{
 		return shownRoomsSetting;
@@ -6045,6 +6073,7 @@ namespace Portal::Manager
 			{ "render", ::Render::Backend::Describe() },
 			{ "npcTravel", NpcTravel::Status() },
 			{ "itemTravel", ItemTravel::Status() },
+			{ "shotTravel", ShotTravel::Status() },
 			// Which Havok world the engine steps (*ID 400440) against the player's and the remote one.
 			{ "havok", [] {
 				 static REL::Relocation<RE::bhkWorld**> current{ REL::RelocationID(514280, 400440) };

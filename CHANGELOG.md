@@ -2,6 +2,9 @@
 
 ## Latest
 
+- **Arrows, bolts and spells like Firebolt fly through open doorways**, into the room or out to the
+  street, and hit whoever is there.
+
 ## 0.13.1
 
 - No black street for a moment on the first walk out of a building after loading a game

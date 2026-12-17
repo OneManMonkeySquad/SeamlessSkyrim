@@ -18,6 +18,7 @@
 #include "Portal/PortalManager.h"
 #include "Portal/PortalRender.h"
 #include "Portal/RemoteCell.h"
+#include "Portal/ShotTravel.h"
 #include "Portal/Sight.h"
 #include "Portal/StreetWeather.h"
 #include "Portal/Travel.h"
@@ -42,6 +43,14 @@ namespace
 		auto text = a_value.get<std::string>();
 		if (text.starts_with("0x") || text.starts_with("0X")) {
 			text.erase(0, 2);
+		}
+		// An editor ID (kept in memory for every form only with po3's Tweaks): a test can name a
+		// leveled list or an NPC instead of looking its ID up.
+		if (!std::ranges::all_of(text, [](char a_char) { return std::isxdigit(static_cast<unsigned char>(a_char)) != 0; })) {
+			if (auto* form = RE::TESForm::LookupByEditorID(text)) {
+				return form->GetFormID();
+			}
+			throw std::runtime_error(std::format("no form with the editor ID '{}'", text));
 		}
 		return static_cast<RE::FormID>(std::stoul(text, nullptr, 16));
 	}
@@ -1077,7 +1086,7 @@ namespace Bridge
 					 auto*      leveled = actor->extraList.GetByType<RE::ExtraLeveledCreature>();
 					 list.push_back({ { "id", Hex(actor->GetFormID()) }, { "name", actor->GetDisplayFullName() }, { "cell", cell ? Hex(cell->GetFormID()) : "" },
 						 { "pos", { pos.x, pos.y, pos.z } }, { "has3D", actor->Get3D() != nullptr }, { "base", Hex((leveled ? leveled->originalBase : actor->GetActorBase())->GetFormID()) }, { "dead", actor->IsDead() },
-						 { "inCombat", actor->IsInCombat() } });
+						 { "inCombat", actor->IsInCombat() }, { "health", actor->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth) } });
 					 // Why someone isn't seen: the engine's fade, its 3D hidden, or drawn somewhere else.
 					 auto* process = actor->GetActorRuntimeData().currentProcess;
 					 if (auto* high = process ? process->high : nullptr) {
@@ -1227,6 +1236,118 @@ namespace Bridge
 				 auto  held = player->GetGrabbedRef();
 				 return json{ { "ref", Hex(ref->GetFormID()) }, { "cell", ref->GetParentCell() ? Hex(ref->GetParentCell()->GetFormID()) : "none" }, { "pos", Vec(ref->GetPosition()) },
 					 { "drawn", object ? Vec(object->world.translate) : json() }, { "held", held.get() == ref }, { "owner", ref->GetOwner() ? Hex(ref->GetOwner()->GetFormID()) : "none" }, { "travel", Portal::ItemTravel::Status() } };
+			 } } },
+			// A shot: `spell` (a form ID; its missile), or else an arrow of `ammo` (iron arrows by
+			// default) from `weapon` (a hunting bow), by `shooter` (an actor; the player by default).
+			// From `origin` (the player's chest, a step ahead), towards `headingDeg` (the player's) and
+			// `pitchDeg` (0; down is positive, as the engine's angle X); or at the point `at`, from a
+			// step off the shooter's chest towards it. `behind`: a door of the player's space with a
+			// room merged behind it, where the shot starts; points and direction are where they are
+			// seen through its doorway. The launch casts from the shooter to the origin first (a shot
+			// from the player into a room behind a door burst at once), so a shot starting in a room
+			// needs someone there to shoot it. `speed`: units a second instead of the launch's (a
+			// launch without a bow's draw flies at a tenth of a drawn arrow's speed); the player's own
+			// arrows keep the launch's.
+			{ "fire", { [](const json& a) {
+				 auto*       player = RequirePlayer();
+				 auto*       shooter = a.contains("shooter") ? RequireRef(a, "shooter")->As<RE::Actor>() : player;
+				 if (!shooter) {
+					 throw std::runtime_error("the shooter is not an actor");
+				 }
+				 const auto  point = [&](const char* a_key) {
+					 const auto& p = a.at(a_key);
+					 return RE::NiPoint3{ p.at(0).get<float>(), p.at(1).get<float>(), p.at(2).get<float>() };
+				 };
+				 const float heading = a.contains("headingDeg") ? a.at("headingDeg").get<float>() * std::numbers::pi_v<float> / 180.0f : player->GetAngleZ();
+				 const float pitch = a.value("pitchDeg", 0.0f) * std::numbers::pi_v<float> / 180.0f;
+				 RE::NiPoint3 ahead{ std::sin(heading) * std::cos(pitch), std::cos(heading) * std::cos(pitch), -std::sin(pitch) };
+				 RE::NiPoint3 origin = a.contains("origin") ? point("origin") : player->GetPosition() + RE::NiPoint3{ 0.0f, 0.0f, 110.0f } + ahead * 40.0f;
+				 auto*        cell = player->GetParentCell();
+				 std::optional<Portal::Doors::Mapping> mapping;
+				 if (a.contains("behind")) {
+					 const auto door = ParseFormID(a.at("behind"));
+					 const auto portal = Portal::Manager::CurrentPortal();
+					 mapping = portal && portal->sourceDoor == door ? Portal::Doors::TryCompute(*portal) : std::nullopt;
+					 auto* space = Portal::Manager::SpaceBehind(door);
+					 if (!mapping || !space) {
+						 throw std::runtime_error("no room behind that door");
+					 }
+					 origin = mapping->toLinked * origin;
+					 ahead = mapping->toLinked.rotate * ahead;
+					 cell = Portal::ItemTravel::CellAt(space->Cells(), origin);
+				 }
+				 if (a.contains("at")) {
+					 const auto chest = shooter->GetPosition() + RE::NiPoint3{ 0.0f, 0.0f, 100.0f };
+					 ahead = (mapping ? mapping->toLinked * point("at") : point("at")) - chest;
+					 ahead.Unitize();
+					 origin = chest + ahead * 40.0f;
+					 cell = shooter->GetParentCell();
+				 }
+				 const RE::Projectile::ProjectileRot angles{ -std::asin(std::clamp(ahead.z, -1.0f, 1.0f)), std::atan2(ahead.x, ahead.y) };
+				 std::optional<RE::Projectile::LaunchData> launch;
+				 if (a.contains("spell")) {
+					 auto* spell = RE::TESForm::LookupByID<RE::SpellItem>(ParseFormID(a.at("spell")));
+					 if (!spell) {
+						 throw std::runtime_error("no such spell");
+					 }
+					 launch.emplace(shooter, origin, angles, spell);
+				 } else {
+					 auto* ammo = RE::TESForm::LookupByID<RE::TESAmmo>(ParseFormID(a.value("ammo", json("0001397D"))));
+					 auto* weapon = RE::TESForm::LookupByID<RE::TESObjectWEAP>(ParseFormID(a.value("weapon", json("00013985"))));
+					 if (!ammo || !weapon) {
+						 throw std::runtime_error("no such ammo or weapon");
+					 }
+					 launch.emplace(shooter, origin, angles, ammo, weapon);
+				 }
+				 launch->parentCell = cell;
+				 RE::ProjectileHandle handle;
+				 RE::Projectile::Launch(&handle, *launch);
+				 const auto shot = handle.get();
+				 if (!shot) {
+					 throw std::runtime_error("nothing launched");
+				 }
+				 if (a.contains("speed")) {
+					 auto& velocity = shot->GetProjectileRuntimeData().linearVelocity;
+					 velocity = velocity * (a.at("speed").get<float>() / velocity.Length());
+				 }
+				 return json{ { "ref", Hex(shot->GetFormID()) }, { "cell", Hex(shot->GetParentCell()->GetFormID()) }, { "origin", Vec(origin) } };
+			 } } },
+			// Every shot the engine moves: where it is, where its 3D is drawn and what that hangs under
+			// (each node's slot in its parent), and the doorways' passage.
+			{ "shots", { [](const json&) {
+				 json  list = json::array();
+				 auto* manager = RE::Projectile::Manager::GetSingleton();
+				 RE::BSSpinLockGuard guard(manager->projectileLock);
+				 for (const auto* shots : { &manager->unlimited, &manager->limited, &manager->pending }) {
+					 for (const auto& handle : *shots) {
+						 const auto shot = handle.get();
+						 if (!shot) {
+							 continue;
+						 }
+						 const auto& data = shot->GetProjectileRuntimeData();
+						 json        entry = { { "ref", Hex(shot->GetFormID()) }, { "type", RE::FormTypeToString(shot->GetFormType()) }, { "name", shot->GetBaseObject()->GetName() },
+								   { "cell", shot->GetParentCell() ? Hex(shot->GetParentCell()->GetFormID()) : "none" }, { "pos", Vec(shot->GetPosition()) },
+								   { "velocity", Vec(data.linearVelocity) }, { "flown", data.distanceMoved }, { "destroyed", data.flags.any(RE::Projectile::Flags::kDestroyed) } };
+						 if (const auto* root = shot->Get3D()) {
+							 entry["drawn"] = Vec(root->world.translate);
+							 entry["culled"] = root->GetAppCulled();
+							 std::string chain;
+							 for (const auto* below = root; below->parent; below = below->parent) {
+								 int slot = 0;
+								 for (const auto& child : below->parent->GetChildren()) {
+									 if (child.get() == below) {
+										 break;
+									 }
+									 ++slot;
+								 }
+								 chain += std::format(" #{} < '{}'", slot, below->parent->name.c_str());
+							 }
+							 entry["under"] = chain;
+						 }
+						 list.push_back(std::move(entry));
+					 }
+				 }
+				 return json{ { "shots", list }, { "travel", Portal::ShotTravel::Status() } };
 			 } } },
 			{ "move_to", { MoveTo } },
 			{ "walk_to", { WalkTo } },

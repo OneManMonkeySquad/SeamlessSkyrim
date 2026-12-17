@@ -92,23 +92,8 @@ namespace
 	};
 	std::vector<Opening> openings;
 
-	struct At
-	{
-		float depth;  // > 0: beyond the door plane, the merged side
-		float side;
-		float up;  // above the doorway's bottom
-	};
-
-	At Locate(const Doors::Mapping& a_mapping, const RE::NiPoint3& a_point)
-	{
-		const auto offset = a_point - a_mapping.sourceCenter;
-		return { offset.x * a_mapping.inward.x + offset.y * a_mapping.inward.y, offset.x * a_mapping.inward.y - offset.y * a_mapping.inward.x, offset.z + a_mapping.halfHeight };
-	}
-
-	bool InOpening(const Doors::Mapping& a_mapping, const At& a_at)
-	{
-		return std::abs(a_at.side) < a_mapping.halfWidth && a_at.up > -8.0f && a_at.up < 2.0f * a_mapping.halfHeight;
-	}
+	using Doors::InOpening;
+	using Doors::Locate;
 
 	// How far either side of the door plane a thing of a_radius is out of both worlds: clear of the
 	// door's thickness and of whatever stands right behind it.
@@ -879,6 +864,21 @@ namespace Portal::ItemTravel
 	bool IsUnmaskedShape(const RE::BSGeometry* a_shape)
 	{
 		return !unmaskedShapes.empty() && unmaskedShapes.contains(a_shape);
+	}
+
+	void ShowUnmasked(RE::NiAVObject* a_root, int a_frames)
+	{
+		::ShowUnmasked(a_root, a_frames);
+	}
+
+	RE::TESObjectCELL* CellAt(const std::vector<RE::TESObjectCELL*>& a_cells, const RE::NiPoint3& a_position)
+	{
+		return CellIn(a_cells, a_position);
+	}
+
+	RE::TESObjectCELL* PlayerCellAt(const RE::NiPoint3& a_position)
+	{
+		return ::PlayerCellAt(a_position);
 	}
 
 	void Hold(RE::TESObjectREFR* a_ref)

@@ -43,6 +43,17 @@
       -3374.91259765625
     ]
   },
+  "belethors-doorway-axis": {
+    "cell": "WhiterunPLainsDistrict03",
+    "headingDeg": 233.49996948242188,
+    "interior": false,
+    "note": "Whiterun street, ~350 units out on the axis of Belethor's open doorway (40 to the side), looking in: shots fired along the axis ({\"bridge\":{\"cmd\":\"fire\",\"headingDeg\":240,\"pitchDeg\":-2,\"origin\":[24341.6,-8135.5,-3285]}}) fly into the shop in view.",
+    "pos": [
+      24494.798828125,
+      -8000.89990234375,
+      -3391.843505859375
+    ]
+  },
   "belethors-front-user": {
     "cell": "WhiterunPLainsDistrict03",
     "headingDeg": 234.73329162597656,

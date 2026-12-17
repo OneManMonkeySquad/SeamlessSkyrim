@@ -2,6 +2,7 @@
 
 #include "Portal/Havok.h"
 #include "Portal/ItemTravel.h"
+#include "Portal/ShotTravel.h"
 
 #include "Bridge/Perf.h"
 #include "Hooks.h"
@@ -1089,6 +1090,7 @@ namespace Portal
 		auto* here = RE::PlayerCharacter::GetSingleton()->GetParentCell();
 		// While the space still stands where its doorway shows it.
 		ItemTravel::SpaceLetGo(*this);
+		ShotTravel::SpaceLetGo(*this);
 		UnmergeCollision();
 		if (std::exchange(merged, false)) {
 			const Perf::Scope scope("release: unmerge cells");

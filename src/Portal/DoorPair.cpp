@@ -1476,6 +1476,17 @@ namespace Portal::Doors
 		return Compute(a_portal);
 	}
 
+	At Locate(const Mapping& a_mapping, const RE::NiPoint3& a_point)
+	{
+		const auto offset = a_point - a_mapping.sourceCenter;
+		return { offset.x * a_mapping.inward.x + offset.y * a_mapping.inward.y, offset.x * a_mapping.inward.y - offset.y * a_mapping.inward.x, offset.z + a_mapping.halfHeight };
+	}
+
+	bool InOpening(const Mapping& a_mapping, const At& a_at)
+	{
+		return std::abs(a_at.side) < a_mapping.halfWidth && a_at.up > -8.0f && a_at.up < 2.0f * a_mapping.halfHeight;
+	}
+
 	void MatchHinges(const Manager::Active& a_portal)
 	{
 		{

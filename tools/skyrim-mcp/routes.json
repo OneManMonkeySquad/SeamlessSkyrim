@@ -794,6 +794,99 @@
       }
     ]
   },
+  "belethors-shots-through-doorway": {
+    "note": "Ice Spikes (no blast to hurt anyone near) through the open door of Belethor's (Whiterun): the player's from the street into the shop, over the heads to the back wall; then Belethor's from behind his counter out past the player into the street. Each crossing logs 'shot ... in/out through the door 0001A6F5'. With capture, a burst of each. `tune shots.travel 0` shows the old behaviour: the shot stops in the doorway.",
+    "steps": [
+      {
+        "load": "SeamlessTestBelethors"
+      },
+      {
+        "bridge": {
+          "cmd": "doors",
+          "force": 1
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            0,
+            -900
+          ],
+          "timeout_seconds": 20
+        }
+      },
+      {
+        "wait": 2
+      },
+      {
+        "place": "belethors-doorway-axis"
+      },
+      {
+        "console": "setini \"fAutoVanityModeDelay:Camera\" 100000"
+      },
+      {
+        "bridge": {
+          "cmd": "camera_view",
+          "firstPerson": true
+        }
+      },
+      {
+        "wait": 3
+      },
+      {
+        "frames": 30
+      },
+      {
+        "bridge": {
+          "at": [
+            23779,
+            -8460,
+            -3150
+          ],
+          "cmd": "fire",
+          "spell": "0002B96C"
+        }
+      },
+      {
+        "wait": 1
+      },
+      {
+        "check": {
+          "logPresent": [
+            "shot \\w+ '' in through the door 0001A6F5"
+          ],
+          "scene": false
+        }
+      },
+      {
+        "frames": 30
+      },
+      {
+        "bridge": {
+          "at": [
+            24565,
+            -8122,
+            -3285
+          ],
+          "behind": "0001A6F5",
+          "cmd": "fire",
+          "shooter": "0001A672",
+          "spell": "0002B96C"
+        }
+      },
+      {
+        "wait": 1
+      },
+      {
+        "check": {
+          "logPresent": [
+            "shot \\w+ '' out through the door 0001A6F5"
+          ],
+          "scene": false
+        }
+      }
+    ]
+  },
   "belethors-throw-item-in-and-out": {
     "note": "Loose things through a merged doorway (ItemTravel): from the street a cabbage thrown into Belethor's (seen rolling on its floor), then from inside one thrown out into the street. Each must log 'passed through the door'; look at the bursts for the cabbage cut away or missing for a frame.",
     "steps": [

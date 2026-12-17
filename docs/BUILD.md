@@ -477,6 +477,16 @@ Frame rate:
   00015A2D with `hold`, at the door or at `[-1900, -420, 624]` heading 94 (400 units inside,
   facing the door), release, `trace_actor`. In a town the guards have a bandit first. Wolves
   can't use doors.
+- Shots through a doorway: route `belethors-shots-through-doorway`. Bridge `fire` launches one
+  (options in `Commands.cpp`; `behind` starts it in the room behind a door, and needs a `shooter`
+  there: the launch casts from the shooter), `shots` lists every shot (cell, where its 3D hangs)
+  and `ShotTravel`'s counts; `tune shots.travel 0` stops them in the doorway as before.
+  - The player's arrows ignore `speed` (~530 units a second, dropping fast): use a spell. Ice
+    Spike (0002B96C) has no blast; a firebolt's starts fights, and at low health the 'Health Low'
+    help pauses the game. `tgm` toggles and lasts across loads: a route can't count on it.
+  - Bases and references can be named by editor ID (`EncDog`; po3's Tweaks keeps them).
+  - A held clone of Belethor (his base) spawned into the merged shop was drawn at its room
+    coordinates, far off, until `disable`d and `enable`d; a leveled bandit wasn't.
 - `frames_sheet` takes `frames: [first, last]` and `every`: a sheet of all 60 frames is a large
   picture. `read_log crash` gives the report's head (exception and stack), not the DLL list.
 - `tools\build.ps1 -Quiet`: errors and the result line only. Don't cut its output short with
