@@ -3886,6 +3886,85 @@
       }
     ]
   },
+  "winterhold-midden-dark-door-both-ways": {
+    "note": "College of Winterhold (Winterhold Restored installed): down the yard trapdoor into the Midden (loading screen), to the door into the Midden Dark (000AFC36 -> 000AFC2F), through it and back. For a report (2026-12-17) of arriving in the Midden in an empty void after going through a door, cured by leaving the College through a loading screen. Not reproduced: this, the cliff passage into the Midden Dark (00058245), the Hall of Countenance trapdoor (0002BCE6) and the ladders out all arrived in a drawn room.",
+    "steps": [
+      {
+        "load": "SeamlessTestWinterholdArcanaeum"
+      },
+      {
+        "place": "winterhold-yard-trapdoor"
+      },
+      {
+        "wait": 4
+      },
+      {
+        "activate": "00058244"
+      },
+      {
+        "wait": 3
+      },
+      {
+        "move": [
+          -663,
+          -2134,
+          -409
+        ]
+      },
+      {
+        "heading": 157.6
+      },
+      {
+        "wait": 4
+      },
+      {
+        "activate": "000AFC36"
+      },
+      {
+        "wait": 1.5
+      },
+      {
+        "walk": {
+          "pos": [
+            -511,
+            -2504
+          ],
+          "stop_distance": 30,
+          "timeout_seconds": 15
+        }
+      },
+      {
+        "wait": 3
+      },
+      {
+        "check": {
+          "cell": "WinterholdCollegeMidden02",
+          "name": "midden-dark",
+          "scene": false
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            1107,
+            -5338
+          ],
+          "stop_distance": 30,
+          "timeout_seconds": 15
+        }
+      },
+      {
+        "wait": 3
+      },
+      {
+        "check": {
+          "cell": "WinterholdCollegeMidden01",
+          "name": "midden",
+          "scene": false
+        }
+      }
+    ]
+  },
   "winterhold-yard-trapdoor-down-and-up": {
     "note": "College of Winterhold yard: the trapdoor to the Midden (00058244, lies flat) and the ladder back up (00055DA5) stay ordinary doors: no portal on either, used, the engine takes the player through with its loading screen. Was: the trapdoor taken for a seamless door (a portal in the ground, its activation swallowed).",
     "steps": [
