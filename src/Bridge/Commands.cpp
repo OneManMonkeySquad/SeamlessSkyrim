@@ -18,6 +18,7 @@
 #include "Portal/PortalManager.h"
 #include "Portal/PortalRender.h"
 #include "Portal/RemoteCell.h"
+#include "Portal/Ranged.h"
 #include "Portal/ShotTravel.h"
 #include "Portal/Sight.h"
 #include "Portal/StreetWeather.h"
@@ -55,8 +56,18 @@ namespace
 		return static_cast<RE::FormID>(std::stoul(text, nullptr, 16));
 	}
 
+	// Whom `spawn` put into the world last: a stored route can't know the form ID it will get.
+	RE::ObjectRefHandle lastSpawned;
+
 	RE::TESObjectREFR* RequireRef(const json& a_args, const char* a_key = "ref")
 	{
+		if (a_args.at(a_key) == "last") {
+			auto* spawned = lastSpawned.get().get();
+			if (!spawned) {
+				throw std::runtime_error("nobody spawned, or gone");
+			}
+			return spawned;
+		}
 		const auto id = ParseFormID(a_args.at(a_key));
 		auto*      ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(id);
 		if (!ref) {
@@ -958,13 +969,14 @@ namespace
 	}
 
 	// What scripts and other mods' DLLs are told (EVENTS.md), counted from the sinks' side: cell
-	// attach and detach and 3D load and unload of references, by the cell they are in, and the
-	// activations, since the last reset. Registered at the first request.
+	// attach and detach and 3D load and unload of references, by the cell they are in, the
+	// activations and the hits, since the last reset. Registered at the first request.
 	class ScriptEvents final :
 		public RE::BSTEventSink<RE::TESCellAttachDetachEvent>,
 		public RE::BSTEventSink<RE::TESObjectLoadedEvent>,
 		public RE::BSTEventSink<RE::TESMoveAttachDetachEvent>,
-		public RE::BSTEventSink<RE::TESActivateEvent>
+		public RE::BSTEventSink<RE::TESActivateEvent>,
+		public RE::BSTEventSink<RE::TESHitEvent>
 	{
 	public:
 		struct Counts
@@ -1004,6 +1016,21 @@ namespace
 			return RE::BSEventNotifyControl::kContinue;
 		}
 
+		// Logged too: a route's check reads the log, and whether a shot from a room behind a
+		// doorway reached anyone is told only by this.
+		RE::BSEventNotifyControl ProcessEvent(const RE::TESHitEvent* a_event, RE::BSTEventSource<RE::TESHitEvent>*) override
+		{
+			const auto* source = RE::TESForm::LookupByID(a_event->source);
+			const auto* projectile = RE::TESForm::LookupByID(a_event->projectile);
+			auto        hit = std::format("{} by {} with '{}', projectile '{}'{}", a_event->target ? Hex(a_event->target->GetFormID()) : "none",
+						   a_event->cause ? Hex(a_event->cause->GetFormID()) : "none", source ? source->GetName() : "", projectile ? projectile->GetName() : "",
+						   a_event->flags.any(RE::TESHitEvent::Flag::kHitBlocked) ? ", blocked" : "");
+			logger::info("bridge: hit {}", hit);
+			std::scoped_lock lock(mutex);
+			hits.push_back(std::move(hit));
+			return RE::BSEventNotifyControl::kContinue;
+		}
+
 		json Report(bool a_reset)
 		{
 			std::scoped_lock lock(mutex);
@@ -1020,10 +1047,11 @@ namespace
 				total.moveDetached += c.moveDetached;
 			}
 			json result{ { "attached", total.attached }, { "detached", total.detached }, { "loaded", total.loaded }, { "unloaded", total.unloaded },
-				{ "moveAttached", total.moveAttached }, { "moveDetached", total.moveDetached }, { "cells", cells }, { "activations", activations } };
+				{ "moveAttached", total.moveAttached }, { "moveDetached", total.moveDetached }, { "cells", cells }, { "activations", activations }, { "hits", hits } };
 			if (a_reset) {
 				byCell.clear();
 				activations.clear();
+				hits.clear();
 			}
 			return result;
 		}
@@ -1040,6 +1068,7 @@ namespace
 		std::mutex                                  mutex;
 		std::vector<std::pair<RE::FormID, Counts>> byCell;
 		std::vector<std::string>                    activations;
+		std::vector<std::string>                    hits;
 	};
 
 	json ScriptEventCounts(const json& a_args)
@@ -1051,6 +1080,7 @@ namespace
 			sources->AddEventSink<RE::TESObjectLoadedEvent>(sink);
 			sources->AddEventSink<RE::TESMoveAttachDetachEvent>(sink);
 			sources->AddEventSink<RE::TESActivateEvent>(sink);
+			sources->AddEventSink<RE::TESHitEvent>(sink);
 			return sink;
 		}();
 		return events->Report(a_args.value("reset", false));
@@ -1105,7 +1135,8 @@ namespace Bridge
 			// in the space wanted; without one, the player), then in the same frame put at `pos`
 			// facing `headingDeg`. Placed by console and moved by a second command, they had noticed
 			// the player and walked off in between. `hold`: without AI until `spawn {release: ref}`,
-			// while the rest of the scene is set up.
+			// while the rest of the scene is set up. Any command's reference can be `"last"`: the one
+			// spawned last.
 			{ "spawn", { [](const json& a) {
 				 if (a.contains("release")) {
 					 auto* held = RequireRef(a, "release")->As<RE::Actor>();
@@ -1119,8 +1150,18 @@ namespace Bridge
 				 if (!base) {
 					 throw std::runtime_error("no such base object");
 				 }
+				 // A leveled list placed as it is makes a plain reference, nobody: one of its entries
+				 // (`entry`, from the lowest level; the first by default).
+				 while (auto* list = base->As<RE::TESLevCharacter>()) {
+					 const auto entry = a.value("entry", 0u);
+					 if (entry >= list->entries.size()) {
+						 throw std::runtime_error(std::format("the leveled list has {} entries", list->entries.size()));
+					 }
+					 base = list->entries[entry].form->As<RE::TESBoundObject>();
+				 }
 				 RE::TESObjectREFR* at = a.contains("at") ? RequireRef(a, "at") : RequirePlayer();
 				 const auto         placed = at->PlaceObjectAtMe(base, false);
+				 lastSpawned = placed->GetHandle();
 				 if (a.contains("pos")) {
 					 const auto& p = a.at("pos");
 					 placed->SetPosition(RE::NiPoint3{ p.at(0).get<float>(), p.at(1).get<float>(), p.at(2).get<float>() });
@@ -1133,7 +1174,8 @@ namespace Bridge
 					 actor->EnableAI(false);
 				 }
 				 auto* cell = placed->GetParentCell();
-				 return json{ { "id", Hex(placed->GetFormID()) }, { "cell", cell ? Hex(cell->GetFormID()) : "" }, { "pos", Vec(placed->GetPosition()) } };
+				 return json{ { "id", Hex(placed->GetFormID()) }, { "base", std::format("{:08X} '{}'", base->GetFormID(), base->GetName()) }, { "cell", cell ? Hex(cell->GetFormID()) : "" },
+					 { "pos", Vec(placed->GetPosition()) } };
 			 } } },
 			// What a test's outcome hangs on besides the test: the hour (at night an enemy notices
 			// far less), the weather (`weather`: a form ID, set at once; in fog nothing deep in a room
@@ -1184,18 +1226,23 @@ namespace Bridge
 				 return ActorTrace::Result();
 			 } } },
 			// Who was last found to detect whom across an open doorway, at what level and seeing which
-			// part of them (Portal::Sight), and the doorways open to sight now. With `ref` (and
-			// `target`, else the player): that actor's line of sight worked out now, step by step.
+			// part of them (Portal::Sight), the doorways open to sight now, and what archers and mages
+			// worked out across them (Portal::Ranged). With `ref` (and `target`, else the player): that
+			// actor's line of sight worked out now, step by step, and its aim at whom it fights.
 			{ "sight", { [](const json& a) {
 				 if (!a.contains("ref")) {
-					 return Portal::Sight::Status();
+					 auto status = Portal::Sight::Status();
+					 status["ranged"] = Portal::Ranged::Status();
+					 return status;
 				 }
 				 auto* observer = RequireRef(a)->As<RE::Actor>();
 				 auto* target = a.contains("target") ? RE::TESForm::LookupByID<RE::Actor>(ParseFormID(a.at("target"))) : RequirePlayer();
 				 if (!observer || !target) {
 					 throw std::runtime_error("not an actor");
 				 }
-				 return Portal::Sight::Explain(observer, target);
+				 auto explained = Portal::Sight::Explain(observer, target);
+				 explained["ranged"] = Portal::Ranged::Explain(observer);
+				 return explained;
 			 } } },
 			{ "activate", { Activate } },
 			// Tests of loose things through doorways (Portal::ItemTravel). `item {base}` puts one in

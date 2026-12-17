@@ -1438,15 +1438,17 @@ def tune(name: str = "", value: float | None = None) -> dict[str, Any]:
 
 
 @mcp.tool()
-def spawn(base: str = "", at: str = "", pos: list[float] | None = None, heading_deg: float | None = None, hold: bool = False, release: str = "") -> dict[str, Any]:
+def spawn(base: str = "", at: str = "", pos: list[float] | None = None, heading_deg: float | None = None, hold: bool = False, release: str = "",
+          entry: int = 0) -> dict[str, Any]:
     """Put someone into the world for a test: `base` at the reference `at` (one in the space
     wanted; without, the player), moved to `pos` and turned to `heading_deg` in the same frame.
+    A leveled list (e.g. LCharWarlockFire) gives its `entry`, counted from its lowest level.
 
-    hold: without AI (it notices nobody and doesn't walk off) until spawn(release=its id), while
-    the rest is set up."""
+    hold: without AI (it notices nobody and doesn't walk off) until spawn(release=its id, or
+    "last"), while the rest is set up."""
     if release:
         return bridge.call("spawn", release=release)
-    args: dict[str, Any] = {"base": base, "hold": hold}
+    args: dict[str, Any] = {"base": base, "hold": hold, "entry": entry}
     if at:
         args["at"] = at
     if pos:

@@ -658,6 +658,31 @@ the end. These were expensive to find. Add new ones in the same change that need
   either place in turn). `kMovementBlocked` doesn't stop that;
   `movementController->SetControlsDriven()` does, `SetAIDriven()` gives it back.
 
+### Shooting and casting in a fight
+
+- **The fight's update:** `Actor::UpdateCombat` (ID 38565, SE 37612) calls the controller's update
+  with its aim (ID 33217) and without (33218), on a job thread. The aim (`CombatProjectileAimController`,
+  update 44384) solves in 44396 from the target's aim point (47282: head or torso nodes as drawn,
+  else the middle) and predicted place (47309), keeping `aimOffset` = aim point less the target's
+  position read in place. Launch point: 44398 (only caller 44397), the bow's or hand's node less
+  the position. Nothing in the way: 44389, asked before drawing (44388) and letting go (44386).
+- **Range kept:** "Maintain Optimal Range" (49464) heads for the line from the target to the
+  attacker at the nearest range (the combat inventory's +0x1A0; +0x1A4 when farther off; 1146 for
+  a bandit archer, 1307 for a fire mage, the same on all versions); its update (49465) gives up
+  when the way turns too far from the target (47339).
+- **Arrows:** `TESObjectWEAP::Fire` (18102) asks the shooter (vfunc 0xA0) for the fire node's
+  place and angles; a fighter's are turned towards its aim after.
+- **Spells that fly** (aimed, fire and forget) are launched by ID 34450 (SE 33670), called from
+  `MagicCaster::UpdateImpl` and `MagicCaster::FindTargets`; other spells find their targets
+  around ID 34447's point. The origin is the caster's magic node (world), or without one its
+  position and half its height, then Actor vfunc 0x117 (the player's). In a fight the direction is
+  from there to the aim's point (418638, 47340). ID 34452 fills `Projectile::LaunchData` with
+  `useOrigin` false: the missile is then put at the caster's magic node in its first update
+  (44222, unless `kUseOrigin` or `kIsDual`), and a beam (`PBEA`, a lightning bolt) at it in every
+  update (`BeamProjectile::UpdateImpl`, 43749). `useOrigin` becomes the flag in ID 44100.
+- **A beam** is cast its whole length in its own world each update (speed FLT_MAX): it never
+  steps through a doorway as a missile does.
+
 ## Rendering a second view
 
 - **Volumetric lighting targets:** setting the quality (ID 100299 / 107016) frees the two 3D

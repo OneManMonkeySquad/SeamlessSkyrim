@@ -3,6 +3,7 @@
 #include "Hooks.h"
 #include "Portal/Havok.h"
 #include "Portal/NpcTravel.h"
+#include "Portal/Ranged.h"
 #include "Tune.h"
 
 #include <mutex>
@@ -44,8 +45,16 @@ namespace
 		float        halfHeight;
 	};
 
+	// Every space merged behind a door, open or shut.
+	struct Drawn
+	{
+		const RE::TESForm* space;
+		RE::NiTransform    fromDrawn;
+	};
+
 	std::shared_mutex    lock;
 	std::vector<Opening> openings;
+	std::vector<Drawn>   drawnSpaces;
 
 	// An observer and a target at an open doorway, for as long as this is held: on either side of
 	// it, or both in the space merged behind it.
@@ -170,19 +179,7 @@ namespace
 		return behindDepth <= kPassage || Clear(opening.behindWorld.get(), opening.toBehind * at(kPassage), opening.toBehind * behind, a_joined.fromHere ? 0 : a_group, behindTarget, a_trace);
 	}
 
-	// A part of an actor (Actor::CalculateLOSLocation, ID 37771) in its own space's coordinates. The
-	// engine's are where the actor's head and torso are drawn, which for a space merged behind a
-	// door is in the player's space, at the doorway.
-	RE::NiPoint3 PartOf(RE::Actor* a_actor, RE::ACTOR_LOS_LOCATION a_part, const RE::NiTransform* a_fromDrawn)
-	{
-		using Part = RE::ACTOR_LOS_LOCATION;
-		auto* middleHigh = a_actor->GetActorRuntimeData().currentProcess->middleHigh;
-		auto* node = !middleHigh || a_part == Part::kFeet ? nullptr : a_part == Part::kTorso ? middleHigh->torsoNode : middleHigh->headNode;
-		if (!node) {
-			return a_actor->CalculateLOSLocation(a_part);  // from its position
-		}
-		return a_fromDrawn ? *a_fromDrawn * node->world.translate : node->world.translate;
-	}
+	using Portal::Sight::PartOf;
 
 	// Actor::CalculateLOS (ID 37768) for an observer or a target in a space merged behind a door,
 	// where the engine's is wrong: it casts in the world the player is in (TES::Pick), between
@@ -278,6 +275,11 @@ namespace
 			// the door's cell may be gone.
 			auto* process = actor && door ? actor->GetActorRuntimeData().currentProcess : nullptr;
 			if (!process || !process->high || actor->IsDead() || actor->GetParentCell() != door->GetParentCell() || Portal::NpcTravel::Walking(actor.get())) {
+				continue;
+			}
+			// An archer or a mage near the door shoots through the doorway: walked through, it stood
+			// in front of its target with a bow in hand (Ranged).
+			if (Portal::Ranged::Shoots(actor.get())) {
 				continue;
 			}
 			logger::info("sight: {} goes through the door {:08X} after its target", actor->GetDisplayFullName(), doorID);
@@ -465,17 +467,82 @@ namespace Portal::Sight
 	void Update(const std::vector<Doorway>& a_doorways)
 	{
 		std::vector<Opening> now;
+		std::vector<Drawn>   drawn;
 		for (const auto& doorway : a_doorways) {
-			const auto& mapping = doorway.mapping;
+			drawn.push_back({ SpaceOf(doorway.behind), doorway.drawn.Invert() });
+			if (!doorway.mapping) {
+				continue;
+			}
+			const auto& mapping = *doorway.mapping;
 			now.push_back({ SpaceOf(doorway.here), SpaceOf(doorway.behind), doorway.hereDoor, doorway.behindDoor, RE::NiPointer<RE::bhkWorld>(doorway.here->GetbhkWorld()), RE::NiPointer<RE::bhkWorld>(doorway.behind->GetbhkWorld()),
 				doorway.here->GetRuntimeData().loadedData->encounterZone, doorway.behind->GetRuntimeData().loadedData->encounterZone, mapping.toLinked,
-				mapping.toLinked.Invert(), doorway.drawn.Invert(), mapping.sourceCenter, mapping.inward, mapping.halfWidth, mapping.halfHeight });
+				mapping.toLinked.Invert(), drawn.back().fromDrawn, mapping.sourceCenter, mapping.inward, mapping.halfWidth, mapping.halfHeight });
 		}
 		std::unique_lock held(lock);
 		openings.swap(now);
+		drawnSpaces.swap(drawn);
 	}
 
 	void UseDoors() { UseAskedDoors(); }
+
+	RE::NiPoint3 PartOf(RE::Actor* a_actor, RE::ACTOR_LOS_LOCATION a_part, const RE::NiTransform* a_fromDrawn)
+	{
+		using Part = RE::ACTOR_LOS_LOCATION;
+		auto* middleHigh = a_actor->GetActorRuntimeData().currentProcess->middleHigh;
+		auto* node = !middleHigh || a_part == Part::kFeet ? nullptr : a_part == Part::kTorso ? middleHigh->torsoNode : middleHigh->headNode;
+		if (!node) {
+			return a_actor->CalculateLOSLocation(a_part);  // from its position
+		}
+		return a_fromDrawn ? *a_fromDrawn * node->world.translate : node->world.translate;
+	}
+
+	std::optional<RE::NiTransform> FromDrawn(const RE::TESObjectREFR* a_ref)
+	{
+		const auto* cell = a_ref->GetParentCell();
+		if (!cell) {
+			return std::nullopt;
+		}
+		const auto*      space = SpaceOf(cell);
+		std::shared_lock held(lock);
+		const auto       found = std::ranges::find(drawnSpaces, space, &Drawn::space);
+		return found != drawnSpaces.end() ? std::optional(found->fromDrawn) : std::nullopt;
+	}
+
+	std::optional<Aim> AimOf(const RE::Actor* a_attacker, const RE::TESObjectREFR* a_target)
+	{
+		const auto* attackerCell = a_attacker->GetParentCell();
+		const auto* targetCell = a_target->GetParentCell();
+		if (!attackerCell || !targetCell) {
+			return std::nullopt;
+		}
+		const auto*      attackerSpace = SpaceOf(attackerCell);
+		const auto*      targetSpace = SpaceOf(targetCell);
+		std::shared_lock held(lock);
+		if (attackerSpace == targetSpace) {
+			const auto drawn = std::ranges::find(drawnSpaces, attackerSpace, &Drawn::space);
+			if (drawn == drawnSpaces.end()) {
+				return std::nullopt;
+			}
+			return Aim{ {}, drawn->fromDrawn, drawn->fromDrawn, true, false };
+		}
+		for (const auto& opening : openings) {
+			if (opening.here == attackerSpace && opening.behind == targetSpace) {
+				return Aim{ opening.toHere, {}, opening.fromDrawn, false, true };
+			}
+			if (opening.behind == attackerSpace && opening.here == targetSpace) {
+				return Aim{ opening.toBehind, opening.fromDrawn, {}, true, true };
+			}
+		}
+		return std::nullopt;
+	}
+
+	bool ClearAcross(RE::Actor* a_attacker, const RE::NiPoint3& a_from, const RE::NiPoint3& a_to, const RE::TESObjectREFR* a_target)
+	{
+		const auto joined = Find(SpaceOf(a_attacker->GetParentCell()), SpaceOf(a_target->GetParentCell()));
+		assert(joined && joined->across);
+		const auto& toTarget = joined->fromHere ? joined->opening->toBehind : joined->opening->toHere;
+		return SeesThrough(*joined, a_from, toTarget * a_to, GroupOf(a_attacker), a_target);
+	}
 
 	json Explain(RE::Actor* a_observer, RE::Actor* a_target)
 	{

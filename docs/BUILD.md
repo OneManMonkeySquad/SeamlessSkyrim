@@ -447,7 +447,8 @@ Frame rate:
   the last look, each sample ending in a frame `thread+<id>` (`--under "thread 56C4"`). Every
   thread is suspended once a sample round (~6 ms a round, the first ~30 ms after the start
   missed): the frames grow, so compare where the time goes, not how much. Threads sitting in a
-  wait (ntdll under KERNELBASE, win32u) are sampled too; drop them before pooling.
+  wait (ntdll under KERNELBASE, win32u) are sampled too; drop them before pooling. It answers
+  while the game is frozen: each thread's stack shows who waits for whom.
 - Bridge `actors`: every actor in the high process with its cell and position, also the street's
   seen from indoors (`refs_near` sees the player's cell only). Polled at 10 Hz it shows people
   walking or standing still (people moving in jumps showed up as still between steps of 100+ units).
@@ -456,7 +457,8 @@ Frame rate:
 - Bridge `sight`: the doorways open to sight, the last detections across one, `worked` (all
   detections so far; standing still means none run) and `detectionOn` (off after `tdetect`).
   `sight {ref}`: that actor's line of sight to the player step by step, and in a fight its
-  behaviour-tree nodes, what its group knows of its targets and its search.
+  behaviour-tree nodes, what its group knows of its targets and its search; under `ranged` what it
+  holds, the ranges it keeps and each aim (`P`, whether its line through the doorway is clear).
 - Bridge `capture_events {directory}` (`""` ends it): the 60-frame burst NpcTravel takes at each
   NPC it carries through a door is written there (`npc_NN`, for `frames_sheet`).
 - `tune` (bridge and tool): a number of the code changed while the game runs, for a value that
@@ -477,6 +479,16 @@ Frame rate:
   00015A2D with `hold`, at the door or at `[-1900, -420, 624]` heading 94 (400 units inside,
   facing the door), release, `trace_actor`. In a town the guards have a bandit first. Wolves
   can't use doors.
+- Archers and mages through a doorway: routes `pinewatch-archer-through-doorway` and
+  `pinewatch-mage-through-doorway`. The barbarian downstairs (0010DE80) fights whoever is let
+  loose in the front room and doesn't stay disabled: `console {command: "kill", ref: "0010DE80"}`.
+  `spawn {entry}` takes a leveled list's entry (LCharWarlockFire 3: Firebolt and Fireball;
+  LCharWarlockIce 0: Frostbite, 3: Ice Spike; LCharWarlockStorm 3: Lightning Bolt); any bridge
+  command's reference can be `"last"`, whom `spawn` placed last. After a `script_events` call each
+  hit is logged (`bridge: hit {target} by {attacker} with '{weapon or spell}'`), for a route's
+  `logPresent`.
+- A route's `doors {force}` is put back when the route ends: steps sent in a second `run_route`
+  find the door shut.
 - Shots through a doorway: route `belethors-shots-through-doorway`. Bridge `fire` launches one
   (options in `Commands.cpp`; `behind` starts it in the room behind a door, and needs a `shooter`
   there: the launch casts from the shooter), `shots` lists every shot (cell, where its 3D hangs)

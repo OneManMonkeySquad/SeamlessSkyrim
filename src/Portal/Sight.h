@@ -17,17 +17,41 @@ namespace Portal::Sight
 
 	struct Doorway
 	{
-		RE::TESObjectCELL* here;     // a cell of the player's space
-		RE::TESObjectCELL* behind;   // a cell of the space merged behind the door
-		RE::FormID         hereDoor;
-		RE::FormID         behindDoor;
-		Doors::Mapping     mapping;  // from the player's space
-		RE::NiTransform    drawn;    // the space behind: its own coordinates to where it is drawn
+		RE::TESObjectCELL*            here;     // a cell of the player's space
+		RE::TESObjectCELL*            behind;   // a cell of the space merged behind the door
+		RE::FormID                    hereDoor;
+		RE::FormID                    behindDoor;
+		std::optional<Doors::Mapping> mapping;  // from the player's space, while the door stands open
+		RE::NiTransform               drawn;    // the space behind: its own coordinates to where it is drawn
 	};
-	// Main thread, every frame: the merged doorways whose doors stand open.
+	// Main thread, every frame: the merged doorways, open or shut.
 	void Update(const std::vector<Doorway>& a_doorways);
 	// Main thread, before NpcTravel::Update: the fighters at a doorway go through after their target.
 	void UseDoors();
+
+	// A space merged behind a door is drawn somewhere else than where it is, and with it the 3D of
+	// its people: every node of theirs (head, hands, bow) is where they are drawn. Where a_ref is
+	// drawn to where it is, for one in such a space. Any thread.
+	[[nodiscard]] std::optional<RE::NiTransform> FromDrawn(const RE::TESObjectREFR* a_ref);
+	// a_part of a_actor in its own space's coordinates: its head and torso nodes as drawn, mapped by
+	// a_fromDrawn (none: where they are drawn), else worked out from its position.
+	[[nodiscard]] RE::NiPoint3 PartOf(RE::Actor* a_actor, RE::ACTOR_LOS_LOCATION a_part, const RE::NiTransform* a_fromDrawn);
+
+	// A fighter and whom it aims at, where the engine's aim can't work them out by itself: on either
+	// side of an open doorway, or both in a space merged behind a door.
+	struct Aim
+	{
+		RE::NiTransform toAttacker;         // the target's coordinates to where the attacker sees it
+		RE::NiTransform attackerFromDrawn;  // identity unless its space is merged behind a door
+		RE::NiTransform targetFromDrawn;
+		bool            attackerDrawn;
+		bool            across;
+	};
+	[[nodiscard]] std::optional<Aim> AimOf(const RE::Actor* a_attacker, const RE::TESObjectREFR* a_target);
+	// a_attacker across an open doorway from a_target: nothing but a_target stands on the line from
+	// a_from to a_to (both in the attacker's coordinates, a_to where it sees the target), in either
+	// side's own world.
+	[[nodiscard]] bool ClearAcross(RE::Actor* a_attacker, const RE::NiPoint3& a_from, const RE::NiPoint3& a_to, const RE::TESObjectREFR* a_target);
 
 	// Tests: the doorways, and the last detections worked out across one.
 	json Status();

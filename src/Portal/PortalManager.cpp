@@ -23,6 +23,7 @@
 #include "Portal/Travel.h"
 #include "Portal/RemoteCell.h"
 #include "Portal/ShapeSet.h"
+#include "Portal/Ranged.h"
 #include "Portal/ShotTravel.h"
 #include "Portal/Sight.h"
 #include "Portal/StreetLOD.h"
@@ -3225,6 +3226,7 @@ namespace Portal::Manager
 		Portal::CullingProcess::Install();
 		Portal::CameraLimit::Install();
 		Portal::Sight::Install();
+		Portal::Ranged::Install();
 		Portal::ShotTravel::Install();
 		Portal::StreetLOD::Install();
 		Portal::WaterReflections::Install();
@@ -3975,14 +3977,12 @@ namespace Portal::Manager
 			}
 			ItemTravel::Update(doorways, a_delta);
 			ShotTravel::Update(doorways);
-			std::vector<Sight::Doorway> open;
+			std::vector<Sight::Doorway> sides;
 			for (const auto& doorway : doorways) {
 				const auto mapping = doorway.open ? Doors::TryCompute(doorway.pair) : std::nullopt;
-				if (mapping) {
-					open.push_back({ here, doorway.space->Cell(), doorway.pair.sourceDoor, doorway.pair.linkedDoor, *mapping, doorway.space->Placed().toSource });
-				}
+				sides.push_back({ here, doorway.space->Cell(), doorway.pair.sourceDoor, doorway.pair.linkedDoor, mapping, doorway.space->Placed().toSource });
 			}
-			Sight::Update(open);
+			Sight::Update(sides);
 		}
 		// Not from a crossing (Travel's Update(0)): the engine's image space is the old space's still.
 		UpdateImageSpace(a_delta > 0.0f);

@@ -115,8 +115,23 @@ by hand through the passage (each world is closed behind its door), and on the m
 into the other side's cell and world, its position, velocity and heading mapped. There the engine
 flies it on: hits and damage as without a door. It is drawn and masked with the side it is in, on
 both while in the doorway. The plan's fallback, a copy launched on the other side, wasn't needed.
-- **Not done:** beams, flames and cones; someone standing in the passage isn't hit; NPC archers
-  and mages don't shoot across a doorway (their aim, `docs/future/FUNCTIONAL-PORTALS.md`).
+- **Not done:** beams, flames and cones; someone standing in the passage isn't hit.
+
+## Archers and mages across a doorway (`Ranged`)
+
+While an attacker's fight is updated (its combat controller, on a job thread) and it holds a bow,
+a crossbow or a spell whose missile flies, its target is taken where it is seen through the
+doorway (`Sight::AimOf`): the point aimed at (ID 47282), its predicted place (47309) and the offset
+the aim keeps (44396) are mapped into the attacker's space; the check that nothing is in the way
+(44389) is the line through the opening, cast in both worlds (`Sight::ClearAcross`); the range
+kept (49464, 49465) is worked out from the mapped place. Someone in a space merged behind a door
+is drawn elsewhere than where it is: its launch point (44398), an arrow's origin and angles
+(18102) and a spell's origin (34450) are taken back to where it is, and the spell is launched to
+keep to that origin (`useOrigin`; ENGINE.md). The shot then flies through the doorway
+(`ShotTravel`). Who holds such a weapon isn't walked through the doorway after its target
+(`Sight`); with a blade in hand it is.
+- **Not done:** lightning (a beam stops at the doorway; a storm mage is left standing inside);
+  shooting into a room not tried.
 
 ## Overview
 

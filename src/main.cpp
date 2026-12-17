@@ -37,6 +37,8 @@ namespace
 				AgentMode::InstallInputGuards();
 				AgentMode::InstallAutoLoad();
 			}
+			// Every hook's jump and moved entry comes out of it; out of room, SKSE stops the game.
+			logger::info("hooks: {} of {} trampoline bytes used", SKSE::GetTrampoline().allocated_size(), SKSE::GetTrampoline().capacity());
 			break;
 		// The spaces shown and kept behind doors stay attached while the game is saved: a save made
 		// so loads as one made with them let go (ENGINE.md, Cells and spaces), and letting them go
