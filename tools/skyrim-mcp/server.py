@@ -533,8 +533,22 @@ def game_quit(force: bool = False, timeout_seconds: float = 30) -> dict[str, Any
 
 @mcp.tool()
 def get_state() -> dict[str, Any]:
-    """Menus (main menu, loading, console, paused), player position/heading/cell/worldspace, walk status."""
+    """Menus (main menu, loading, console, paused), player position/heading/cell/worldspace, walk
+    status, and an open message box's text and buttons (`messageBox`)."""
     return bridge.call("state")
+
+
+@mcp.tool()
+def message_box(button: str | int | None = None) -> dict[str, Any]:
+    """The open modal box, which pauses the game: a message box (a new game's Survival Mode
+    question, the reload prompt after dying) or a tutorial's help (button "Exit"). Its menu, text
+    and buttons. With `button` (a button's text, any case, or its index), answer it as a click on
+    that button would; for a message box the reply has the box shown next, if any."""
+    if button is None:
+        return {"messageBox": bridge.call("state").get("messageBox")}
+    if isinstance(button, str) and button.isdigit():
+        button = int(button)
+    return bridge.call("message_box", button=button)
 
 
 @mcp.tool()
@@ -701,7 +715,9 @@ def brief(state: dict[str, Any]) -> str:
     cell = (player.get("cell") or {}).get("editorId") or (player.get("cell") or {}).get("id", "?")
     pos = ",".join(f"{v:.0f}" for v in player.get("pos", []))
     walk = (state.get("walk") or {}).get("status", "")
-    return f"{cell} ({pos}) heading {player.get('headingDeg', 0):.0f}" + (f", walk {walk}" if walk and walk != "idle" else "")
+    box = state.get("messageBox")
+    return (f"{cell} ({pos}) heading {player.get('headingDeg', 0):.0f}" + (f", walk {walk}" if walk and walk != "idle" else "")
+            + (f", message box '{box['text'][:80]}' {box['buttons']}" if box else ""))
 
 
 @mcp.tool()
@@ -785,12 +801,15 @@ def run_step(step: dict[str, Any]) -> str:
         return f"capturing {start_burst(route_capture / f'burst_{route_bursts:02}', int(arg))} frames"
     if kind == "check":
         return check_step(arg or {})
+    if kind == "answer":
+        answered = message_box(arg)
+        return f"answered '{answered['answered']}' to '{answered['text'][:60]}'"
     if kind == "bridge":
         # A bridge command with its arguments, e.g. {"cmd": "doors", "force": 1}: settings a route
         # needs that the console can't set.
         bridge.call(arg["cmd"], **{k: v for k, v in arg.items() if k != "cmd"})
         return f"bridge {arg['cmd']}"
-    raise ValueError(f"unknown step '{kind}' (load, place, walk, activate, console, heading, move, wait, frames, check, bridge)")
+    raise ValueError(f"unknown step '{kind}' (load, place, walk, activate, console, heading, move, wait, frames, check, bridge, answer)")
 
 
 # ---- checks and the test suite -------------------------------------------------------------
@@ -1100,7 +1119,8 @@ def route_save(name: str, steps: list[dict[str, Any]], note: str = "") -> dict[s
     {"load": save}, {"place": name}, {"walk": walk_to arguments}, {"activate": ref},
     {"console": command}, {"heading": degrees}, {"move": [x, y, z]}, {"wait": seconds},
     {"frames": n} (with run_route's capture: a burst of the next n frames, taken while the steps
-    after it run), {"check": {...}} (the scene checked, see run_suite)."""
+    after it run), {"check": {...}} (the scene checked, see run_suite), {"answer": button} (the
+    open message box answered, see message_box)."""
     routes = load_json(ROUTES_FILE)
     routes[name] = {"steps": steps, "note": note}
     store_json(ROUTES_FILE, routes)
@@ -1158,7 +1178,7 @@ def run_route(name: str = "", steps: list[dict[str, Any]] | None = None, grep: s
 def press_key(key: str, hold_ms: int = 80, repeat: int = 1, os_input: bool = False) -> dict[str, Any]:
     """Press a key in the game: handed to the game's own input through the bridge (no focus,
     works on the background desktop). In menus the keys act through the menu-mode control map:
-    "e" accepts a message box (Enter isn't mapped there), "esc" or "tab" cancels.
+    "esc" or "tab" cancels. A message box is answered with message_box, not keys.
 
     key: a name from the scan-code table (letters, digits, f1-f12, esc, enter, space, tab, shift,
     ctrl, alt, console, up/down/left/right) or a hex DirectInput scan code like "0x29".

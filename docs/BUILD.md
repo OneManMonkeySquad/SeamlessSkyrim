@@ -232,15 +232,27 @@ Scripts beside the MCP server (for loops, and commands with no MCP tool such as 
 
 `press_key` goes through the bridge (`key`): the plugin adds the press to the game's own input
 queue in its keyboard read, so it needs no focus and nothing reaches other windows. A key only
-does something in a menu where the menu-mode control map names it: `e` accepts a message box,
-`esc`/`tab` cancel; Enter isn't mapped there. The wait dialog (`t`) opens, but neither `e` nor
+does something in a menu where the menu-mode control map names it: `esc`/`tab` cancel; Enter
+isn't mapped there. The wait dialog (`t`) opens, but neither `e` nor
 `enter` starts the wait: a wait itself can't be driven yet. A conversation: `activate` the
 person (false straight after a `move`: wait a few seconds and repeat), `get_state` then has
 `menus` (every open menu) and `dialogue` (speaker, the topics on offer, the line being said);
 `e` picks the first topic, `down` didn't move the choice. Route
 `winterhold-frozen-hearth-walk-in-talk`. `os_input=true` falls back to Windows input (focuses
-the game). Message boxes from mods missing their DLL (MCM, OStim) pause the game after a load;
-`e` once per box.
+the game).
+
+A modal box pauses the game: a new game's Survival Mode question, the reload prompt after dying,
+boxes from mods missing their DLL (MCM, OStim), a tutorial's help ("Health Low" in a fight).
+`get_state` gives it as `messageBox` (menu, text, buttons; `brief` in route results names it), and
+`message_box(button)` answers it by a button's text or index (route step `{"answer": "No"}`). A
+message box is answered as its button would be (`MessageBoxMenu::SelectOption`): neither the
+bridge's arrow keys nor Windows input moved its selection, and `e` accepted nothing with no button
+selected. A tutorial's text is read off its movie's text fields; its only button, "Exit", is the
+`tab` key.
+
+`tgm` is a toggle that loading a save doesn't reset: a route that runs it after its `load` is
+mortal every other run in one session (the "Health Low" tutorial then paused Fort Greymoor's
+route). `player.setav health 100000` holds for each run.
 
 A leak per crossing or attach: process private bytes (`(Get-Process SkyrimSE).PrivateMemorySize64`)
 swing by ±100 MB between attaches, so tens of cycles (`portals_enable` false/true at a door, ~6 s
@@ -508,13 +520,13 @@ copied from the AE game's plugins folder, trainwreck, no Community Shaders). It 
   files) into `E:\Oldrim-1.5.97\Data\SKSE\Plugins`. `tools\build.ps1` deploys to AE only.
 - The MCP server drives it with `SKYRIM_GAME_DIR=E:\Oldrim-1.5.97` (set when the server starts;
   from a script: `SKYRIM_GAME_DIR=... PYTHONPATH=. uv run python script.py` in `tools/skyrim-mcp`).
-- The saves are AE saves and don't load in 1.5.97 (a crash after loading). Start from the main
-  menu with `coc`/`place_go`. A place whose cell is `Wilderness` (`understone-keep-front`) can't
-  be reached that way: `coc Wilderness` picks some cell of that name, here one without a
-  worldspace, and crashed; use `cow MarkarthWorld -44 0` and `move_to`.
-- A new game asks about Survival Mode after a minute and the prompt holds the player. With OS
-  input `press_key` didn't reach it in background mode (`game_window_mode("show")`, `right`,
-  `enter`, then back); the bridge's keys (`right`, then `e`) not tried on it yet.
+- The AE saves don't load in 1.5.97 (a crash after loading). `SeamlessTestSE-Riverwood` is a
+  1.5.97 save (a new game in Riverwood, past the Survival Mode question); otherwise start from
+  the main menu with `coc`/`place_go`. A place whose cell is `Wilderness`
+  (`understone-keep-front`) can't be reached that way: `coc Wilderness` picks some cell of that
+  name, here one without a worldspace, and crashed; use `cow MarkarthWorld -44 0` and `move_to`.
+- A new game asks about Survival Mode some seconds after the `coc` and the prompt holds the
+  player: `message_box("No")`.
 - Doors start locked in a new game (the Smelter Overseer's House): a locked door gets no portal
   from outside.
 - The user's mod list runs it through Mod Organizer 2 (`C:\Modding\MO2`, shortcut

@@ -113,6 +113,101 @@ namespace
 		};
 	}
 
+	// The texts a menu's movie shows, as its members list them.
+	void ShownTexts(const RE::GFxValue& a_object, std::vector<std::string>& a_out, int a_depth)
+	{
+		RE::GFxValue visible;
+		if (a_object.GetMember("_visible", &visible) && visible.IsBool() && !visible.GetBool()) {
+			return;
+		}
+		// Several members lead to the same field: the tutorial's text came 14 times.
+		if (RE::GFxValue text; a_object.GetMember("text", &text) && text.IsString() && *text.GetString() && std::ranges::find(a_out, text.GetString()) == a_out.end()) {
+			a_out.emplace_back(text.GetString());
+		}
+		if (a_depth == 0) {
+			return;
+		}
+		std::vector<RE::GFxValue> children;
+		a_object.VisitMembers([&](const char* a_name, const RE::GFxValue& a_value) {
+			// _parent, _root and _levelN lead back up.
+			if (a_name[0] != '_' && a_value.IsDisplayObject()) {
+				children.push_back(a_value);
+			}
+		});
+		for (const auto& child : children) {
+			ShownTexts(child, a_out, a_depth - 1);
+		}
+	}
+
+	// The modal box on screen, read rather than seen in a picture: a box pauses the game (a new
+	// game's survival mode prompt, the reload prompt after dying, a tutorial's help), and neither the
+	// bridge's keys nor Windows input moved a message box's selection.
+	json ShownMessageBox()
+	{
+		{
+			RE::BSSpinLockGuard guard(RE::MessageBoxMenu::GetQueueLock());
+			// The newest queued is the one shown.
+			if (auto* data = RE::MessageBoxMenu::GetCurrentMessageBoxData()) {
+				json buttons = json::array();
+				for (const auto& text : data->buttonText) {
+					buttons.push_back(text.c_str());
+				}
+				return { { "menu", RE::MessageBoxMenu::MENU_NAME }, { "text", data->bodyText.c_str() }, { "buttons", buttons } };
+			}
+		}
+		// A tutorial keeps its text only in its movie.
+		auto* ui = RE::UI::GetSingleton();
+		auto  tutorial = ui->IsMenuOpen(RE::TutorialMenu::MENU_NAME) ? ui->GetMenu(RE::TutorialMenu::MENU_NAME) : nullptr;
+		RE::GFxValue root;
+		if (!tutorial || !tutorial->uiMovie || !tutorial->uiMovie->GetVariable(&root, "_root")) {
+			return nullptr;
+		}
+		std::vector<std::string> texts;
+		ShownTexts(root, texts, 8);
+		std::string text;
+		for (const auto& line : texts) {
+			text += (text.empty() ? "" : "\n") + line;
+		}
+		return { { "menu", RE::TutorialMenu::MENU_NAME }, { "text", text }, { "buttons", json::array({ "Exit" }) } };
+	}
+
+	// Answers the box on screen as a click on `button` would: its index, or its text (any case).
+	json AnswerMessageBox(const json& a_args)
+	{
+		const auto shown = ShownMessageBox();
+		if (shown.is_null()) {
+			throw std::runtime_error("no message box is open");
+		}
+		const auto& buttons = shown["buttons"];
+		const auto& wanted = a_args.at("button");
+		std::size_t index = buttons.size();
+		if (wanted.is_number_integer()) {
+			index = wanted.get<std::size_t>();
+		} else {
+			const auto lower = [](std::string a_text) {
+				std::ranges::transform(a_text, a_text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+				return a_text;
+			};
+			const auto name = lower(wanted.get<std::string>());
+			for (std::size_t i = 0; i < buttons.size() && index == buttons.size(); ++i) {
+				if (lower(buttons[i].get<std::string>()) == name) {
+					index = i;
+				}
+			}
+		}
+		if (index >= buttons.size()) {
+			throw std::runtime_error(std::format("no button {} in '{}' (buttons: {})", wanted.dump(), shown["text"].get<std::string>(), buttons.dump()));
+		}
+		logger::info("bridge: message box '{}' answered '{}'", shown["text"].get<std::string>(), buttons[index].get<std::string>());
+		if (shown["menu"].get<std::string>() == RE::TutorialMenu::MENU_NAME) {
+			// Its Exit is the cancel key, which closes it a frame or two later.
+			AgentMode::QueueKey(0x0F, 1);
+			return { { "answered", buttons[index] }, { "text", shown["text"] } };
+		}
+		RE::MessageBoxMenu::SelectOption(static_cast<std::int32_t>(index));
+		return { { "answered", buttons[index] }, { "text", shown["text"] }, { "next", ShownMessageBox() } };
+	}
+
 	json State(const json&)
 	{
 		auto* ui = RE::UI::GetSingleton();
@@ -150,6 +245,9 @@ namespace
 				{ "waitingToAdvance", topics->waitingToAdvance },
 				{ "topics", offered },
 			};
+		}
+		if (auto box = ShownMessageBox(); !box.is_null()) {
+			state["messageBox"] = box;
 		}
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		auto* cell = player ? player->GetParentCell() : nullptr;
@@ -959,6 +1057,7 @@ namespace Bridge
 			// What scripts and sinks were told since the last {"reset": true} (EVENTS.md).
 			{ "script_events", { ScriptEventCounts } },
 			{ "state", { State } },
+			{ "message_box", { AnswerMessageBox } },
 			{ "console", { Console } },
 			{ "load_game", { LoadGame } },
 			{ "save_game", { SaveGame } },
