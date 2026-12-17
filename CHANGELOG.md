@@ -2,6 +2,8 @@
 
 ## Latest
 
+## 0.13.1
+
 - No black street for a moment on the first walk out of a building after loading a game
   (Image Based Lighting on).
 - No crash or freeze at the doors of a fort or keep whose rooms are seen through the doorway
