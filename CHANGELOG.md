@@ -2,6 +2,8 @@
 
 ## Latest
 
+## 0.14.0
+
 - **Arrows, bolts and spells like Firebolt fly through open doorways**, into the room or out to the
   street, and hit whoever is there.
 - **Archers and mages in a room shoot at you through its open doorway**, and keep their distance.
