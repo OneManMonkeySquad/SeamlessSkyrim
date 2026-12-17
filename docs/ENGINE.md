@@ -892,11 +892,15 @@ the end. These were expensive to find. Add new ones in the same change that need
 
 - **What straddles an interior's portals hangs in a node of its own** (the parent of each
   portal's `BSPortalSharedNode`, under the cell's sixth child). The main view leaves that node
-  out of a cell it culls; the rooms cull it through their portals. A merged interior hung in
-  another interior's room is culled as a plain subtree, which walks into that node, and its merged
-  rooms cull the shared nodes too (`RoomCullHook`): the shapes went into the main view's batches
-  twice, a batch's pass list ran in a circle and the game hung in `BSBatchRenderer::RenderBatches`
-  (ID 107642). While hung there the node is app-culled (`RemoteCell::Merge`).
+  out of a cell it culls; the rooms cull it through their portals. A merged interior's rooms cull
+  the shared nodes too (`RoomCullHook`). Any other walk that reaches one culls its shapes a second
+  time: they go into the view's batches twice, and a batch's pass list runs in a circle (a hang in
+  `BSBatchRenderer::RenderBatches`, ID 107642) or keeps freed passes (a crash in ID 107644 drawing
+  the sun's shadow map). Seen with a merged interior hung in another interior's room (culled as a
+  plain subtree), and with Fort Greymoor's prison merged into the world: in the frames after the
+  merge the main view's jobs and the shadow cascades' process (ID 414842) reached its shared nodes,
+  ignoring multibounds (by which path wasn't found). `MergedCull`'s per-object hook lets a merged
+  cell's `BSPortalSharedNode` be culled only from its room.
 - **The main view's cull** (ID 36643) doesn't walk the scene. It hands each loaded cell's 3D to
   jobs slot by slot, leaving out:
   - slots 0, 1 and 4;

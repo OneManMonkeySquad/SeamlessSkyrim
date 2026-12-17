@@ -108,6 +108,19 @@ namespace Portal::MergedCull
 			return IsMergedCellRoot(a_object) || (a_object->parent && (IsMergedCellRoot(a_object->parent) || IsMergedCellRoot(a_object->parent->parent)));
 		}
 
+		// Set on the thread of a merged room culling the shared geometry of its portals (RoomCullHook).
+		thread_local bool cullingShared = false;
+
+		bool UnderMergedCell(const RE::NiAVObject* a_object)
+		{
+			for (auto* up = a_object->parent; up; up = up->parent) {
+				if (IsMergedCellRoot(up)) {
+					return true;
+				}
+			}
+			return false;
+		}
+
 		// The occlusion planes and boxes of the player's space (the cliffs and walls around a door)
 		// know nothing of doorways, and a merged room lies behind them. The per-object cull (ID 76553,
 		// BSCullingProcess's Process) tests each object against the process's compound frustum,
@@ -123,6 +136,16 @@ namespace Portal::MergedCull
 			static void Thunk(RE::BSCullingProcess* a_process, RE::NiAVObject* a_object, std::int32_t a_alphaGroupIndex)
 			{
 				using Type = RE::BSCullingProcess::BSCPCullingType;
+				// What straddles a merged room's portals is the room's to cull (RoomCullHook), in the
+				// modes it does that in. The walk down the cell reached the same BSPortalSharedNode in
+				// some views too (the frames right after Fort Greymoor's prison was merged), and
+				// ignoring multibounds it culled the children a second time: their passes went into
+				// the view's lists twice, which then ran in a circle (the game froze) or kept freed
+				// passes (a crash drawing the sun's shadow map).
+				if (!cullingShared && mergedCellRootCount && (a_process->cullMode.get() == Type::kNormal || a_process->cullMode.get() == Type::kIgnoreMultiBounds) &&
+					netimmerse_cast<RE::BSPortalSharedNode*>(a_object) && UnderMergedCell(a_object)) {
+					return;
+				}
 				if (a_process->cullMode.get() != Type::kNormal || !mergedCellRootCount || !InMergedCell(a_object)) {
 					func(a_process, a_object, a_alphaGroupIndex);
 					return;
@@ -175,7 +198,9 @@ namespace Portal::MergedCull
 					const auto* owner = drawn(portal->entranceRoom) ? portal->entranceRoom : portal->exitRoom;
 					if (owner == a_room) {
 						static REL::Relocation<void (*)(RE::NiAVObject*, RE::NiCullingProcess&, std::uint32_t)> cull{ REL::RelocationID(68916, 70267) };
+						cullingShared = true;
 						cull(shared, a_process, static_cast<std::uint32_t>(a_alphaGroupIndex));
+						cullingShared = false;
 					}
 				}
 				process.cullMode = mode;

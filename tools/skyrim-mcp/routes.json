@@ -1102,6 +1102,69 @@
       }
     ]
   },
+  "fort-greymoor-door-use-in": {
+    "note": "Fort Greymoor (AE, Precision loaded): from the prison's door (00035A72) to the fort's double door (00015DD1), use it and walk into FortGreymoor01. Was (2026-12-17): crash to desktop on using the door, in the main view's shadow maps (BSBatchRenderer::SetupAndDrawPass, ID 107644 + 0x8A: a render pass whose shader is freed memory). Or a freeze at the prison's door (a render pass list in a circle). Both from what straddles the prison's (and the fort's) rooms being culled twice right after they were merged. A user's crash on entering Fort Greymoor (SE 1.5.97, native, Precision) may be the same. The bandits attack: health raised, not tgm, which a second run in the same session turns off.",
+    "steps": [
+      {
+        "load": "SeamlessTestWhiterunGateOutside"
+      },
+      {
+        "console": "player.setav health 100000"
+      },
+      {
+        "console": "player.moveto 00035A72"
+      },
+      {
+        "wait": 8
+      },
+      {
+        "move": [
+          -13858,
+          -7890,
+          -5490
+        ]
+      },
+      {
+        "heading": 297.8
+      },
+      {
+        "wait": 6
+      },
+      {
+        "walk": {
+          "pos": [
+            -14450,
+            -7580
+          ],
+          "stop_distance": 40,
+          "timeout_seconds": 20
+        }
+      },
+      {
+        "activate": "00015DD1"
+      },
+      {
+        "walk": {
+          "pos": [
+            -14800,
+            -7390
+          ],
+          "stop_distance": 40,
+          "timeout_seconds": 20
+        }
+      },
+      {
+        "wait": 4
+      },
+      {
+        "check": {
+          "cell": "FortGreymoor01",
+          "name": "in-fort",
+          "scene": false
+        }
+      }
+    ]
+  },
   "fort-greymoor-trapdoor-into-merged-prison": {
     "note": "Fort Greymoor: at the wooden door (00035A72) until the prison (FortGreymoor02) is merged into the world, then straight up to the tower's trapdoor (00051053, lies flat: an ordinary door) into the same prison and use it. Was: a black screen for good (the prison's cell, just made the player's by the engine, detached by the release on arrival; the frame's jobs waited forever for its update's event 13). Now: the prison let go before the trip, the player arrives in it.",
     "steps": [
@@ -1152,7 +1215,7 @@
         "wait": 5
       },
       {
-        "console": "tgm"
+        "console": "player.setav health 100000"
       },
       {
         "console": "cow Tamriel 44 -31"
@@ -1203,7 +1266,7 @@
         "wait": 5
       },
       {
-        "console": "tgm"
+        "console": "player.setav health 100000"
       },
       {
         "console": "coc HelgenKeep01"
