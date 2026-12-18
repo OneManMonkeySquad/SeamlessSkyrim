@@ -2024,6 +2024,9 @@ namespace Bridge
 				 }
 				 return json{ { "frames", frames } };
 			 } } },
+			// Seconds of what the game shows, at half size, written while it runs: for a video or
+			// GIF of a feature rather than a frame-by-frame look (capture_frames).
+			{ "record", { FrameHooks::Record } },
 			// The first frames of every crossing and merge from now on, each in a folder of its own
 			// under `directory`; without one, or with an empty one, off.
 			{ "capture_events", { [](const json& a) {

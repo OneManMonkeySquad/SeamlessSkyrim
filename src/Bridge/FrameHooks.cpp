@@ -12,6 +12,10 @@
 #include "Portal/PortalRender.h"
 #include "Portal/Travel.h"
 
+#include <condition_variable>
+#include <deque>
+#include <thread>
+
 #include <d3d11.h>
 #include <dxgi.h>
 #include <wincodec.h>
@@ -181,6 +185,244 @@ namespace
 		}
 		logger::info("frames: {} saved to {}", sequence.frames.size(), Paths::Utf8(sequence.directory));
 		sequence = {};
+	}
+
+	// ---- record -----------------------------------------------------------------------------
+
+	// Record: seconds of what the game shows, for a video of a feature. Unlike a burst it can't
+	// hold the frames until the end, nor stall the game to write them: each is shrunk on the GPU
+	// (a mip chain), read back a few captures later when its copy is long done, and written by a
+	// thread of its own.
+	struct RecordedFrame
+	{
+		std::wstring              path;
+		WICPixelFormatGUID        format;
+		UINT                      width = 0;
+		UINT                      height = 0;
+		std::vector<std::uint8_t> pixels;  // rows of width * 4 bytes
+	};
+
+	struct RecordWriter
+	{
+		std::mutex                lock;
+		std::condition_variable   wake;
+		std::deque<RecordedFrame> queue;
+		bool                      closed = false;
+		std::atomic<int>          written = 0;
+		std::atomic<bool>         done = false;
+	};
+
+	void WriteJpeg(IWICImagingFactory* a_factory, RecordedFrame& a_frame)
+	{
+		Microsoft::WRL::ComPtr<IWICBitmap> bitmap;
+		HRESULT result = a_factory->CreateBitmapFromMemory(a_frame.width, a_frame.height, a_frame.format, a_frame.width * 4,
+			static_cast<UINT>(a_frame.pixels.size()), a_frame.pixels.data(), bitmap.GetAddressOf());
+		SEAMLESS_ASSERT(SUCCEEDED(result));
+		// JPEG holds 24-bit BGR only: the back buffer may be 10-bit.
+		Microsoft::WRL::ComPtr<IWICFormatConverter> converter;
+		result = a_factory->CreateFormatConverter(converter.GetAddressOf());
+		SEAMLESS_ASSERT(SUCCEEDED(result));
+		result = converter->Initialize(bitmap.Get(), GUID_WICPixelFormat24bppBGR, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom);
+		SEAMLESS_ASSERT(SUCCEEDED(result));
+		Microsoft::WRL::ComPtr<IWICStream> stream;
+		result = a_factory->CreateStream(stream.GetAddressOf());
+		SEAMLESS_ASSERT(SUCCEEDED(result));
+		result = stream->InitializeFromFilename(a_frame.path.c_str(), GENERIC_WRITE);
+		SEAMLESS_ASSERT(SUCCEEDED(result));
+		Microsoft::WRL::ComPtr<IWICBitmapEncoder> encoder;
+		result = a_factory->CreateEncoder(GUID_ContainerFormatJpeg, nullptr, encoder.GetAddressOf());
+		SEAMLESS_ASSERT(SUCCEEDED(result));
+		result = encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache);
+		SEAMLESS_ASSERT(SUCCEEDED(result));
+		Microsoft::WRL::ComPtr<IWICBitmapFrameEncode> frame;
+		Microsoft::WRL::ComPtr<IPropertyBag2>         options;
+		result = encoder->CreateNewFrame(frame.GetAddressOf(), options.GetAddressOf());
+		SEAMLESS_ASSERT(SUCCEEDED(result));
+		// The frames are cut and scaled again into a video or GIF: WIC's default quality loses
+		// the dark of a doorway's edges to blocks.
+		PROPBAG2 quality{};
+		quality.pstrName = const_cast<LPOLESTR>(L"ImageQuality");
+		VARIANT value{};
+		value.vt = VT_R4;
+		value.fltVal = 0.95f;
+		result = options->Write(1, &quality, &value);
+		SEAMLESS_ASSERT(SUCCEEDED(result));
+		result = frame->Initialize(options.Get());
+		SEAMLESS_ASSERT(SUCCEEDED(result));
+		result = frame->SetSize(a_frame.width, a_frame.height);
+		SEAMLESS_ASSERT(SUCCEEDED(result));
+		WICPixelFormatGUID format = GUID_WICPixelFormat24bppBGR;
+		result = frame->SetPixelFormat(&format);
+		SEAMLESS_ASSERT(SUCCEEDED(result));
+		result = frame->WriteSource(converter.Get(), nullptr);
+		SEAMLESS_ASSERT(SUCCEEDED(result));
+		result = frame->Commit();
+		SEAMLESS_ASSERT(SUCCEEDED(result));
+		result = encoder->Commit();
+		SEAMLESS_ASSERT(SUCCEEDED(result));
+	}
+
+	void WriteRecordedFrames(std::shared_ptr<RecordWriter> a_writer, std::wstring a_directory)
+	{
+		const HRESULT coInit = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+		Microsoft::WRL::ComPtr<IWICImagingFactory> factory;
+		const HRESULT made = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(factory.GetAddressOf()));
+		SEAMLESS_ASSERT(SUCCEEDED(made));
+		for (;;) {
+			RecordedFrame frame;
+			{
+				std::unique_lock lock(a_writer->lock);
+				a_writer->wake.wait(lock, [&] { return a_writer->closed || !a_writer->queue.empty(); });
+				if (a_writer->queue.empty()) {
+					break;
+				}
+				frame = std::move(a_writer->queue.front());
+				a_writer->queue.pop_front();
+			}
+			WriteJpeg(factory.Get(), frame);
+			++a_writer->written;
+		}
+		factory.Reset();
+		if (SUCCEEDED(coInit)) {
+			CoUninitialize();
+		}
+		logger::info("record: {} frames saved to {}", a_writer->written.load(), Paths::Utf8(a_directory));
+		a_writer->done = true;
+	}
+
+	struct Recording
+	{
+		struct Slot
+		{
+			Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
+			std::wstring                            path;  // empty: holds no frame
+		};
+
+		std::wstring                                     directory;
+		std::chrono::steady_clock::time_point            start;
+		double                                           periodMs = 0.0;
+		double                                           endMs = 0.0;
+		double                                           nextMs = 0.0;
+		UINT                                             mip = 1;
+		WICPixelFormatGUID                               format{};
+		Microsoft::WRL::ComPtr<ID3D11Texture2D>          chain;  // the back buffer's size, with its mips
+		Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> chainView;
+		// A slot is read back when its turn comes again: by then its copy is three captures old.
+		std::array<Slot, 4>           slots;
+		int                           taken = 0;
+		std::shared_ptr<RecordWriter> writer;
+	};
+	std::optional<Recording>      recording;   // under captureLock
+	std::shared_ptr<RecordWriter> lastWriter;  // under captureLock; outlives its recording until written
+
+	void ReadRecordedFrame(ID3D11DeviceContext* a_context, Recording& a_recording, Recording::Slot& a_slot)
+	{
+		D3D11_TEXTURE2D_DESC desc{};
+		a_slot.texture->GetDesc(&desc);
+		D3D11_MAPPED_SUBRESOURCE map{};
+		const HRESULT mapped = a_context->Map(a_slot.texture.Get(), 0, D3D11_MAP_READ, 0, &map);
+		SEAMLESS_ASSERT(SUCCEEDED(mapped));
+		RecordedFrame frame{ std::exchange(a_slot.path, {}), a_recording.format, desc.Width, desc.Height, std::vector<std::uint8_t>(std::size_t(desc.Width) * 4 * desc.Height) };
+		for (UINT y = 0; y < desc.Height; ++y) {
+			std::memcpy(frame.pixels.data() + std::size_t(y) * desc.Width * 4, static_cast<const std::uint8_t*>(map.pData) + std::size_t(y) * map.RowPitch, desc.Width * 4);
+		}
+		a_context->Unmap(a_slot.texture.Get(), 0);
+		{
+			std::scoped_lock lock(a_recording.writer->lock);
+			a_recording.writer->queue.push_back(std::move(frame));
+		}
+		a_recording.writer->wake.notify_one();
+	}
+
+	void StartRecording(Recording& a_recording, ID3D11Device* a_device, const D3D11_TEXTURE2D_DESC& a_backBuffer)
+	{
+		switch (a_backBuffer.Format) {
+		case DXGI_FORMAT_R8G8B8A8_UNORM:
+			a_recording.format = GUID_WICPixelFormat32bppRGBA;
+			break;
+		case DXGI_FORMAT_B8G8R8A8_UNORM:
+			a_recording.format = GUID_WICPixelFormat32bppBGRA;
+			break;
+		case DXGI_FORMAT_R10G10B10A2_UNORM:
+			a_recording.format = GUID_WICPixelFormat32bppRGBA1010102;
+			break;
+		default:
+			SEAMLESS_ASSERT(false && "record: back buffer format without a WIC pixel format");
+		}
+		D3D11_TEXTURE2D_DESC chain = a_backBuffer;
+		chain.MipLevels = a_recording.mip + 1;
+		chain.ArraySize = 1;
+		chain.SampleDesc = { 1, 0 };
+		chain.Usage = D3D11_USAGE_DEFAULT;
+		chain.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+		chain.CPUAccessFlags = 0;
+		chain.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+		HRESULT result = a_device->CreateTexture2D(&chain, nullptr, a_recording.chain.GetAddressOf());
+		SEAMLESS_ASSERT(SUCCEEDED(result));
+		result = a_device->CreateShaderResourceView(a_recording.chain.Get(), nullptr, a_recording.chainView.GetAddressOf());
+		SEAMLESS_ASSERT(SUCCEEDED(result));
+		D3D11_TEXTURE2D_DESC staging = chain;
+		staging.Width = std::max(1u, a_backBuffer.Width >> a_recording.mip);
+		staging.Height = std::max(1u, a_backBuffer.Height >> a_recording.mip);
+		staging.MipLevels = 1;
+		staging.Usage = D3D11_USAGE_STAGING;
+		staging.BindFlags = 0;
+		staging.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+		staging.MiscFlags = 0;
+		for (auto& slot : a_recording.slots) {
+			result = a_device->CreateTexture2D(&staging, nullptr, slot.texture.GetAddressOf());
+			SEAMLESS_ASSERT(SUCCEEDED(result));
+		}
+		logger::info("record: {}x{} of {}x{} (format {}) to {}", staging.Width, staging.Height, a_backBuffer.Width, a_backBuffer.Height,
+			static_cast<int>(a_backBuffer.Format), Paths::Utf8(a_recording.directory));
+	}
+
+	void TakeRecordingFrame(IDXGISwapChain* a_swapChain)
+	{
+		auto&        rec = *recording;
+		const double now = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rec.start).count();
+		Microsoft::WRL::ComPtr<ID3D11Texture2D> backBuffer;
+		const HRESULT got = a_swapChain->GetBuffer(0, IID_PPV_ARGS(backBuffer.GetAddressOf()));
+		SEAMLESS_ASSERT(SUCCEEDED(got));
+		Microsoft::WRL::ComPtr<ID3D11Device>        device;
+		Microsoft::WRL::ComPtr<ID3D11DeviceContext> context;
+		backBuffer->GetDevice(device.GetAddressOf());
+		device->GetImmediateContext(context.GetAddressOf());
+		if (!rec.chain) {
+			D3D11_TEXTURE2D_DESC desc{};
+			backBuffer->GetDesc(&desc);
+			StartRecording(rec, device.Get(), desc);
+		}
+		const bool ending = now >= rec.endMs;
+		if (!ending && now >= rec.nextMs) {
+			auto& slot = rec.slots[rec.taken % rec.slots.size()];
+			if (!slot.path.empty()) {
+				ReadRecordedFrame(context.Get(), rec, slot);
+			}
+			context->CopySubresourceRegion(rec.chain.Get(), 0, 0, 0, 0, backBuffer.Get(), 0, nullptr);
+			context->GenerateMips(rec.chainView.Get());
+			context->CopySubresourceRegion(slot.texture.Get(), 0, 0, 0, 0, rec.chain.Get(), rec.mip, nullptr);
+			slot.path = std::format(L"{}\\frame_{:05}_{:07.0f}.jpg", rec.directory, rec.taken, now);
+			++rec.taken;
+			// Paced by the clock rather than by the frame before, so the frames stand at even times
+			// for a video; after a hitch the next frame is taken at once.
+			rec.nextMs = std::max(rec.nextMs + rec.periodMs, now);
+		}
+		if (ending) {
+			for (std::size_t i = 0; i < rec.slots.size(); ++i) {
+				auto& slot = rec.slots[(rec.taken + i) % rec.slots.size()];
+				if (!slot.path.empty()) {
+					ReadRecordedFrame(context.Get(), rec, slot);
+				}
+			}
+			{
+				std::scoped_lock lock(rec.writer->lock);
+				rec.writer->closed = true;
+			}
+			rec.writer->wake.notify_one();
+			logger::info("record: {} frames taken in {:.1f} s", rec.taken, now / 1000.0);
+			recording.reset();
+		}
 	}
 
 	using Present_t = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, UINT, UINT);
@@ -392,6 +634,9 @@ namespace
 			if (frameSequence.left > 0) {
 				TakeSequenceFrame(a_swapChain);
 			}
+			if (recording) {
+				TakeRecordingFrame(a_swapChain);
+			}
 		}
 		if (request) {
 			// Before Present: afterwards a flip-model back buffer's contents are undefined.
@@ -502,6 +747,35 @@ namespace FrameHooks
 		// Takes over from a run still being taken, whose frames are dropped.
 		frameSequence = { a_directory, a_frames, std::chrono::steady_clock::now() };
 		return true;
+	}
+
+	json Record(const json& a_args)
+	{
+		std::scoped_lock lock(captureLock);
+		if (a_args.contains("directory")) {
+			if (recording) {
+				throw std::runtime_error("already recording");
+			}
+			if (!originalPresent) {
+				throw std::runtime_error("screenshot hook not installed");
+			}
+			const std::filesystem::path directory(a_args.at("directory").get<std::string>());
+			std::filesystem::create_directories(directory);
+			auto& rec = recording.emplace();
+			rec.directory = directory.wstring();
+			rec.start = std::chrono::steady_clock::now();
+			rec.periodMs = 1000.0 / a_args.value("fps", 30.0);
+			rec.endMs = a_args.value("seconds", 10.0) * 1000.0;
+			rec.mip = a_args.value("mip", 1u);
+			rec.writer = std::make_shared<RecordWriter>();
+			lastWriter = rec.writer;
+			std::thread(WriteRecordedFrames, rec.writer, rec.directory).detach();
+		}
+		if (a_args.value("stop", false) && recording) {
+			recording->endMs = 0.0;
+		}
+		return { { "recording", recording.has_value() }, { "taken", recording ? recording->taken : 0 },
+			{ "written", lastWriter ? lastWriter->written.load() : 0 }, { "done", lastWriter && lastWriter->done } };
 	}
 
 	// Main thread only, like the crossings and merges that read them.

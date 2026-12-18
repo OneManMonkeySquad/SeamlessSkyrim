@@ -35,6 +35,9 @@ namespace FrameHooks
 	// falls between screenshots, which are taken one at a time and slowly. False without the
 	// Present hook.
 	bool CaptureFrames(const std::wstring& a_directory, int a_frames);
+	// For a video of a feature: {directory, seconds, fps (30), mip (1: half size)} starts one;
+	// {stop: true} ends it early. Returns how far it is: frames taken, written, done.
+	json Record(const json& a_args);
 	// While a directory is set (SetEventCapture, or SEAMLESS_TRAVEL_CAPTURE=<dir> at launch):
 	// CaptureFrames into <dir>\<a_event>_<n>, for every crossing and merge. An event during
 	// another's frames makes that run longer instead of starting one of its own.

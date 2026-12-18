@@ -1298,6 +1298,579 @@
       }
     ]
   },
+  "gif-bannered-mare-npcs-walk-in": {
+    "note": "GIF: at the foot of the Bannered Mare's steps at 19:48, timescale 60: people walk up and in through the door, seen inside (make_gif.py --from 11800 --to 19500 --crop 0.08,0,0.62,0.92; who comes and when varies). The HUD shows unless hidden first (console `tm`, once per game session).",
+    "steps": [
+      {
+        "load": "SeamlessTestBelethors"
+      },
+      {
+        "wait": 4
+      },
+      {
+        "bridge": {
+          "cmd": "key",
+          "code": 19
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            0,
+            -900
+          ],
+          "stop_distance": 40,
+          "timeout_seconds": 20
+        }
+      },
+      {
+        "wait": 2
+      },
+      {
+        "place": "bannered-mare-steps"
+      },
+      {
+        "console": "player.setangle x -10"
+      },
+      {
+        "console": "set gamehour to 19.8"
+      },
+      {
+        "console": "set timescale to 60"
+      },
+      {
+        "wait": 2
+      },
+      {
+        "record": 32
+      },
+      {
+        "wait": 32
+      },
+      {
+        "console": "set timescale to 20"
+      }
+    ]
+  },
+  "gif-bannered-mare-rain-walk-out": {
+    "note": "GIF: out of the Bannered Mare into the storm, the rainy market seen through the doorway first (make_gif.py --from 500 --to 9000). The HUD shows unless hidden first (console `tm`, once per game session).",
+    "steps": [
+      {
+        "load": "SeamlessTestRainBanneredMare"
+      },
+      {
+        "wait": 8
+      },
+      {
+        "activate": "00016072"
+      },
+      {
+        "move": [
+          -128,
+          -900,
+          68
+        ]
+      },
+      {
+        "heading": 180
+      },
+      {
+        "console": "player.setangle x 0"
+      },
+      {
+        "wait": 3
+      },
+      {
+        "record": 11
+      },
+      {
+        "wait": 1.0
+      },
+      {
+        "walk": {
+          "pos": [
+            -128,
+            -1500
+          ],
+          "stop_distance": 30,
+          "timeout_seconds": 10
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            25353,
+            -7760
+          ],
+          "stop_distance": 40,
+          "timeout_seconds": 5
+        }
+      },
+      {
+        "wait": 2.0
+      }
+    ]
+  },
+  "gif-belethors-throw-in": {
+    "note": "GIF: three cabbages thrown from the street into Belethor's through its door (make_gif.py --from 300 --to 7500 --crop 0.22,0,0.56,0.84). The HUD shows unless hidden first (console `tm`, once per game session).",
+    "steps": [
+      {
+        "load": "SeamlessTestBelethors"
+      },
+      {
+        "bridge": {
+          "cmd": "doors",
+          "force": 1
+        }
+      },
+      {
+        "wait": 5
+      },
+      {
+        "bridge": {
+          "cmd": "key",
+          "code": 19
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            0,
+            -900
+          ],
+          "stop_distance": 40,
+          "timeout_seconds": 20
+        }
+      },
+      {
+        "place": "belethors-doorway-axis"
+      },
+      {
+        "console": "player.setangle x 3"
+      },
+      {
+        "wait": 4
+      },
+      {
+        "record": 9
+      },
+      {
+        "wait": 0.8
+      },
+      {
+        "bridge": {
+          "ahead": 40,
+          "base": "00064B3F",
+          "cmd": "item",
+          "up": 95
+        }
+      },
+      {
+        "wait": 0.35
+      },
+      {
+        "bridge": {
+          "cmd": "item",
+          "ref": "last",
+          "velocity": [
+            -470,
+            -360,
+            250
+          ]
+        }
+      },
+      {
+        "wait": 1.1
+      },
+      {
+        "bridge": {
+          "ahead": 40,
+          "base": "00064B3F",
+          "cmd": "item",
+          "up": 95
+        }
+      },
+      {
+        "wait": 0.35
+      },
+      {
+        "bridge": {
+          "cmd": "item",
+          "ref": "last",
+          "velocity": [
+            -500,
+            -330,
+            230
+          ]
+        }
+      },
+      {
+        "wait": 1.1
+      },
+      {
+        "bridge": {
+          "ahead": 40,
+          "base": "00064B3F",
+          "cmd": "item",
+          "up": 95
+        }
+      },
+      {
+        "wait": 0.35
+      },
+      {
+        "bridge": {
+          "cmd": "item",
+          "ref": "last",
+          "velocity": [
+            -460,
+            -375,
+            270
+          ]
+        }
+      },
+      {
+        "wait": 1.1
+      },
+      {
+        "wait": 2.5
+      }
+    ]
+  },
+  "gif-belethors-walk-out": {
+    "note": "GIF: out of Belethor's into Whiterun's market, the street seen through the open door first (make_gif.py --from 600 --to 9000). The key step sheathes the axe drawn in the save. The HUD shows unless hidden first (console `tm`, once per game session).",
+    "steps": [
+      {
+        "load": "SeamlessTestBelethors"
+      },
+      {
+        "wait": 6
+      },
+      {
+        "bridge": {
+          "cmd": "key",
+          "code": 19
+        }
+      },
+      {
+        "move": [
+          -106,
+          -421,
+          68
+        ]
+      },
+      {
+        "heading": 167.5
+      },
+      {
+        "console": "player.setangle x 0"
+      },
+      {
+        "wait": 3
+      },
+      {
+        "record": 10
+      },
+      {
+        "wait": 1.0
+      },
+      {
+        "walk": {
+          "pos": [
+            0,
+            -900
+          ],
+          "stop_distance": 40,
+          "timeout_seconds": 20
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            24494,
+            -8000
+          ],
+          "stop_distance": 30,
+          "timeout_seconds": 10
+        }
+      },
+      {
+        "wait": 1.5
+      }
+    ]
+  },
+  "gif-dragonsreach-walk-in": {
+    "note": "GIF: on Dragonsreach's porch on the doors' axis at 10:00, the hall seen through them, walked into (make_gif.py --to 9500). The HUD shows unless hidden first (console `tm`, once per game session).",
+    "steps": [
+      {
+        "load": "SeamlessTestBelethors"
+      },
+      {
+        "wait": 4
+      },
+      {
+        "bridge": {
+          "cmd": "key",
+          "code": 19
+        }
+      },
+      {
+        "console": "player.moveto 0001A704"
+      },
+      {
+        "wait": 3
+      },
+      {
+        "move": [
+          26900,
+          289,
+          -1700
+        ]
+      },
+      {
+        "heading": 45
+      },
+      {
+        "console": "set gamehour to 10"
+      },
+      {
+        "console": "player.setangle x 0"
+      },
+      {
+        "wait": 6
+      },
+      {
+        "record": 12
+      },
+      {
+        "wait": 1.0
+      },
+      {
+        "walk": {
+          "pos": [
+            27678,
+            1007
+          ],
+          "timeout_seconds": 12
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            0,
+            400
+          ],
+          "stop_distance": 30,
+          "timeout_seconds": 3
+        }
+      },
+      {
+        "wait": 1.0
+      }
+    ]
+  },
+  "gif-pinewatch-mage-casts-out": {
+    "note": "GIF: a fire mage in Pinewatch's front room casts out through the open door at the player on the porch (make_gif.py --from 5000 --to 11300 --crop 0.2,0,0.6,0.9). Loaded at launch, the doorway once showed sky instead of the room (KNOWN-ISSUES): load it again. The HUD shows unless hidden first (console `tm`, once per game session).",
+    "steps": [
+      {
+        "load": "SeamlessTestPinewatchDoor"
+      },
+      {
+        "bridge": {
+          "cmd": "doors",
+          "force": 1
+        }
+      },
+      {
+        "wait": 9
+      },
+      {
+        "console": "player.setav health 5000"
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "kill",
+          "ref": "0010DE80"
+        }
+      },
+      {
+        "bridge": {
+          "at": "00015A2D",
+          "base": "LCharWarlockFire",
+          "cmd": "spawn",
+          "entry": 3,
+          "headingDeg": 94,
+          "hold": true,
+          "pos": [
+            -1900,
+            -420,
+            624
+          ]
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "script_events",
+          "reset": true
+        }
+      },
+      {
+        "record": 13
+      },
+      {
+        "wait": 1
+      },
+      {
+        "bridge": {
+          "cmd": "spawn",
+          "release": "last"
+        }
+      },
+      {
+        "wait": 12
+      }
+    ]
+  },
+  "gif-whiterun-gate-walk-in": {
+    "note": "GIF: run into Whiterun through its gate from 1000 units outside (make_gif.py --to 6800). Moving the player from inside the city to outside the gate (`move` in WhiterunWorld) crashed the game (KNOWN-ISSUES). The HUD shows unless hidden first (console `tm`, once per game session).",
+    "steps": [
+      {
+        "load": "SeamlessTestWhiterunGateOutside"
+      },
+      {
+        "wait": 6
+      },
+      {
+        "bridge": {
+          "cmd": "key",
+          "code": 19
+        }
+      },
+      {
+        "heading": 90
+      },
+      {
+        "console": "player.setangle x -2"
+      },
+      {
+        "wait": 3
+      },
+      {
+        "record": 9
+      },
+      {
+        "wait": 0.8
+      },
+      {
+        "walk": {
+          "pos": [
+            20300,
+            -7430
+          ],
+          "run": true,
+          "stop_distance": 60,
+          "timeout_seconds": 20
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            20600,
+            -7430
+          ],
+          "run": true,
+          "stop_distance": 60,
+          "timeout_seconds": 3
+        }
+      },
+      {
+        "wait": 0.5
+      }
+    ]
+  },
+  "gif-winterhold-third-person-walk-out": {
+    "note": "GIF: third person, out of the Hall of the Elements into the College's snowy yard at 13:00 (make_gif.py --to 9000). The hour set before the yard is attached: set after, the yard through the doorway keeps the night's light. The HUD shows unless hidden first (console `tm`, once per game session).",
+    "steps": [
+      {
+        "load": "SeamlessTestWinterholdArcanaeum"
+      },
+      {
+        "console": "set gamehour to 13"
+      },
+      {
+        "wait": 3
+      },
+      {
+        "move": [
+          0,
+          -3760,
+          0
+        ]
+      },
+      {
+        "heading": 180
+      },
+      {
+        "wait": 2
+      },
+      {
+        "activate": "000175EF"
+      },
+      {
+        "move": [
+          0,
+          -3640,
+          0
+        ]
+      },
+      {
+        "heading": 180
+      },
+      {
+        "bridge": {
+          "cmd": "camera_view",
+          "firstPerson": false
+        }
+      },
+      {
+        "console": "player.setangle x 2"
+      },
+      {
+        "wait": 6
+      },
+      {
+        "record": 11
+      },
+      {
+        "wait": 0.8
+      },
+      {
+        "walk": {
+          "pos": [
+            0,
+            -4400,
+            0
+          ],
+          "stop_distance": 10,
+          "timeout_seconds": 15
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            117066,
+            112326
+          ],
+          "stop_distance": 30,
+          "timeout_seconds": 4
+        }
+      },
+      {
+        "wait": 1.0
+      }
+    ]
+  },
   "gromms-pass-autoload-walk-in": {
     "note": "Tamriel 44,-31: run into the cave mouth's automatic load door (0100309C, Update.esm). The engine takes the player into the cave. Was: taken for a seamless door, its activation swallowed, the Mist menu left open (no HUD, menus only a cursor).",
     "steps": [

@@ -799,6 +799,12 @@ def run_step(step: dict[str, Any]) -> str:
         route_bursts += 1
         # Doesn't wait: the steps after it are what the frames should show.
         return f"capturing {start_burst(route_capture / f'burst_{route_bursts:02}', int(arg))} frames"
+    if kind == "record":
+        global route_recording
+        route_recording = fresh_dir(RECORD_DIR / route_name)
+        # Doesn't wait either: run_route waits for the frames to be written once its steps are done.
+        bridge.call("record", directory=str(route_recording), seconds=float(arg))
+        return f"recording {float(arg):.0f} s to {route_recording}"
     if kind == "check":
         return check_step(arg or {})
     if kind == "answer":
@@ -809,7 +815,7 @@ def run_step(step: dict[str, Any]) -> str:
         # needs that the console can't set.
         bridge.call(arg["cmd"], **{k: v for k, v in arg.items() if k != "cmd"})
         return f"bridge {arg['cmd']}"
-    raise ValueError(f"unknown step '{kind}' (load, place, walk, activate, console, heading, move, wait, frames, check, bridge, answer)")
+    raise ValueError(f"unknown step '{kind}' (load, place, walk, activate, console, heading, move, wait, frames, record, check, bridge, answer)")
 
 
 # ---- checks and the test suite -------------------------------------------------------------
@@ -1119,7 +1125,8 @@ def route_save(name: str, steps: list[dict[str, Any]], note: str = "") -> dict[s
     {"load": save}, {"place": name}, {"walk": walk_to arguments}, {"activate": ref},
     {"console": command}, {"heading": degrees}, {"move": [x, y, z]}, {"wait": seconds},
     {"frames": n} (with run_route's capture: a burst of the next n frames, taken while the steps
-    after it run), {"check": {...}} (the scene checked, see run_suite), {"answer": button} (the
+    after it run), {"record": seconds} (what the game shows from here on at half size, for a GIF:
+    tools/skyrim-mcp/make_gif.py), {"check": {...}} (the scene checked, see run_suite), {"answer": button} (the
     open message box answered, see message_box)."""
     routes = load_json(ROUTES_FILE)
     routes[name] = {"steps": steps, "note": note}
@@ -1139,7 +1146,8 @@ def run_route(name: str = "", steps: list[dict[str, Any]] | None = None, grep: s
     than starting its own. Off by default:
     writing a burst out stalls the game for a moment, which spoils a stutter measurement.
     """
-    global route_capture, route_bursts
+    global route_capture, route_bursts, route_name, route_recording
+    route_name, route_recording = name or "route", None
     if name:
         routes = load_json(ROUTES_FILE)
         if name not in routes:
@@ -1160,6 +1168,11 @@ def run_route(name: str = "", steps: list[dict[str, Any]] | None = None, grep: s
                     done.append(f"{json.dumps(step)} -> FAILED: {e}")
                     break
             time.sleep(0.2)
+        if route_recording is not None:
+            deadline = time.monotonic() + 60
+            while not bridge.call("record")["done"] and time.monotonic() < deadline:
+                time.sleep(0.5)
+            reply["recording"] = str(route_recording)
         if route_capture is not None:
             time.sleep(2)  # a merge's 40 frames and their writing, when it came with the last step
             reply["bursts"] = [summarize_burst(folder)[0] for folder in sorted(p for p in route_capture.iterdir() if p.is_dir())]
@@ -1244,6 +1257,10 @@ FRAMES_DIR = Path(tempfile.gettempdir()) / "skyrim-mcp" / "frames"
 # with capture (bridge `capture_events`); a route's own {"frames": n} steps land here too.
 route_capture: Path | None = None
 route_bursts = 0
+# A route's {"record": seconds} step: a folder per route, kept until the route records again.
+RECORD_DIR = Path(tempfile.gettempdir()) / "skyrim-mcp" / "record"
+route_name = "route"
+route_recording: Path | None = None
 
 
 def fresh_dir(path: Path) -> Path:
