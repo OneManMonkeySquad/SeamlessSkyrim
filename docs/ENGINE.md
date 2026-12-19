@@ -49,6 +49,12 @@ the end. These were expensive to find. Add new ones in the same change that need
   - The attach also installs the cell's room graph in the world light scene
     (`ShadowSceneNode::SetPortalGraph`, slot 0): put the world's back, or the main view culls
     with the other cell's rooms (actors vanish, crashes).
+  - Attach and detach (ID 18976 + 0xF5, ID 19130 + 0x567) call ID 18223 (worldspace + 0x250, its
+    large reference data; cell; attached). A large reference of the cell whose 3D is still with the
+    model loader is counted in or out of the cell's queued references (IDs 19159, 19160) if it
+    stands in the cell, looked up in `TES::worldSpace` (+ 0x339), null indoors: a crash in ID
+    13641 + 0x2B for an exterior attached or detached with the player inside, rarely, as such a
+    reference must be queued just then. `LargeRefCellHook` looks it up in the cell's own worldspace.
 - **Fading in** goes by the `BSFadeNode` at a reference's 3D root (`currentFade`, ID 19384 takes
   the 3D), and only in the cells the player is in: a remote cell's freshly loaded references stay
   at 0 unless shown by hand (`ShowFadedIn`, the topmost fade nodes only). Fade nodes inside

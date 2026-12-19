@@ -2669,6 +2669,32 @@ namespace Portal
 			static inline std::array<Send_t*, 2> sends{};
 		};
 
+		// The cell attach and detach (IDs 18976, 19130) show or hide the worldspace's large references
+		// standing in the cell (ID 18223 (the worldspace's large reference data, cell, attached)). One
+		// whose 3D is still with the model loader is counted in or out of the cell's queued references
+		// (IDs 19159, 19160) if it stands in the cell, looked up in TES's worldspace (+ 0x339: ID 13314,
+		// then ID 20504): the player's, none indoors. A street attached or detached with the player
+		// inside crashed there (a user's, Prewarm behind Embershard Mine's door: ID 13641 + 0x2B on a
+		// null worldspace), and a street of another worldspace was looked up in the wrong one. Looked
+		// up in the cell's own, as IDs 19159 and 19160 do themselves.
+		struct LargeRefCellHook
+		{
+			// mov r11, rsp; push rdi; push r12, in every version.
+			static constexpr std::array<std::uint8_t, 6> kEntry{ 0x4C, 0x8B, 0xDC, 0x57, 0x41, 0x54 };
+
+			static void Thunk(void* a_largeRefs, RE::TESObjectCELL* a_cell, bool a_attached)
+			{
+				cell = a_cell;
+				original(a_largeRefs, a_cell, a_attached);
+				cell = nullptr;
+			}
+
+			static RE::TESWorldSpace* WorldSpace(RE::TES*) { return cell->GetRuntimeData().worldSpace; }
+
+			static inline void (*original)(void*, RE::TESObjectCELL*, bool) = nullptr;
+			static inline thread_local RE::TESObjectCELL* cell = nullptr;
+		};
+
 	}
 
 	// TES::SetCurrentCell (ID 13316) + 0x50E: going indoors, each attached cell of the grid is
@@ -3151,6 +3177,10 @@ namespace Portal
 		REL::Relocation<std::uintptr_t> graphSite{ REL::RelocationID(18518, 18976), REL::Relocate(0x135, 0x140) };
 		Hooks::RequireCall(graphSite.address(), REL::RelocationID(99741, 106385), "portal: room graph on attach");
 		AttachGraphHook::func = SKSE::GetTrampoline().write_call<5>(graphSite.address(), AttachGraphHook::Thunk);
+		LargeRefCellHook::original = Hooks::AtEntry(REL::RelocationID(17811, 18223), LargeRefCellHook::kEntry, LargeRefCellHook::Thunk, "portal: large references on a cell's attach");
+		REL::Relocation<std::uintptr_t> largeRefWorld{ REL::RelocationID(17811, 18223), REL::Relocate(0x32A, 0x339) };
+		Hooks::RequireCall(largeRefWorld.address(), REL::RelocationID(13169, 13314), "portal: worldspace of a cell's large references");
+		SKSE::GetTrampoline().write_call<5>(largeRefWorld.address(), LargeRefCellHook::WorldSpace);
 		REL::Relocation<std::uintptr_t> site{ REL::RelocationID(13172, 13317), REL::Relocate(0x104, 0xF4) };
 		Hooks::RequireCall(site.address(), REL::RelocationID(15716, 15951), "portal: grid ready check");
 		GridReadyHook::func = SKSE::GetTrampoline().write_call<5>(site.address(), GridReadyHook::Thunk);
