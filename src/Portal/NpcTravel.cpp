@@ -312,8 +312,14 @@ namespace Portal::NpcTravel
 		lastFrame.clear();
 	}
 
+	// Cells whose references the engine fades in, shown at once until then (ShowAtOnce): the one
+	// the player just walked into, the street just loaded behind a door.
+	std::vector<std::pair<RE::TESObjectCELL*, std::chrono::steady_clock::time_point>> shownCells;
+
 	void Forget()
 	{
+		// A load frees the exterior cells: kept, the next frame's NoFades read a freed cell's 3D.
+		shownCells.clear();
 		walks.clear();
 		arrivals.clear();
 		lastFrame.clear();
@@ -434,10 +440,6 @@ namespace Portal::NpcTravel
 		lastFrame = std::move(now);
 		UpdateVisible();
 	}
-
-	// Cells whose references the engine fades in, shown at once until then (ShowAtOnce): the one
-	// the player just walked into, the street just loaded behind a door.
-	std::vector<std::pair<RE::TESObjectCELL*, std::chrono::steady_clock::time_point>> shownCells;
 
 	// No NPC fades at a door, the portal's or any other: with no loading screen anywhere, an NPC
 	// dissolving at a door and forming again behind it looked like a ghost. The fade-out is cut short

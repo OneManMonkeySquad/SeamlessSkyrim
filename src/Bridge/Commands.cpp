@@ -620,7 +620,10 @@ namespace
 					}
 				}
 			}
-			result["tes"] = { { "worldSpace", world ? world->GetFormEditorID() : "" }, { "interiorCell", tes->interiorCell ? Hex(tes->interiorCell->GetFormID()) : "" },
+			// The flags: the engine and Community Shaders take a worldspace with no sky or fixed
+			// dimensions for an interior.
+			result["tes"] = { { "worldSpace", world ? world->GetFormEditorID() : "" }, { "worldFlags", world ? world->flags.underlying() : 0 },
+				{ "interiorCell", tes->interiorCell ? Hex(tes->interiorCell->GetFormID()) : "" },
 				{ "gridCells", gridCount }, { "gridAttached", attached }, { "objRoot", NodeJson(tes->objRoot) }, { "lodLandRoot", NodeJson(tes->lodLandRoot) } };
 		}
 		if (auto* sky = RE::Sky::GetSingleton()) {
@@ -695,7 +698,7 @@ namespace
 		// The worldspace the street belongs to (the active portal's other side, when outdoors).
 		if (const auto portal = Portal::Manager::ReadyPortal(); portal && portal->cell && portal->cell->GetRuntimeData().worldSpace) {
 			auto* world = portal->cell->GetRuntimeData().worldSpace;
-			result["streetWorld"] = { { "editorId", world->GetFormEditorID() }, { "terrain", TerrainJson(world->terrainManager) },
+			result["streetWorld"] = { { "editorId", world->GetFormEditorID() }, { "flags", world->flags.underlying() }, { "terrain", TerrainJson(world->terrainManager) },
 				{ "terrainOfParent", TerrainJson(world->GetTerrainManager()) } };
 		}
 		json scene = json::array();

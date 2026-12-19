@@ -2,6 +2,15 @@
 
 ## Latest
 
+- Whiterun seen through its gate is lit much like the city walked into, with its shadows, and the
+  city no longer darkens a moment after walking in (Community Shaders 1.9.1 with Image Based
+  Lighting).
+- No white flash and no black shade under porches on the first walk out of a building after
+  loading a game (Community Shaders 1.9.1 with Image Based Lighting).
+- No crash walking out of Whiterun through its gate.
+- No crash loading a game right after loading another.
+- No crash going through a door after switching the doorways off in the menu.
+
 ## 0.14.0
 
 - **Arrows, bolts and spells like Firebolt fly through open doorways**, into the room or out to the

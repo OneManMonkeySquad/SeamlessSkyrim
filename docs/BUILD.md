@@ -375,7 +375,11 @@ GIFs and videos of a feature (the game stays on its own desktop):
 - The HUD shows unless hidden first: console `tm`, a toggle that lasts the game session.
   Saves with a weapon drawn (`SeamlessTestBelethors`, `SeamlessTestWhiterunGateOutside`) need
   the ready-weapon key (`{"bridge": {"cmd": "key", "code": 19}}`), which draws it in the others.
-- A walk turns the view toward its goal at once: turn the player to it before recording.
+- A walk turns the view toward its goal at once: turn the player to it before recording. A walk
+  on after a crossing turned the view at the step through (the player arrives facing the far
+  door's way): `{"walk": {"ahead": units}}` walks straight on along the current heading.
+- Memory grows by ~1.5 GB with each save loaded at Whiterun (KNOWN-ISSUES): after ~8 loads
+  Dragonsreach was drawn without its walls. Record in a freshly launched game.
 
 Diagnostics:
 - `dump_world` writes the outdoors probe to the plugin log: the sky and its colours, the computed

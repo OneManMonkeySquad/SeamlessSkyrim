@@ -733,6 +733,10 @@ the end. These were expensive to find. Add new ones in the same change that need
   ID 107132 (camera).
 - **Second views in the engine:** the local map (ID 16335 on), menu and inventory 3D (ID 52727),
   the cubemap camera (ID 107564 on), water reflections (the world a second time, with sky and LOD).
+- **The reflections cubemap** (`kREFLECTIONS`, `BSCubeMapCamera::RenderCubemap`, vtable slot
+  0x35: a2 is the bitmask of faces to draw, two a frame) is drawn outdoors only, and starts 13 to
+  over 60 frames after the player walks out of an interior; until then it holds what it had (on the
+  first walk out of a session, nothing). Community Shaders' IBL works its sky term out of it.
 - **The menu-3D recipe** (ID 52727), which the portal pass uses:
   1. Culling context {accumulator, camera, scene}, then `BSCullingProcess::Process`.
   2. Set the render and depth targets: IDs 77453 / 77454, with the RenderTargetManager object
@@ -766,7 +770,11 @@ the end. These were expensive to find. Add new ones in the same change that need
     malloc/free: freed at once, its first field (the shader) becomes the heap's link.
   - A shape's `GetRenderPasses` rebuilds its list when its state changes and clears the old
     passes. The lighting property keeps colour passes at +0x40 and one list for shadow maps and
-    depth at +0xB8, rebuilt for each of those render modes.
+    depth at +0xB8, rebuilt for each of those render modes. Its state (`lastRenderPassState`) is
+    render mode << 8 | the light data's mask; it also rebuilds when the light data's list changed
+    (+0x20, set when a light is added or taken out) or the state is 0x7FFFFFFF
+    (`DoClearRenderPasses` sets that). A pass's lights are copied in at the rebuild: the sun, the
+    scene's shadow lights by the mask, then the shape's own list (ID 107784).
   - `BSBatchRenderer::RegisterPass` (vtable slot 2, ID 107636) pushes a pass onto its technique's
     list through `passGroupNext`: a pass in two lists keeps only the last link. `RenderBatches`
     (ID 107642) empties a list only when it draws it (`autoClearPasses`, +0x6C). A list a submit
@@ -884,6 +892,13 @@ the end. These were expensive to find. Add new ones in the same change that need
   its constructor, ID 76551, builds a 4096-entry free list with an interlocked exchange per entry:
   about half of taking a light in). A `BSLight` moved from one scene's `activeLights` into
   another's goes on as it is, with no update of either scene (`LightScene::Take`, `Give`).
+  - A scene's removal (ID 106333) doesn't undo them: the light's destructor does
+    (`ClearGeometryList`, ID 108285), when its last reference goes. The patched Community Shaders
+    holds the portal scene's lights until its next portal pass; a light let go was destroyed in
+    the middle of that pass, after its cull had built passes with it (a crash walking out of
+    Whiterun's gate). `LightScene::Clear` undoes them itself. A shape's light data takes a light
+    out (ID 107778) only while its +0x18 is -1; otherwise +0x18 is a partition index: ID 107777
+    inserts there and moves it on, and the removal returns without removing.
   - Reparenting a shape's cell out of a scene and into another undoes its pairs; hung into a
     scene again, the scene's update pairs the new geometry with its active lights (ID 106350-
     106352). So a light must be in the active list before that update to cost nothing.

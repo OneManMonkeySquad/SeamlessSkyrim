@@ -133,6 +133,13 @@ namespace Portal::LightScene
 		// stayed active in a scene used again for the next space. So the update is run here, once to
 		// make the scene take removals and once to carry them out, without its per-light upkeep
 		// (walking the scene again for every light that moved).
+		// The removal (ID 106333) leaves a light paired with the shapes it lights: its destructor
+		// undoes that, when the last reference goes. The patched Community Shaders holds the portal
+		// scene's lights until its next portal pass, and let go there, a light came out of the city's
+		// land behind Whiterun's gate after the pass's cull had built the land's passes with it:
+		// walking out, the view back crashed drawing them (BSEffectShader::SetupGeometry). Undone
+		// here, the shapes build their passes without it from the next cull on.
+		ForEachLight(a_scene, [](RE::BSLight* a_light) { a_light->ClearGeometryList(); });
 		const bool disabled = std::exchange(data.disableLightUpdate, true);
 		UpdateLights(a_scene);
 		a_scene->RemoveAllLights();
@@ -306,7 +313,7 @@ namespace Portal::LightScene
 
 	void Dispose(std::vector<RE::NiPointer<RE::BSLight>>& a_lights)
 	{
-		// Through a scene's own removal (ID 106338), which takes each light out of its shapes' lists:
+		// Through a scene's own removal (Clear), which also takes each light out of its shapes' lists:
 		// let go of as they are, the shapes would keep pointing at them. A scene with nothing else
 		// in it: removed from the world's, the removal took the world's own light for the same
 		// NiLight with it (35 of Whiterun's 53 street lights left).

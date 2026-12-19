@@ -3519,6 +3519,8 @@ namespace Portal::Render
 				result["skyFog"] = { sky->fogNear, sky->fogFar, sky->fogPower, sky->fogClamp };
 			}
 		}
+		// What the world's shaders get, which can differ from the sky's.
+		result["worldFog"] = WorldFog();
 		if (outdoorSnapshot.valid) {
 			RE::NiTransform built;
 			std::memcpy(&built, outdoorSnapshot.ambient.built.data(), sizeof(RE::NiTransform));

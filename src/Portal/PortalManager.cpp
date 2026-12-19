@@ -3695,11 +3695,16 @@ namespace Portal::Manager
 			Portal::CameraLimit::ClearMergedRoom();
 			Portal::Sight::Update({});
 			Portal::ShotTravel::Update({});
+			// The cells released above: switched off and through a load door, the next view's cull
+			// read a cell the load had freed (crash in MergedCull's Cull).
+			MergedCull::SetUnshown({});
+			MergedCull::Set({});
 			return;
 		}
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		auto* here = player ? player->GetParentCell() : nullptr;
 		if (!here) {
+			MergedCull::SetUnshown({});
 			return;
 		}
 		if (!here->IsInteriorCell() && Portal::RemoteCell::PersistentToHang()) {
