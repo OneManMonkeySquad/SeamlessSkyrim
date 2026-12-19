@@ -1508,15 +1508,17 @@ namespace Bridge
 			// shut}, as the menu sets it, for the session).
 			// Tests: GPU textures and buffers still alive, grouped by the code that made them. The
 			// first call starts tracking ({"start": true}); "since": a mark from an earlier call, to
-			// list only what was made after it (what a trip left behind); "groups", "frames".
+			// list only what was made after it (what a trip left behind), "until" before another (what
+			// one of several loads left behind); "groups", "frames"; "views": their live views by the
+			// code that made them.
 			{ "gpu_live", { [](const json& a) {
 				 Bridge::GpuTrack::Start();
-				 return Bridge::GpuTrack::Live(a.value("since", 0ull), a.value("groups", 15), a.value("frames", 8));
+				 return Bridge::GpuTrack::Live(a.value("since", 0ull), a.value("until", ~0ull), a.value("groups", 15), a.value("frames", 8), a.value("views", false));
 			 } } },
 			{ "gpu_holders", { [](const json& a) {
 				 Bridge::GpuTrack::Start();
 				 if (a.value("orphans", false)) {
-					 return json{ { "resources", Bridge::GpuTrack::OrphanHolders(a.value("since", 0ull), a.value("samples", 4)) } };
+					 return json{ { "resources", Bridge::GpuTrack::OrphanHolders(a.value("since", 0ull), a.value("until", ~0ull), a.value("samples", 4)) } };
 				 }
 				 return json{ { "textures", Bridge::GpuTrack::Holders(a.value("since", 0ull), a.value("samples", 4)) } };
 			 }, false } },

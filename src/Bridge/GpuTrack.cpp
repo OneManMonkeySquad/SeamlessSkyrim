@@ -21,6 +21,7 @@ namespace
 		std::uint16_t                     depth = 0;
 		RE::NiSourceTexture*              source = nullptr;  // the engine texture it was made for
 		void*                             rendererTexture = nullptr;  // its BSGraphics::Texture
+		std::string                       name;  // of the engine texture
 	};
 	// Who took and gave back references to each renderer texture (BSGraphics::Texture, counted at
 	// +0x20; the renderer's vfuncs 0xD8 and 0xE0): the code calling, three frames deep.
@@ -124,24 +125,45 @@ namespace
 		return a_width * a_height * BitsPerPixel(a_format) / 8;
 	}
 
-	// COM references taken and given back on each tracked texture and its shader resource views,
-	// net, by the code calling AddRef/Release (outside Direct3D and the driver).
-	std::unordered_map<const void*, std::unordered_map<std::string, int>> refNet;  // under lock
-	std::unordered_map<const void*, const void*>                           views;   // view -> resource, under lock
+	struct View
+	{
+		const void*                     resource = nullptr;
+		std::array<void*, kStackFrames> stack{};
+		std::uint16_t                   depth = 0;
+	};
+	std::unordered_map<const void*, View> views;  // under lock
+	// The AddRef and Release calls on each tracked texture and view, with the count each returned
+	// and its caller: the first ones and the latest. A count that goes below zero is a Release by
+	// code that held no reference, and Direct3D never destroys an object after that.
+	struct RefEvent
+	{
+		int                    change = 0;
+		ULONG                  count = 0;
+		std::array<void*, 24>  stack{};
+		std::uint16_t          depth = 0;
+		DWORD                  thread = 0;
+	};
+	struct RefHistory
+	{
+		std::vector<RefEvent> first;
+		std::deque<RefEvent>  latest;
+	};
+	std::unordered_map<const void*, RefHistory> refHistory;  // under lock
+	DWORD                                       mainThread = 0;  // Start's
 	void WatchRefs(IUnknown* a_object);
 
 	void __stdcall Destroyed(void* a_resource)
 	{
 		std::scoped_lock guard(lock);
 		live.erase(a_resource);
-		refNet.erase(a_resource);
+		refHistory.erase(a_resource);
 	}
 
 	void __stdcall ViewDestroyed(void* a_view)
 	{
 		std::scoped_lock guard(lock);
 		views.erase(a_view);
-		refNet.erase(a_view);
+		refHistory.erase(a_view);
 	}
 
 	void Track(ID3D11DeviceChild* a_resource, std::uint64_t a_bytes, std::string a_kind)
@@ -188,6 +210,7 @@ namespace
 		for (const auto* resource : madeNow) {
 			if (const auto it = live.find(resource); it != live.end()) {
 				it->second.rendererTexture = rendererTexture;
+				it->second.name = a_texture->name.c_str();
 			}
 		}
 		madeNow.clear();
@@ -287,7 +310,9 @@ namespace
 			{
 				std::scoped_lock guard(lock);
 				if (live.contains(a_resource)) {
-					views[*a_view] = a_resource;
+					auto& view = views[*a_view];
+					view.resource = a_resource;
+					view.depth = ::RtlCaptureStackBackTrace(1, kStackFrames, view.stack.data(), nullptr);
 					tracked = true;
 				}
 			}
@@ -368,7 +393,7 @@ namespace
 		ULONG(STDMETHODCALLTYPE* release)(IUnknown*) = nullptr;
 	};
 	std::mutex                refFunctionsLock;
-	std::vector<RefFunctions> refFunctions;  // under refFunctionsLock: one per vtable seen
+	std::vector<RefFunctions> refFunctions;  // under refFunctionsLock: one per vtable patched
 
 	RefFunctions FunctionsOf(IUnknown* a_object)
 	{
@@ -377,56 +402,42 @@ namespace
 		return *std::ranges::find(refFunctions, vtable, &RefFunctions::vtable);
 	}
 
-	// The code taking or giving back a reference: the first three frames outside the plumbing.
-	std::string RefCaller()
+	void NoteRef(IUnknown* a_object, int a_change, ULONG a_count)
 	{
-		void*       frames[12]{};
-		const auto  depth = ::RtlCaptureStackBackTrace(2, 12, frames, nullptr);
-		std::string key;
-		int         taken = 0;
-		for (USHORT i = 0; i < depth && taken < 3; ++i) {
-			HMODULE module = nullptr;
-			::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCWSTR>(frames[i]), &module);
-			char name[MAX_PATH]{};
-			if (module) {
-				::GetModuleFileNameA(module, name, MAX_PATH);
-			}
-			const std::string file = std::filesystem::path(name).filename().string();
-			if (taken == 0 && Plumbing(file)) {
-				continue;
-			}
-			key += std::format("{}+{:X} ", file, reinterpret_cast<std::uintptr_t>(frames[i]) - reinterpret_cast<std::uintptr_t>(module));
-			++taken;
-		}
-		return key;
-	}
-
-	void NoteRef(IUnknown* a_object, int a_change)
-	{
-		{
-			std::scoped_lock guard(lock);
-			if (!live.contains(a_object) && !views.contains(a_object)) {
-				return;
-			}
-		}
-		auto             key = RefCaller();
+		RefEvent event{ a_change, a_count };
+		event.thread = ::GetCurrentThreadId();
+		event.depth = ::RtlCaptureStackBackTrace(2, static_cast<ULONG>(event.stack.size()), event.stack.data(), nullptr);
 		std::scoped_lock guard(lock);
-		refNet[a_object][key] += a_change;
+		// After a Release that destroyed it, it is gone from both.
+		if (!live.contains(a_object) && !views.contains(a_object)) {
+			return;
+		}
+		auto& history = refHistory[a_object];
+		if (history.first.size() < 8) {
+			history.first.push_back(event);
+			return;
+		}
+		history.latest.push_back(event);
+		if (history.latest.size() > 24) {
+			history.latest.pop_front();
+		}
 	}
 
 	ULONG STDMETHODCALLTYPE AddRefHook(IUnknown* a_object)
 	{
-		NoteRef(a_object, 1);
-		return FunctionsOf(a_object).addRef(a_object);
+		const auto count = FunctionsOf(a_object).addRef(a_object);
+		NoteRef(a_object, 1, count);
+		return count;
 	}
 
 	ULONG STDMETHODCALLTYPE ReleaseHook(IUnknown* a_object)
 	{
-		const auto functions = FunctionsOf(a_object);
-		NoteRef(a_object, -1);
-		return functions.release(a_object);
+		const auto count = FunctionsOf(a_object).release(a_object);
+		NoteRef(a_object, -1, count);
+		return count;
 	}
 
+	// Every object of its class goes through the hooks from now on; only tracked ones are noted.
 	void WatchRefs(IUnknown* a_object)
 	{
 		auto**           vtable = *reinterpret_cast<void***>(a_object);
@@ -444,10 +455,7 @@ namespace
 		vtable[2] = reinterpret_cast<void*>(&ReleaseHook);
 		::VirtualProtect(&vtable[1], 2 * sizeof(void*), old, &old);
 	}
-}
 
-namespace
-{
 	// Every 8-byte aligned place in readable committed memory holding one of a_values; at most
 	// a_max per value. SEH: a region can be freed while it is read.
 	int ScanRegion(const std::uintptr_t* a_begin, std::size_t a_count, const std::uintptr_t* a_values, int a_valueCount, std::uintptr_t* a_hits, int* a_hitCounts, int a_max)
@@ -513,6 +521,64 @@ namespace
 		}
 		return std::format("{} ({})", std::string(name, strnlen(name, 120)), image->name);
 	}
+
+	std::vector<std::vector<std::uintptr_t>> ScanHits(const std::vector<std::uintptr_t>& a_values)
+	{
+		constexpr int              kMax = 24;
+		std::vector<std::uintptr_t> hits(a_values.size() * kMax);
+		std::vector<int>            hitCounts(a_values.size());
+		MEMORY_BASIC_INFORMATION    info{};
+		for (std::uintptr_t address = 0x10000; ::VirtualQuery(reinterpret_cast<void*>(address), &info, sizeof(info)); address = reinterpret_cast<std::uintptr_t>(info.BaseAddress) + info.RegionSize) {
+			const bool readable = info.State == MEM_COMMIT && !(info.Protect & (PAGE_GUARD | PAGE_NOACCESS)) &&
+			                      (info.Protect & (PAGE_READWRITE | PAGE_READONLY | PAGE_EXECUTE_READWRITE | PAGE_WRITECOPY));
+			// Modules' own variables too (their writable sections), not only the heaps.
+			const bool writableImage = info.Type == MEM_IMAGE && (info.Protect & (PAGE_READWRITE | PAGE_WRITECOPY));
+			if (readable && (info.Type == MEM_PRIVATE || writableImage)) {
+				ScanRegion(reinterpret_cast<const std::uintptr_t*>(info.BaseAddress), info.RegionSize / 8, a_values.data(), static_cast<int>(a_values.size()), hits.data(), hitCounts.data(), kMax);
+			}
+			if (reinterpret_cast<std::uintptr_t>(info.BaseAddress) + info.RegionSize >= 0x7FFFFFFF0000) {
+				break;
+			}
+		}
+		std::vector<std::vector<std::uintptr_t>> result(a_values.size());
+		for (std::size_t v = 0; v < a_values.size(); ++v) {
+			result[v].assign(hits.begin() + v * kMax, hits.begin() + v * kMax + hitCounts[v]);
+		}
+		return result;
+	}
+
+	// A place holding a pointer: a module's variable, or the object it lies in (the nearest vtable
+	// pointer before it), or else the module pointers just before it, to tell whose memory it is.
+	std::string DescribeHolder(std::uintptr_t a_at, const std::vector<Module>& a_modules)
+	{
+		for (const auto& module : a_modules) {
+			if (a_at >= module.begin && a_at < module.end) {
+				return std::format("{:X}: {}+{:X} (a variable of the module)", a_at, module.name, a_at - module.begin);
+			}
+		}
+		for (std::uintptr_t back = 0; back <= 0x400; back += 8) {
+			std::uintptr_t q = 0;
+			if (!ReadQword(a_at - back, q)) {
+				break;
+			}
+			if (const auto owner = ClassOf(q, a_modules); !owner.empty()) {
+				return std::format("{:X}: {} +{:X} (object {:X})", a_at, owner, back, a_at - back);
+			}
+		}
+		std::string around;
+		for (std::uintptr_t back = 8; back <= 0x80; back += 8) {
+			std::uintptr_t q = 0;
+			if (!ReadQword(a_at - back, q)) {
+				break;
+			}
+			for (const auto& module : a_modules) {
+				if (q >= module.begin && q < module.end) {
+					around += std::format(" -{:X}: {}+{:X}", back, module.name, q - module.begin);
+				}
+			}
+		}
+		return std::format("{:X}: no object found{}", a_at, around);
+	}
 }
 
 namespace Bridge::GpuTrack
@@ -522,6 +588,7 @@ namespace Bridge::GpuTrack
 		if (started) {
 			return;
 		}
+		mainThread = ::GetCurrentThreadId();
 		auto* context = reinterpret_cast<ID3D11DeviceContext*>(RE::BSGraphics::Renderer::GetSingleton()->GetRuntimeData().context);
 		ID3D11Device* device = nullptr;
 		context->GetDevice(&device);
@@ -542,66 +609,151 @@ namespace Bridge::GpuTrack
 		logger::info("bridge: GPU resources tracked from now on");
 	}
 
-	// The device's resources made since a_since for an engine texture already destroyed: what still
-	// keeps them.
-	json OrphanHolders(std::uint64_t a_since, int a_samples)
+	// The device's resources made from a_since to a_until for an engine texture already destroyed:
+	// what still keeps them or their views.
+	json OrphanHolders(std::uint64_t a_since, std::uint64_t a_until, int a_samples)
 	{
-		std::vector<std::pair<std::uint64_t, Microsoft::WRL::ComPtr<ID3D11DeviceChild>>> candidates;
+		struct Candidate
+		{
+			std::uint64_t                                bytes = 0;
+			Microsoft::WRL::ComPtr<ID3D11DeviceChild>   resource;
+			std::string                                  name;
+			void*                                        rendererTexture = nullptr;
+			std::vector<Microsoft::WRL::ComPtr<IUnknown>> views;
+		};
+		std::vector<Candidate> candidates;
 		{
 			std::scoped_lock guard(lock);
 			for (const auto& [resource, entry] : live) {
-				if (entry.seq >= a_since && entry.source && !sources.contains(entry.source)) {
-					candidates.emplace_back(entry.bytes, static_cast<ID3D11DeviceChild*>(const_cast<void*>(resource)));
+				if (entry.seq >= a_since && entry.seq < a_until && entry.source && !sources.contains(entry.source)) {
+					candidates.push_back({ entry.bytes, static_cast<ID3D11DeviceChild*>(const_cast<void*>(resource)), entry.name, entry.rendererTexture });
 				}
 			}
-		}
-		std::ranges::sort(candidates, [](const auto& a, const auto& b) { return a.first > b.first; });
-		if (static_cast<int>(candidates.size()) > a_samples) {
-			candidates.resize(a_samples);
-		}
-		std::vector<std::uintptr_t> values;
-		for (auto& [_, resource] : candidates) {
-			values.push_back(reinterpret_cast<std::uintptr_t>(resource.Get()));
-		}
-		json result = json::array();
-		const auto holders = Scan(values);
-		for (std::size_t v = 0; v < values.size(); ++v) {
-			const ULONG refs = (candidates[v].second->AddRef(), candidates[v].second->Release());
-			json  refInfo;
-			{
-				std::scoped_lock guard(lock);
-				const auto       it = live.find(candidates[v].second.Get());
-				void*            rendererTexture = it != live.end() ? it->second.rendererTexture : nullptr;
-				if (rendererTexture) {
-					refInfo["count"] = *reinterpret_cast<std::int32_t*>(reinterpret_cast<std::uintptr_t>(rendererTexture) + 0x20);
-					const auto& log = refLogs[rendererTexture];
-					refInfo["added"] = log.added;
-					refInfo["released"] = log.released;
-				}
+			std::ranges::sort(candidates, [](const auto& a, const auto& b) { return a.bytes > b.bytes; });
+			if (static_cast<int>(candidates.size()) > a_samples) {
+				candidates.resize(a_samples);
 			}
-			json comRefs = json::object();
-			{
-				std::scoped_lock guard(lock);
-				const auto       net = [](const std::unordered_map<std::string, int>& a_log) {
-                    json kept = json::object();
-                    for (const auto& [key, count] : a_log) {
-                        if (count != 0) {
-                            kept[key] = count;
-                        }
-                    }
-                    return kept;
-				};
-				comRefs["texture"] = net(refNet[candidates[v].second.Get()]);
-				for (const auto& [view, resource] : views) {
-					if (resource == candidates[v].second.Get()) {
-						auto*       unknown = static_cast<IUnknown*>(const_cast<void*>(view));
-						unknown->AddRef();
-						const ULONG count = unknown->Release();
-						comRefs[std::format("view {:X} external refs {}", reinterpret_cast<std::uintptr_t>(view), count)] = net(refNet[view]);
+			for (auto& candidate : candidates) {
+				for (const auto& [view, entry] : views) {
+					if (entry.resource == candidate.resource.Get()) {
+						candidate.views.emplace_back(static_cast<IUnknown*>(const_cast<void*>(view)));
 					}
 				}
 			}
-			result.push_back({ { "resource", std::format("{:X}", values[v]) }, { "refs", refs - 1 }, { "comRefs", comRefs }, { "mb", candidates[v].first / 1048576.0 }, { "rendererTexture", refInfo }, { "holders", holders[v] } });
+		}
+		// The resource first, then its views.
+		std::vector<std::uintptr_t> values;
+		std::vector<std::size_t>    owners;  // the candidate of each value
+		for (std::size_t c = 0; c < candidates.size(); ++c) {
+			values.push_back(reinterpret_cast<std::uintptr_t>(candidates[c].resource.Get()));
+			owners.push_back(c);
+			for (const auto& view : candidates[c].views) {
+				values.push_back(reinterpret_cast<std::uintptr_t>(view.Get()));
+				owners.push_back(c);
+			}
+		}
+		// The places this tracker and this call keep them aren't holders.
+		std::vector<std::uintptr_t> ours;
+		{
+			std::scoped_lock guard(lock);
+			for (const auto value : values) {
+				const auto* key = reinterpret_cast<const void*>(value);
+				if (const auto it = live.find(key); it != live.end()) {
+					ours.push_back(reinterpret_cast<std::uintptr_t>(&it->first));
+				}
+				if (const auto it = views.find(key); it != views.end()) {
+					ours.push_back(reinterpret_cast<std::uintptr_t>(&it->first));
+				}
+				for (const auto& [_, entry] : views) {
+					if (entry.resource == key) {
+						ours.push_back(reinterpret_cast<std::uintptr_t>(&entry.resource));
+					}
+				}
+			}
+		}
+		for (auto& candidate : candidates) {
+			ours.push_back(reinterpret_cast<std::uintptr_t>(candidate.resource.GetAddressOf()));
+			for (auto& view : candidate.views) {
+				ours.push_back(reinterpret_cast<std::uintptr_t>(view.GetAddressOf()));
+			}
+		}
+		for (auto& value : values) {
+			ours.push_back(reinterpret_cast<std::uintptr_t>(&value));
+		}
+		// Pointers inside the candidate's own Direct3D objects (a view to its resource, an object to
+		// itself) aren't holders either.
+		std::vector<std::pair<std::uintptr_t, std::size_t>> selves;
+		for (std::size_t v = 0; v < values.size(); ++v) {
+			selves.emplace_back(values[v], owners[v]);
+		}
+		for (auto& self : selves) {
+			ours.push_back(reinterpret_cast<std::uintptr_t>(&self.first));
+		}
+		const auto hits = ScanHits(values);
+		const auto modules = Modules();
+		json       result = json::array();
+		for (std::size_t c = 0; c < candidates.size(); ++c) {
+			auto& candidate = candidates[c];
+			json  entries = json::array();
+			for (std::size_t v = 0; v < values.size(); ++v) {
+				if (owners[v] != c) {
+					continue;
+				}
+				auto* object = reinterpret_cast<IUnknown*>(values[v]);
+				object->AddRef();
+				// Ours in candidates: one. Below zero: released by code that held no reference.
+				const int refs = static_cast<int>(object->Release()) - 1;
+				json        holders = json::array();
+				int         self = 0;
+				for (const auto at : hits[v]) {
+					if (std::ranges::contains(ours, at)) {
+						continue;
+					}
+					if (std::ranges::any_of(selves, [&](const auto& a_self) { return a_self.second == c && at >= a_self.first - 0x100 && at < a_self.first + 0x400; })) {
+						++self;
+						continue;
+					}
+					holders.push_back(DescribeHolder(at, modules));
+				}
+				json history = json::array();
+				{
+					std::scoped_lock guard(lock);
+					const auto&      events = refHistory[reinterpret_cast<const void*>(values[v])];
+					const auto       add = [&](const RefEvent& a_event) {
+                        std::string callers;
+                        int         taken = 0;
+                        for (std::uint16_t i = 0; i < a_event.depth && taken < (a_event.count == 0 || static_cast<int>(a_event.count) < 0 ? 22 : 6); ++i) {
+                            const auto address = reinterpret_cast<std::uintptr_t>(a_event.stack[i]);
+                            const auto module = std::ranges::find_if(modules, [&](const Module& a_module) { return address >= a_module.begin && address < a_module.end; });
+                            if (module == modules.end()) {
+                                continue;
+                            }
+                            callers += std::format("{}+{:X} ", module->name, address - module->begin);
+                            ++taken;
+                        }
+                        history.push_back(std::format("{:+d} -> {} thread {}{} {}", a_event.change, static_cast<int>(a_event.count), a_event.thread, a_event.thread == mainThread ? " (main)" : "", callers));
+					};
+					for (const auto& event : events.first) {
+						add(event);
+					}
+					if (!events.latest.empty()) {
+						history.push_back("...");
+					}
+					for (const auto& event : events.latest) {
+						add(event);
+					}
+				}
+				entries.push_back({ { v == 0 || owners[v - 1] != c ? "resource" : "view", std::format("{:X}", values[v]) }, { "refs", refs }, { "insideItsOwnObjects", self }, { "holders", holders }, { "history", history } });
+			}
+			json rendererTexture;
+			{
+				std::scoped_lock guard(lock);
+				if (candidate.rendererTexture) {
+					const auto& log = refLogs[candidate.rendererTexture];
+					rendererTexture = { { "added", log.added }, { "released", log.released } };
+				}
+			}
+			result.push_back({ { "name", candidate.name }, { "mb", candidate.bytes / 1048576.0 }, { "objects", entries }, { "rendererTexture", rendererTexture } });
 		}
 		return result;
 	}
@@ -634,40 +786,15 @@ namespace Bridge::GpuTrack
 		return result;
 	}
 
-	std::vector<json> Scan(const std::vector<std::uintptr_t>& values)
+	std::vector<json> Scan(const std::vector<std::uintptr_t>& a_values)
 	{
-		constexpr int              kMax = 24;
-		std::vector<std::uintptr_t> hits(values.size() * kMax);
-		std::vector<int>            hitCounts(values.size());
-		MEMORY_BASIC_INFORMATION    info{};
-		for (std::uintptr_t address = 0x10000; ::VirtualQuery(reinterpret_cast<void*>(address), &info, sizeof(info)); address = reinterpret_cast<std::uintptr_t>(info.BaseAddress) + info.RegionSize) {
-			const bool readable = info.State == MEM_COMMIT && !(info.Protect & (PAGE_GUARD | PAGE_NOACCESS)) &&
-			                      (info.Protect & (PAGE_READWRITE | PAGE_READONLY | PAGE_EXECUTE_READWRITE | PAGE_WRITECOPY));
-			if (readable && info.Type == MEM_PRIVATE) {
-				ScanRegion(reinterpret_cast<const std::uintptr_t*>(info.BaseAddress), info.RegionSize / 8, values.data(), static_cast<int>(values.size()), hits.data(), hitCounts.data(), kMax);
-			}
-			if (reinterpret_cast<std::uintptr_t>(info.BaseAddress) + info.RegionSize >= 0x7FFFFFFF0000) {
-				break;
-			}
-		}
+		const auto        hits = ScanHits(a_values);
 		const auto        modules = Modules();
 		std::vector<json> result;
-		for (std::size_t v = 0; v < values.size(); ++v) {
+		for (const auto& found : hits) {
 			json holders = json::array();
-			for (int h = 0; h < hitCounts[v]; ++h) {
-				const auto  at = hits[v * kMax + h];
-				std::string owner;
-				std::uintptr_t offset = 0;
-				// The object holding it starts at the nearest vtable pointer before it.
-				for (std::uintptr_t back = 0; back <= 0x400 && owner.empty(); back += 8) {
-					std::uintptr_t q = 0;
-					if (!ReadQword(at - back, q)) {
-						break;
-					}
-					owner = ClassOf(q, modules);
-					offset = back;
-				}
-				holders.push_back(owner.empty() ? std::format("{:X}: no object found", at) : std::format("{:X}: {} +{:X} (object {:X})", at, owner, offset, at - offset));
+			for (const auto at : found) {
+				holders.push_back(DescribeHolder(at, modules));
 			}
 			result.push_back(holders);
 		}
@@ -679,7 +806,7 @@ namespace Bridge::GpuTrack
 		return nextSeq.load();
 	}
 
-	json Live(std::uint64_t a_since, int a_groups, int a_frames)
+	json Live(std::uint64_t a_since, std::uint64_t a_until, int a_groups, int a_frames, bool a_views)
 	{
 		const auto modules = Modules();
 		const auto describe = [&](void* a_address) -> std::optional<std::pair<std::string, std::uintptr_t>> {
@@ -690,6 +817,24 @@ namespace Bridge::GpuTrack
 				}
 			}
 			return std::nullopt;
+		};
+		const auto stackKey = [&](const auto& a_stack, std::uint16_t a_depth) {
+			std::string key;
+			int         taken = 0;
+			for (std::uint16_t i = 0; i < a_depth && taken < a_frames; ++i) {
+				const auto where = describe(a_stack[i]);
+				if (!where) {
+					key += "? <- ";
+					++taken;
+					continue;
+				}
+				if (taken == 0 && Plumbing(where->first)) {
+					continue;
+				}
+				key += std::format("{}+{:X} <- ", where->first, where->second);
+				++taken;
+			}
+			return key;
 		};
 		struct Group
 		{
@@ -705,25 +850,10 @@ namespace Bridge::GpuTrack
 		{
 			std::scoped_lock guard(lock);
 			for (const auto& [_, resource] : live) {
-				if (resource.seq < a_since) {
+				if (resource.seq < a_since || resource.seq >= a_until || a_views) {
 					continue;
 				}
-				std::string key;
-				int         taken = 0;
-				for (std::uint16_t i = 0; i < resource.depth && taken < a_frames; ++i) {
-					const auto where = describe(resource.stack[i]);
-					if (!where) {
-						key += "? <- ";
-						++taken;
-						continue;
-					}
-					if (taken == 0 && Plumbing(where->first)) {
-						continue;
-					}
-					key += std::format("{}+{:X} <- ", where->first, where->second);
-					++taken;
-				}
-				auto& group = groups[key];
+				auto& group = groups[stackKey(resource.stack, resource.depth)];
 				group.bytes += resource.bytes;
 				++group.count;
 				group.example = resource.kind;
@@ -731,13 +861,32 @@ namespace Bridge::GpuTrack
 					if (sources.contains(resource.source)) {
 						++group.sourceAlive;
 						if (group.names.size() < 6) {
-							group.names.push_back(std::format("{} (refs {})", resource.source->name.c_str(), resource.source->GetRefCount()));
+							group.names.push_back(std::format("{} (refs {}, at {:X})", resource.source->name.c_str(), resource.source->GetRefCount(), reinterpret_cast<std::uintptr_t>(resource.source)));
 						}
 					} else {
 						++group.sourceGone;
 					}
 				}
 				total += resource.bytes;
+				++totalCount;
+			}
+			// The views still there on those resources, by the code that made them: what keeps a
+			// texture whose engine texture is gone.
+			for (const auto& [_, view] : views) {
+				const auto it = live.find(view.resource);
+				if (!a_views || it == live.end() || it->second.seq < a_since || it->second.seq >= a_until) {
+					continue;
+				}
+				auto& group = groups[stackKey(view.stack, view.depth)];
+				group.bytes += it->second.bytes;
+				++group.count;
+				group.example = it->second.kind;
+				if (it->second.source && !sources.contains(it->second.source)) {
+					++group.sourceGone;
+				} else if (it->second.source) {
+					++group.sourceAlive;
+				}
+				total += it->second.bytes;
 				++totalCount;
 			}
 		}
@@ -750,6 +899,6 @@ namespace Bridge::GpuTrack
 			}
 			list.push_back({ { "mb", group.bytes / 1048576.0 }, { "count", group.count }, { "sourceAlive", group.sourceAlive }, { "sourceGone", group.sourceGone }, { "names", group.names }, { "example", group.example }, { "stack", key } });
 		}
-		return { { "mark", Mark() }, { "since", a_since }, { "mb", total / 1048576.0 }, { "count", totalCount }, { "groups", list } };
+		return { { "mark", Mark() }, { "since", a_since }, { "until", a_until }, { "mb", total / 1048576.0 }, { "count", totalCount }, { "groups", list } };
 	}
 }

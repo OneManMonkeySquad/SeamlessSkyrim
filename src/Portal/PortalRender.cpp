@@ -3265,8 +3265,31 @@ namespace Portal::Render
 		logger::info("portal: shaders and render targets made ahead ({:.1f} ms)", std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - started).count());
 	}
 
+	// AE from 1.7.99 gives back a renderer texture's Direct3D objects twice when it frees it (ID
+	// 77322: once by hand, then again as the struct is destroyed), though it holds one reference to
+	// each; SE and AE up to 1.6.1170 give them back once. An object Direct3D destroys at the first
+	// Release only has a freed object released again. One whose destruction Direct3D puts off, as it
+	// did for the street's textures drawn through a doorway until a save was loaded, ends at -1 and is
+	// never destroyed: 1 to 2 GB of video memory kept per load. The second round is jumped over.
+	void InstallTextureReleaseFix()
+	{
+		if (!REL::Module::IsAE() || REL::Module::get().version() < SKSE::RUNTIME_SSE_1_7_99) {
+			return;
+		}
+		const REL::Relocation<std::uintptr_t> again{ REL::ID(77322), 0x4E };
+		constexpr std::uint8_t                kAgain[] = {
+            0x48, 0x8B, 0x0B, 0x48, 0x85, 0xC9, 0x74, 0x06, 0x48, 0x8B, 0x01, 0xFF, 0x50, 0x10,                    // the texture
+            0x48, 0x8B, 0x4B, 0x08, 0x48, 0x85, 0xC9, 0x74, 0x06, 0x48, 0x8B, 0x01, 0xFF, 0x50, 0x10,              // +8
+            0x48, 0x8B, 0x4B, 0x10, 0x48, 0x85, 0xC9, 0x74, 0x07, 0x48, 0x8B, 0x01, 0xFF, 0x50, 0x10, 0x90         // its view
+		};
+		Hooks::Require(std::memcmp(reinterpret_cast<const void*>(again.address()), kAgain, sizeof(kAgain)) == 0, "portal: a renderer texture freed");
+		const std::uint8_t jump[] = { 0xEB, sizeof(kAgain) - 2 };
+		REL::safe_write(again.address(), jump, sizeof(jump));
+	}
+
 	void Install()
 	{
+		InstallTextureReleaseFix();
 		auto& trampoline = SKSE::GetTrampoline();
 		REL::Relocation<std::uintptr_t> renderWorld{ REL::RelocationID(35560, 36559), Hooks::Offset(0x831, 0x841, 0x841, 0x85E) };
 		REL::Relocation<std::uintptr_t> drawPass{ REL::RelocationID(100852, 107642), REL::Relocate(0x29E, 0x28F) };

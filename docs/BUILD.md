@@ -265,10 +265,16 @@ kept attached or merged beside it take none.
 
 GPU memory (bridge, from a script): `gpu_live` starts tracking every texture and buffer the
 device makes and lists the live ones grouped by the stack that made them (`since`: a mark from an
-earlier call, to see what a walk left behind); `gpu_holders` scans memory for what keeps the
-largest of them (`orphans: true`: D3D textures whose engine texture is already gone), with the
-class of each holder from MSVC RTTI; `mem_holders` does the same for any addresses. Freed memory
-still holds old pointers, so a holder is a lead, not proof. Tracking hooks AddRef/Release of
+earlier call, to see what a walk left behind; `until`: a later mark, to see what one of several
+loads left behind; `views: true`: their live views, by the code that made the view);
+`gpu_holders` scans memory for what keeps the largest of them, with the class of each holder from
+MSVC RTTI; `mem_holders` does the same for any addresses. Freed memory still holds old pointers,
+so a holder is a lead, not proof. `gpu_holders` with `orphans: true` (and `since`/`until`) takes
+D3D textures whose engine texture is already gone: where they and their views are kept (heaps and
+modules' variables), their COM counts, and every AddRef/Release on them with the count it returned
+and its caller. A count below 0 is a Release by code holding no reference: Direct3D never destroys
+that object (how AE 1.7's texture release leaked, ENGINE.md). The scan takes minutes: raise the
+socket timeout (`server.bridge._connect().settimeout(850)`). Tracking hooks AddRef/Release of
 textures: leave it off for timing measurements. `(Get-Counter "\GPU Process Memory(pid_<id>*)\Total
 Committed")` shows GPU memory the game holds; private bytes follow it. What is live after a walk
 includes what the space the player stands in uses: for a leak take marks A and B with the same
@@ -378,8 +384,6 @@ GIFs and videos of a feature (the game stays on its own desktop):
 - A walk turns the view toward its goal at once: turn the player to it before recording. A walk
   on after a crossing turned the view at the step through (the player arrives facing the far
   door's way): `{"walk": {"ahead": units}}` walks straight on along the current heading.
-- Memory grows by ~1.5 GB with each save loaded at Whiterun (KNOWN-ISSUES): after ~8 loads
-  Dragonsreach was drawn without its walls. Record in a freshly launched game.
 
 Diagnostics:
 - `dump_world` writes the outdoors probe to the plugin log: the sky and its colours, the computed

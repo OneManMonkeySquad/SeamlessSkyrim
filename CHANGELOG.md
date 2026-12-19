@@ -10,6 +10,8 @@
 - No crash walking out of Whiterun through its gate.
 - No crash loading a game right after loading another.
 - No crash going through a door after switching the doorways off in the menu.
+- No video memory lost with each game loaded in a room whose doorway shows the street (1 to 2 GB a
+  load), and no rare crash just after loading a game (AE 1.7).
 
 ## 0.14.0
 

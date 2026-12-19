@@ -1112,6 +1112,15 @@ Found porting the plugin; each was checked in the code of both.
 
 ## AE 1.6.1170 against AE 1.7.104
 
+- A renderer texture freed (ID 77322, the Renderer's vfunc 0xE0 when the count at +0x20 drops to
+  0) Releases its D3D texture (+0), +8 and view (+0x10) twice from 1.7.99, once on 1.6.1170, 353
+  and SE; its makers (77538 for a DDS file, 77302 for a view on a target) take one reference each.
+  Direct3D mostly destroys an object at the first Release, and the second hits freed memory (once
+  a crash at +0x77, rax 0). A view it doesn't destroy at once goes to -1 and stays forever: the
+  street's textures drawn through a doorway, freed after a save load (not bound on the immediate
+  context), kept 1-2 GB a load. `InstallTextureReleaseFix` jumps over the second round. Engine
+  textures die through a ring of 32 lists emptied one per call from the main loop (ID 76079).
+
 - Same IDs (all of the plugin's exist in 1.6.1170's table); 5 of 33 hook sites at other offsets
   (`Hooks::Offset`), the rest identical, and so are the byte patterns the plugin checks.
 - From 1.7.99 the player's runtime data sits 8 bytes later (CommonLib's
