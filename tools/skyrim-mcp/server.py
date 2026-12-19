@@ -10,6 +10,7 @@ from __future__ import annotations
 import ctypes
 import io
 import json
+import math
 import os
 import socket
 import subprocess
@@ -654,9 +655,12 @@ def walk_to(
     timeout_seconds: float = 30,
     wait: bool = True,
     backwards: bool = False,
+    ahead: float | None = None,
 ) -> dict[str, Any]:
     """Walk the player (engine autorun + steering, real collision) toward a reference or [x, y(, z)].
-    backwards: facing away from it, with the "back" input.
+    backwards: facing away from it, with the "back" input. ahead: instead, that far straight on
+    the way the player faces now (a walk toward a point turns the view to it at once: for a GIF,
+    walk on after a crossing with this).
 
     Stops when within stop_distance, on timeout, or when stuck (e.g. against a wall). Steering is
     straight-line: no pathfinding around obstacles. Needs the game to be unpaused and focused or
@@ -665,6 +669,11 @@ def walk_to(
     args: dict[str, Any] = {"stopDistance": stop_distance, "run": run, "timeoutSeconds": timeout_seconds, "backwards": backwards}
     if ref:
         args["ref"] = ref
+    elif ahead is not None:
+        player = bridge.call("state")["player"]
+        heading = math.radians(player["headingDeg"])
+        x, y, z = player["pos"]
+        args["pos"] = [x + ahead * math.sin(heading), y + ahead * math.cos(heading), z]
     else:
         args["pos"] = parse_pos(pos)
     background.remember_user_window()

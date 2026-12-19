@@ -1353,7 +1353,7 @@
     ]
   },
   "gif-bannered-mare-rain-walk-out": {
-    "note": "GIF: out of the Bannered Mare into the storm, the rainy market seen through the doorway first (make_gif.py --from 500 --to 9000). The HUD shows unless hidden first (console `tm`, once per game session).",
+    "note": "GIF: out of the Bannered Mare into the storm, the rainy market seen through the doorway first (make_gif.py --from 500 --to 9000). Walked on with `ahead`: a walk toward a point turns the view to it. The HUD shows unless hidden first (console `tm`, once per game session).",
     "steps": [
       {
         "load": "SeamlessTestRainBanneredMare"
@@ -1388,20 +1388,14 @@
       },
       {
         "walk": {
-          "pos": [
-            -128,
-            -1500
-          ],
+          "ahead": 600,
           "stop_distance": 30,
           "timeout_seconds": 10
         }
       },
       {
         "walk": {
-          "pos": [
-            25353,
-            -7760
-          ],
+          "ahead": 500,
           "stop_distance": 40,
           "timeout_seconds": 5
         }
@@ -1538,7 +1532,7 @@
     ]
   },
   "gif-belethors-walk-out": {
-    "note": "GIF: out of Belethor's into Whiterun's market, the street seen through the open door first (make_gif.py --from 600 --to 9000). The key step sheathes the axe drawn in the save. The HUD shows unless hidden first (console `tm`, once per game session).",
+    "note": "GIF: out of Belethor's into Whiterun's market, the street seen through the open door first, on the door's axis (make_gif.py --from 600 --to 9000). Out and back in first: the first walk out after loading a game indoors shows the street warmer through the door (KNOWN-ISSUES, Image Based Lighting). The key step sheathes the axe drawn in the save. Walked on with `ahead`: a walk toward a point turns the view to it. The HUD shows unless hidden first (console `tm`, once per game session).",
     "steps": [
       {
         "load": "SeamlessTestBelethors"
@@ -1554,13 +1548,59 @@
       },
       {
         "move": [
-          -106,
-          -421,
+          0,
+          -300,
           68
         ]
       },
       {
-        "heading": 167.5
+        "heading": 180
+      },
+      {
+        "wait": 2
+      },
+      {
+        "walk": {
+          "ahead": 700,
+          "stop_distance": 30,
+          "timeout_seconds": 20
+        }
+      },
+      {
+        "walk": {
+          "ahead": 400,
+          "stop_distance": 30,
+          "timeout_seconds": 6
+        }
+      },
+      {
+        "wait": 2
+      },
+      {
+        "heading": 238
+      },
+      {
+        "wait": 1
+      },
+      {
+        "walk": {
+          "ahead": 700,
+          "stop_distance": 30,
+          "timeout_seconds": 12
+        }
+      },
+      {
+        "wait": 3
+      },
+      {
+        "move": [
+          0,
+          -300,
+          68
+        ]
+      },
+      {
+        "heading": 180
       },
       {
         "console": "player.setangle x 0"
@@ -1576,20 +1616,14 @@
       },
       {
         "walk": {
-          "pos": [
-            0,
-            -900
-          ],
-          "stop_distance": 40,
+          "ahead": 600,
+          "stop_distance": 30,
           "timeout_seconds": 20
         }
       },
       {
         "walk": {
-          "pos": [
-            24494,
-            -8000
-          ],
+          "ahead": 500,
           "stop_distance": 30,
           "timeout_seconds": 10
         }
@@ -1600,7 +1634,7 @@
     ]
   },
   "gif-dragonsreach-walk-in": {
-    "note": "GIF: on Dragonsreach's porch on the doors' axis at 10:00, the hall seen through them, walked into (make_gif.py --to 9500). The HUD shows unless hidden first (console `tm`, once per game session).",
+    "note": "GIF: on Dragonsreach's porch on the doors' axis at 10:00, the hall seen through them, walked into (make_gif.py --to 9500). Walked on with `ahead`: a walk toward a point turns the view to it. The HUD shows unless hidden first (console `tm`, once per game session).",
     "steps": [
       {
         "load": "SeamlessTestBelethors"
@@ -1647,19 +1681,13 @@
       },
       {
         "walk": {
-          "pos": [
-            27678,
-            1007
-          ],
+          "ahead": 1100,
           "timeout_seconds": 12
         }
       },
       {
         "walk": {
-          "pos": [
-            0,
-            400
-          ],
+          "ahead": 400,
           "stop_distance": 30,
           "timeout_seconds": 3
         }
@@ -1733,7 +1761,7 @@
     ]
   },
   "gif-whiterun-gate-walk-in": {
-    "note": "GIF: run into Whiterun through its gate from 1000 units outside (make_gif.py --to 6800). Moving the player from inside the city to outside the gate (`move` in WhiterunWorld) crashed the game (KNOWN-ISSUES). The HUD shows unless hidden first (console `tm`, once per game session).",
+    "note": "GIF: run into Whiterun through its gate from 1000 units outside (make_gif.py --to 6800). Walked on with `ahead`: a walk toward a point turns the view to it. The HUD shows unless hidden first (console `tm`, once per game session).",
     "steps": [
       {
         "load": "SeamlessTestWhiterunGateOutside"
@@ -1764,10 +1792,7 @@
       },
       {
         "walk": {
-          "pos": [
-            20300,
-            -7430
-          ],
+          "ahead": 2000,
           "run": true,
           "stop_distance": 60,
           "timeout_seconds": 20
@@ -1775,10 +1800,7 @@
       },
       {
         "walk": {
-          "pos": [
-            20600,
-            -7430
-          ],
+          "ahead": 300,
           "run": true,
           "stop_distance": 60,
           "timeout_seconds": 3
