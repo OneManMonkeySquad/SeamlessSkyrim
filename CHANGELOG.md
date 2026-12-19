@@ -2,6 +2,8 @@
 
 ## Latest
 
+## 0.14.5
+
 - No room seen through a doorway without its walls when part of it takes very long to load.
 
 ## 0.14.4
