@@ -27,9 +27,11 @@ namespace Portal::Preload
 	// before the scene's light update makes them live.
 	void BeforeView();
 
-	// The cell loader has a_cell queued or is reading it on its thread: attached now, the main
-	// thread would read the same cell beside it.
-	[[nodiscard]] bool Pending(const RE::TESObjectCELL* a_cell);
+	// a_cell is still being read: the cell loader has it queued or is reading it on its thread
+	// (attached now, the main thread would read the same cell beside it), or, read by us, its
+	// references' 3D is still coming. Attached then, it was taken for a room read beforehand and
+	// merged the frame it was attached with the 3D it had: Dragonsreach's hall without its walls.
+	[[nodiscard]] bool Reading(const RE::TESObjectCELL* a_cell);
 
 	json Describe();
 }

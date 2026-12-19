@@ -1146,6 +1146,94 @@
       }
     ]
   },
+  "dragonsreach-porch-during-read": {
+    "note": "Dragonsreach's hall wanted behind its door while it is still read into memory: portals switched on 1200 units from the door, facing it (out of sight, it is attached there at once instead), with the hall purged (pcb), then the player put on the porch at once. The hall must be attached only after it is read (its walls were missing when merged half-read).",
+    "steps": [
+      {
+        "load": "SeamlessTestBelethors"
+      },
+      {
+        "wait": 4
+      },
+      {
+        "console": "player.moveto 0001A704"
+      },
+      {
+        "wait": 3
+      },
+      {
+        "move": [
+          26395,
+          -220,
+          -1650
+        ]
+      },
+      {
+        "heading": 45
+      },
+      {
+        "wait": 2
+      },
+      {
+        "bridge": {
+          "cmd": "portals_enable",
+          "enabled": false
+        }
+      },
+      {
+        "wait": 1
+      },
+      {
+        "console": "pcb"
+      },
+      {
+        "wait": 1
+      },
+      {
+        "check": {
+          "name": "purged",
+          "scene": false
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "portals_enable",
+          "enabled": true
+        }
+      },
+      {
+        "wait": 0.4
+      },
+      {
+        "move": [
+          26900,
+          289,
+          -1700
+        ]
+      },
+      {
+        "heading": 45
+      },
+      {
+        "console": "player.setangle x 0"
+      },
+      {
+        "wait": 6
+      },
+      {
+        "check": {
+          "logOrder": [
+            "reading 000165A3",
+            "000165A3 .*read into memory behind its door",
+            "attached 000165A3"
+          ],
+          "merged": true,
+          "name": "hall",
+          "scene": false
+        }
+      }
+    ]
+  },
   "drunken-huntsman-doors-after-load": {
     "note": "Loaded inside The Drunken Huntsman, then out of its side door: every door around drawn with its leaves. The inn's own doors, hidden while the street is merged, are the first dragon doors loaded, and every one loaded after was copied from them hidden (Pristine). Checked outside only: inside, the merged street's land fails the check (KNOWN-ISSUES).",
     "steps": [

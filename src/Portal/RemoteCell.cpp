@@ -651,8 +651,10 @@ namespace Portal
 	bool RemoteCell::Read(RE::TESObjectCELL* a_cell)
 	{
 		if (a_cell->IsInteriorCell()) {
-			// Being read on the cell loader's thread (Preload): attached once that is done.
-			return !Preload::Pending(a_cell);
+			// Being read on the cell loader's thread (Preload): attached once that is done, and its
+			// references' 3D with it. The loader's task ended about 3 s before the 3D of Dragonsreach's
+			// hall was in, and an attach between found the hall's load queues empty.
+			return !Preload::Reading(a_cell);
 		}
 		// By count, not until every call is quick: a cell that can't be read would be tried forever.
 		static RE::FormID of = 0;

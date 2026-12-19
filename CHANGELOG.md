@@ -2,6 +2,9 @@
 
 ## Latest
 
+- No room seen through a doorway without its walls when its door is reached before the room has
+  finished loading (Dragonsreach right after loading a game).
+
 ## 0.14.1
 
 - Whiterun seen through its gate is lit much like the city walked into, with its shadows, and the

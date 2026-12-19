@@ -36,6 +36,13 @@ namespace Portal::Preload
 			return { RE::TES::GetSingleton()->interiorBuffer, BufferSize() };
 		}
 
+		bool Pending(const RE::TESObjectCELL* a_cell)
+		{
+			const auto*               loader = Loader();
+			const RE::BSReadLockGuard guard(loader->lock);
+			return loader->tasks.contains(a_cell->GetFormID());
+		}
+
 		int Queued(const RE::TESObjectCELL* a_cell)
 		{
 			const auto* loaded = a_cell->GetRuntimeData().loadedData;
@@ -63,11 +70,9 @@ namespace Portal::Preload
 			BufferSize());
 	}
 
-	bool Pending(const RE::TESObjectCELL* a_cell)
+	bool Reading(const RE::TESObjectCELL* a_cell)
 	{
-		const auto*               loader = Loader();
-		const RE::BSReadLockGuard guard(loader->lock);
-		return loader->tasks.contains(a_cell->GetFormID());
+		return a_cell->GetFormID() == loading || Pending(a_cell);
 	}
 
 	void Update(const std::vector<RE::FormID>& a_wanted, bool a_hold, float a_delta)

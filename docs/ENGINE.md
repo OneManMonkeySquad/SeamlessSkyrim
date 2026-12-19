@@ -25,6 +25,10 @@ the end. These were expensive to find. Add new ones in the same change that need
     queues every reference's 3D; ID 18529 finishes on the main thread, takes the map entry out
     and puts the cell at the buffer's front, unloading the one pushed off its end. The cell ends
     Unattached with 3D, its actors with 3D and not in high process.
+  - The task gone from the map is not the room read: its references' 3D comes after
+    (`queuedRefCount`), up to ~3 s on (Dragonsreach), and an attach in between finds the load
+    queues still empty. Attached then, the hall was merged with a tenth of its objects and no
+    walls; `Preload::Reading` covers both.
   - A grid shift or change of space (ID 13288 + 0x6DD) finishes the tasks done (18545), cancels
     those not begun (18543) and waits for the running ones (18544).
   - **Its lights go live:** a reference's light is made when its 3D loads, into the world's light
