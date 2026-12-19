@@ -2,6 +2,8 @@
 
 ## Latest
 
+## 0.14.4
+
 - No rare crash a few seconds after walking in from outside (Embershard Mine).
 
 ## 0.14.3
