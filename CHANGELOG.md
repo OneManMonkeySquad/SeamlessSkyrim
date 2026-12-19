@@ -2,6 +2,8 @@
 
 ## Latest
 
+## 0.14.2
+
 - No room seen through a doorway without its walls when its door is reached before the room has
   finished loading (Dragonsreach right after loading a game).
 
