@@ -2,6 +2,8 @@
 
 ## Latest
 
+- No room seen through a doorway without its walls when part of it takes very long to load.
+
 ## 0.14.4
 
 - No rare crash a few seconds after walking in from outside (Embershard Mine).

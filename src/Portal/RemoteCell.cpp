@@ -699,8 +699,12 @@ namespace Portal
 		handedOver.clear();
 		// A cell still loaded from the player's visit (they just came through the door) has nothing
 		// left to build; the long wait is for cells whose 3D is being loaded now.
-		// One read into memory beforehand (Preload) counts once its references' 3D is there as well.
-		bool preloaded = Cell3D(a_cell) != nullptr && a_cell->cellState.get() != CellState::kBuilding3D;
+		// One read into memory beforehand counts once its references' 3D is there as well. Preload
+		// holds its own rooms back until then (Preload::Reading); one let through with 3D still queued
+		// (given up on after 5 s without progress, or read by the engine's own preloading) waits like a
+		// room being loaded now.
+		const auto* loadedData = a_cell->GetRuntimeData().loadedData;
+		bool        preloaded = Cell3D(a_cell) != nullptr && a_cell->cellState.get() != CellState::kBuilding3D && loadedData->queuedRefCount == 0 && loadedData->criticalQueuedRefCount == 0;
 		// Attaching a cell, and fetching an exterior's neighbours, emptied the world scene of its
 		// lights (25 -> 0 in a lit room: seen from inside, every candle and fire went dark for
 		// good, since nothing makes them again while the cell stays loaded), through the change of

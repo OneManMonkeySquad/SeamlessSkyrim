@@ -28,7 +28,9 @@ the end. These were expensive to find. Add new ones in the same change that need
   - The task gone from the map is not the room read: its references' 3D comes after
     (`queuedRefCount`), up to ~3 s on (Dragonsreach), and an attach in between finds the load
     queues still empty. Attached then, the hall was merged with a tenth of its objects and no
-    walls; `Preload::Reading` covers both.
+    walls; `Preload::Reading` covers both. Attached in between and given the wait of a room
+    loading now (`RemoteCell::Attach`'s `preloaded`, by `queuedRefCount` before the attach), the
+    hall was ready 2 s after its 3D was in and merged whole.
   - A grid shift or change of space (ID 13288 + 0x6DD) finishes the tasks done (18545), cancels
     those not begun (18543) and waits for the running ones (18544).
   - **Its lights go live:** a reference's light is made when its 3D loads, into the world's light
