@@ -2,6 +2,8 @@
 
 ## Latest
 
+## 0.14.3
+
 - **The Community Shaders 2.0 patch is for 2.0.7** (was 2.0.1).
 
 ## 0.14.2
