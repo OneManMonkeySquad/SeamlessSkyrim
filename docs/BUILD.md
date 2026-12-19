@@ -376,8 +376,8 @@ GIFs and videos of a feature (the game stays on its own desktop):
 - A route step `{"record": seconds}` (bridge `record {directory, seconds, fps, mip}`) writes what
   the game shows from then on, at half size and 30 frames a second, to
   `%TEMP%\skyrim-mcp\record\<route>`, without stalling the game; `run_route` waits for the last
-  file. `make_gif.py <folder> <out> --from ms --to ms --crop l,t,w,h` makes a GIF under 10 MB and
-  an MP4. Routes `gif-*` are the mod page's GIFs (cuts in their notes).
+  file. `make_gif.py <folder> <out> --from ms --to ms --crop l,t,w,h` makes a GIF under 8 MB (the mod
+  page's limit) and an MP4. Routes `gif-*` are the mod page's GIFs (cuts in their notes).
 - The HUD shows unless hidden first: console `tm`, a toggle that lasts the game session.
   Saves with a weapon drawn (`SeamlessTestBelethors`, `SeamlessTestWhiterunGateOutside`) need
   the ready-weapon key (`{"bridge": {"cmd": "key", "code": 19}}`), which draws it in the others.

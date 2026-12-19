@@ -1,7 +1,7 @@
 """A recording (bridge `record`, a route's {"record": seconds} step) as a GIF and an MP4.
 
 usage: python make_gif.py <recording folder> <output without extension>
-           [--from ms] [--to ms] [--crop left,top,width,height] [--max-mb 10] [--no-mp4]
+           [--from ms] [--to ms] [--crop left,top,width,height] [--max-mb 7.9] [--no-mp4]
 
 --from/--to cut by the ms in the frames' names; --crop is in fractions of the frame (a doorway
 seen from afar is a few percent of it). The GIF is made smaller step by step until it fits
@@ -38,7 +38,8 @@ def main() -> None:
     parser.add_argument("--from", dest="start", type=float, default=0)
     parser.add_argument("--to", dest="end", type=float, default=1e12)
     parser.add_argument("--crop", default="")
-    parser.add_argument("--max-mb", type=float, default=10)
+    # The mod page takes GIFs under 8 MB.
+    parser.add_argument("--max-mb", type=float, default=7.9)
     parser.add_argument("--no-mp4", action="store_true")
     args = parser.parse_args()
 
