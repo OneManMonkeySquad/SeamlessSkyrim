@@ -102,7 +102,7 @@ tools\deploy-vortex-mod.ps1 -Build   # -Build: both DLLs first
   again: the plugin uses no patch whose version differs (COMMUNITY-SHADERS-PATCH.md, "The
   version"). The script stops when one differs.
 - Files keep their last edit time in the archive (`Copy-Item`, `ZipFile`), and installers usually
-  unpack them with it: a cache that compares times (Community Shaders 1.9.1 and 2.0.1 stock) can be newer
+  unpack them with it: a cache that compares times (Community Shaders 1.9.1 and 2.0.7 stock) can be newer
   than a file the update changed.
 - `LICENSE`, `SOURCE.txt` and `THIRD-PARTY-NOTICES.txt` at the archive's root, outside both
   options: the GPL text, the GitHub links to this repo and the fork (`-SourceUrl`, `-CsSourceUrl`),
@@ -158,10 +158,10 @@ fork's `package/Shaders`, copy it over the game's file:
 cp package/Shaders/Utility.hlsl "/e/SteamLibrary/steamapps/common/Skyrim Special Edition/Data/Shaders/"
 ```
 
-- Stock Community Shaders 1.9.1 and 2.0.1 only notice a change to a shader's own file. Their
+- Stock Community Shaders 1.9.1 and 2.0.7 only notice a change to a shader's own file. Their
   patch drops the whole disk cache at startup when any `.hlsl` or `.hlsli` under `Data\Shaders`
   differs (`ShaderSourcesDigest`, COMMUNITY-SHADERS-PATCH.md): under 1.9.1 every copied shader
-  then costs a full compile (hours); 2.0.1 compiles only what changed. Bottled Shaders 2.0.7 (upstream `dev`'s `ShaderDDC`, `ShaderCache\DDC\`) keys each compiled
+  then costs a full compile (hours); Community Shaders 2.0.7 compiles only what changed. Bottled Shaders 2.0.7 (upstream `dev`'s `ShaderDDC`, `ShaderCache\DDC\`) keys each compiled
   shader by a hash of its source and every include: it recompiles exactly the shaders an edited
   include reaches, so delete nothing there. Open Shaders 2.23.1 compiles all of them (~3200)
   before the main menu: 11-15 minutes after a change to a common include, so `game_launch` needs

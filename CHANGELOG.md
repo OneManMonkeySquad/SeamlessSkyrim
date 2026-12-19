@@ -2,6 +2,8 @@
 
 ## Latest
 
+- **The Community Shaders 2.0 patch is for 2.0.7** (was 2.0.1).
+
 ## 0.14.2
 
 - No room seen through a doorway without its walls when its door is reached before the room has

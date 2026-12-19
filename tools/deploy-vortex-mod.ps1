@@ -56,7 +56,7 @@ param(
 	# The stock CommunityShaders.dll and .pdb of -CsBase.
 	[string]$StockCsBinaries = (Join-Path $CsFork 'original-1.9.1'),
 	# Delete the game's compiled shaders. The patched DLLs notice a changed include themselves; for
-	# a stock Community Shaders 1.9.1 or 2.0.1, which only notices changes to a shader's own file.
+	# a stock Community Shaders 1.9.1 or 2.0.7, which only notices changes to a shader's own file.
 	[switch]$ClearShaderCache
 )
 $ErrorActionPreference = 'Stop'

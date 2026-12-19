@@ -37,15 +37,16 @@ fork".
 ## On Community Shaders 2.0
 
 Branch `seamless-portal-2.0`, in the worktree `E:\projects\CommunityShaders-Seamless-2.0` (same
-repository), based on upstream's release tag `v2.0.1` (`b4ad52aa`): the commits of
-`seamless-portal` redone on it, one each (`git diff v2.0.1..seamless-portal-2.0`); the port to the
-pre-release `v2.0.0-pr3286` stays as the local branch `seamless-portal-2.0-pr3286`.
+repository), based on upstream's release tag `v2.0.7` (`6aced89c`): the commits of
+`seamless-portal` redone on it, one each (`git diff v2.0.7..seamless-portal-2.0`); the port to
+2.0.1 stays as the local branch `seamless-portal-2.0.1`, the one to the pre-release
+`v2.0.0-pr3286` as `seamless-portal-2.0-pr3286`.
 The 1.9.1 base is one squashed commit with no history shared with upstream, so a commit is carried
 across with `git cherry-pick`, not a rebase. A newer 2.0 tag is reached with `git rebase --onto
-<tag> <old tag> seamless-portal-2.0`; the only conflicts so far were fields upstream appended to
-`SharedDataCB` (keep theirs, then `SeamlessData`). pr3286 was a PR build that 2.0.1 doesn't
-contain (its `Wind` service, `WindAmbient`/`WindReserved` in `SharedDataCB`): from it to 2.0.1 the
-rebase dropped those fields, and `PhysicalSky::Reset` took upstream's `menuArtOpen`. Bottled Shaders 2.0.7 merges upstream at rc.2:
+<tag> <old tag> seamless-portal-2.0`. Stage only the files resolved: the worktree's CommonLibSSE
+submodule is still checked out at the old tag's commit, and `git add -u` put it back into the
+first commit (check `git log <tag>.. -- extern`). From 2.0.1 to 2.0.7 upstream reworked code under
+a third of the commits; the items below say where. Bottled Shaders 2.0.7 merges upstream at rc.2:
 `docs/future/SHADER-BASES.md`.
 
 Where 2.0 differs from 1.9.1, and what the port does about it:
@@ -82,12 +83,22 @@ Where 2.0 differs from 1.9.1, and what the port does about it:
   the environment's SH, row 1 the sky's), filled at the end of each outdoor `Prepass`, bound at
   PS t75 and, for the deferred composite, CS t75 (`OutdoorIBLTexture`, `GetStreetDiffuseIBL`).
   `BindForPortal` is gone: IBL is off in a portal pass, and the world's bindings stay.
+- 2.0.7's `DiffuseIBLCS` keeps the DALC-to-IBL ratio in the fourth texel of the environment's
+  texture (`GetCachedIBLRatio`), worked out against the frame's ambient. The street merged into an
+  interior works its own out against its ambient (`GetIBLRatio(dalc0, ibl0)`, the same formula),
+  and the hold after a walk out copies whole rows of `outdoorIBLTexture`: with the SH's three
+  texels only, the interior's ratio would scale the outdoor light.
 - Skylighting: `SeamlessSettle` takes the padding after `AccumulateOcclusion`; a zenith frame
   (no occlusion sample) doesn't count as one of the 16 settled updates.
 - Sky Sync computes vanilla's sun path itself: `OutdoorSunDirection` is `GetSunDirectionAtHour`,
   `HoldLowSunDirection` and `ClampDirection`; the vanilla position SeamlessSkyrim passes is unused.
 - Terrain Shadows: `EnableTerrainShadow` is upstream's `IsShadowMapReady()`, the player's
-  worldspace's; a portal pass asks the same of `portalWorldspace`.
+  worldspace's; a portal pass asks the same of `portalWorldspace`. 2.0.7 loads the heightmap in a
+  class of its own, `TerrainHeightMap`: `LoadForCurrentWorldspace(portalWorldspace)` takes the
+  gate's worldspace where the player's has none, `IsReady(worldspace)` answers for the portal pass.
+- Screen Space Shadows: 2.0.7 compiles the raymarch on its shader pool and draws no contact shadows
+  until it is done. `PostPrepass` asks for it (`GetComputeRaymarch`) while the shadows aren't drawn
+  (indoors), in place of 1.9.1's `PrecompileRaymarch`.
 - Grass Optimizations was rewritten: its captures hold their shape and texture, so the crash fix
   in `GrassBucketStore::StageRemoval` isn't needed; the cull shader is compiled at setup upstream;
   the HiZ shaders moved to `HiZPyramid` (`CompileShaders`, called from its `SetupResources`).
@@ -105,8 +116,15 @@ Where 2.0 differs from 1.9.1, and what the port does about it:
   stand outdoors, turned into the interior). Sky Sync itself stays off indoors: it would turn and
   recolour the interior's directional light. `LinearLighting` keeps its π directional multiplier
   indoors, so the interior's light is as before; it asks `Util::IsInterior()` for that, not
-  `seamlessStreetActive`, which is the previous frame's: in the frame the player walked out, the
-  outdoor sun came in at π times, and the street flashed white. The medium (`PostWaterComposite`) then fogs the whole
+  Physical Sky's state, which is the previous frame's: in the frame the player walked out, the
+  outdoor sun came in at π times, and the street flashed white. 2.0.7 runs Physical Sky indoors
+  only when forced (`IsActive`), and Sky Sync then prepares the bodies' directions without steering
+  the light (`interiorCelestialsRequested`; `directionalLightEnabled` off, so
+  `OwnsDirectionalLight()` is false). The street counts as forced (`seamlessStreet.worldspace`),
+  brings its own directions (none requested), and Physical Sky makes its colours for
+  `SeamlessStreetSunlight` with no light owned (`skySync.active || seamlessStreetActive`). Sky
+  Sync's `seamlessStreet` is `!active` with Interior Sun's `seamlessSun`. Indoors `LinearLighting`
+  drops the π only where Physical Sky owns the light (a sunlit interior). The medium (`PostWaterComposite`) then fogs the whole
   frame, the interior's short distances included; at the Bannered Mare the room looked the same with
   it and without. `globals::game::calendar` can be null there: `Util::Climate::GetCalendar()`.
 - Fog: the merged fog is applied on upstream's vanilla fog path in `Lighting.hlsl`, `Effect.hlsl`
@@ -137,7 +155,7 @@ of it:
   directional shadow's two `DEFERRED` forms both take the portal pass.
 - `Particle.hlsl`: its refractive rain has no directional term; only its point lights are left out
   in the merged street.
-- `ScreenSpaceShadows`: the raymarch is still compiled ahead (`PrecompileRaymarch`); the denoise
+- `ScreenSpaceShadows`: the raymarch is compiled ahead as on 1.9.1 (`PrecompileRaymarch`); the denoise
   and mask filter shaders, new here, are compiled on first use.
 - Screen Space GI replaces the ambient (`ReplaceAmbient`, on with its cubemap fallback): `Lighting.hlsl`
   zeroes it and the GI's light stands in, falling back, where a ray finds nothing on screen, to the
