@@ -2,6 +2,8 @@
 
 ## Latest
 
+## 0.14.1
+
 - Whiterun seen through its gate is lit much like the city walked into, with its shadows, and the
   city no longer darkens a moment after walking in (Community Shaders 1.9.1 with Image Based
   Lighting).
