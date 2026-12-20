@@ -46,8 +46,8 @@ across with `git cherry-pick`, not a rebase. A newer 2.0 tag is reached with `gi
 <tag> <old tag> seamless-portal-2.0`. Stage only the files resolved: the worktree's CommonLibSSE
 submodule is still checked out at the old tag's commit, and `git add -u` put it back into the
 first commit (check `git log <tag>.. -- extern`). From 2.0.1 to 2.0.7 upstream reworked code under
-a third of the commits; the items below say where. Bottled Shaders 2.0.7 merges upstream at rc.2:
-`docs/future/SHADER-BASES.md`.
+a third of the commits; the items below say where. Bottled Shaders 2.0.19 merges upstream `dev` of
+2026-12-18, two days before 2.0.7: `docs/future/SHADER-BASES.md`.
 
 Where 2.0 differs from 1.9.1, and what the port does about it:
 
@@ -131,47 +131,52 @@ Where 2.0 differs from 1.9.1, and what the port does about it:
   and `ISSAOComposite.hlsl`. With View Atmosphere composing (`PostWaterComposite`, also with the
   street's Physical Sky) the street gets the medium instead, as outdoors.
 
-## On Bottled Shaders 2.0.7
+## On Bottled Shaders 2.0.19
 
 Branch `seamless-portal-bs-2.0`, in the worktree `E:\projects\BottledShaders-Seamless-2.0` (same
 repository, remote `bottled` = `InTheBottle/Bottled-Shaders`), based on `Bottle-Compendium` at
-`9d4e2b62`: the commits of `seamless-portal-2.0` cherry-picked onto it. Releases have no tag; a
+`91f41a1ce`: the commits of `seamless-portal-2.0` cherry-picked onto it. Releases have no tag; a
 release's commit is the one whose shaders equal its archive's (CRLF aside; 2.0.7: all 516 source
-shaders, the DLL built 20 minutes after the commit). The next release is reached with `git rebase
---onto <commit> 9d4e2b62 seamless-portal-bs-2.0`; the 2.0.3 port stays as the local branch
-`seamless-portal-bs-2.0.3`. Bottled Shaders is Community Shaders 2.0 `dev` (merged up to
-`v2.0.0-rc.2`) plus its own features, so everything in "On Community Shaders 2.0" holds; on top
-of it:
+shaders, the DLL built 20 minutes after the commit). 2.0.19 was found by date alone: the last commit
+before its upload (Nexus file 860372, 2026-12-19 01:02 UTC, 33 minutes after the commit), whose
+change, a DLL added to the incompatible list, is its changelog's; not compared with the archive. The
+next release is reached with `git rebase --onto <commit> 91f41a1ce seamless-portal-bs-2.0`; the
+earlier ports stay as the local branches `seamless-portal-bs-2.0.3` and `seamless-portal-bs-2.0.7`.
+Bottled Shaders is Community Shaders 2.0 `dev` plus its own features, so everything in "On
+Community Shaders 2.0" holds; on top of it:
 
-- `ExtraShaderDescriptor` bits up to 25 are Bottled Shaders' (2.0.7 took 24-25 for the
-  procedural night sky): the tag is bits 26-30.
-- Lighting.hlsl's PS t75 is Screen Space GI's output for forward eyes (`ForwardSSGITexture`,
-  bound after the deferred passes): `IBL::outdoorIBLTexture` is at t47 here (PS and CS), a slot
-  only Physical Sky's volumetrics compute shader reads, binding its own. The eyes of a space that
-  keeps its own ambient (`SeamlessOwnAmbientShape`) don't take the GI's light either.
+- `ExtraShaderDescriptor` has four bits free (27, 28, 30, 31; 2.0.19 took 26 and 29): the tag is
+  bits 26-30 of `ExtraFeatureDescriptor`, whose users each mask their own bits.
+  `SharedData.hlsli` says so before including `Common/Seamless.hlsli` (`SEAMLESS_TAG_DESCRIPTOR`,
+  `SEAMLESS_TAG_SHIFT`); `State::UpdateLightingShaderPermutation` and `LightLimitFix` write and read
+  it there.
+- Every texture slot is declared somewhere. `IBL::outdoorIBLTexture` is at PS t29, the one slot no
+  shader `Lighting.hlsl` includes declares and no feature binds for pixel shaders; Physical Sky's
+  volumetrics compute shader, which also includes `IBL.hlsli`, binds its own there. Only
+  `Lighting.hlsl` reads it: the composite no longer adds the diffuse ambient.
 - `Lighting.hlsl`: Snow
   Cover leaves `SeamlessShapeRemote` shapes alone (its settings are the player's space's, so a room
   merged into a snowy street would be snowed on). The world shadow takes upstream's cloud argument, and the
   directional shadow's two `DEFERRED` forms both take the portal pass.
 - `Particle.hlsl`: its refractive rain has no directional term; only its point lights are left out
   in the merged street.
-- `ScreenSpaceShadows`: the raymarch is compiled ahead as on 1.9.1 (`PrecompileRaymarch`); the denoise
-  and mask filter shaders, new here, are compiled on first use.
-- Screen Space GI replaces the ambient (`ReplaceAmbient`, on with its cubemap fallback): `Lighting.hlsl`
-  zeroes it and the GI's light stands in, falling back, where a ray finds nothing on screen, to the
-  dynamic cubemap of the camera's space. Through the Bannered Mare's doorway the street was lit by
-  the inn's warm room (orange at dusk, then a jump on walking out). The street merged into an
-  interior falls back to its outdoor IBL instead (`diffuseGI.cs.hlsl` `SampleStreetFallback`, the
-  cubemap path with `GetOutdoorIBL` and the street's own ambient; `IBL::outdoorIBLTexture` bound at
-  CS t47 for the GI pass). A space with nothing to fall back to keeps its own ambient as without
-  the replacement (`seamlessOwnAmbient`, `SeamlessOwnAmbientShape`: every merged room, the street
-  without IBL); `DeferredCompositeCS.hlsl` and `composite.cs.hlsl` (no GI light on it) tell its
-  pixels apart by `SeamlessOwnAmbientPixel`.
-  - A compute pass that turns a pixel into a position needs `FrameBuffer::DynamicResolutionParams2.xy`
-    on its uv: with an upscaler the frame is drawn into a corner of the buffer. Without it
-    `composite.cs.hlsl` took the doorway to be 1 / ratio further right and down: the wall beside
-    the door lost the GI's light (a dark rectangle), the room through the doorway got it on top
-    of its own ambient.
+- Radiance Cascades (in place of 2.0.7's Screen Space GI) replaces the ambient (`ReplaceAmbient`,
+  on): the composite keeps a share of the game's (0.25 indoors) and adds light traced through the
+  screen and the camera space's own voxels (its interior cell's references) or Skylighting's
+  probes. None of that is the merged space's: through the Bannered Mare's doorway the street was
+  lit by the inn's warm room under Screen Space GI. Pixels of any merged space
+  (`SeamlessPixelSpace >= 0`) take none of it and keep their ambient whole (`rcActive` in
+  `DeferredCompositeCS.hlsl`), as do the eyes of merged shapes (`SeamlessShapeRemote`, drawn
+  forward). A compute pass that turns a pixel into a position needs
+  `FrameBuffer::DynamicResolutionParams2.xy` on its uv (an upscaler draws into a corner of the
+  buffer); the composite has it.
+- `TerrainHeightMap` keeps its map indoors (2.0.19 freed it after 3600 frames there): a seamless
+  walk out has no loading screen to hide reading it again and Terrain Shadows' precompute.
+- Sky Sync adds the aurora's light to the steered sun and the lightning flash after it
+  (`ApplyLightColor`); `SteeredLightColor` is that light before the flash, which
+  `SeamlessStreetSunlight` gives the street.
+- Histogram Auto Exposure no longer has Interior Brightening, and with it went the 2.0.7 port's
+  easing of it.
 - Reverse Z-Buffer (on by default): the scene's depth runs from 1 near to 0 far. Its hooks reverse
   a camera's projection when it is put into the renderer's state (`SetCameraData`, ID 77503) with
   one of its depth targets bound (the portal pass's own target is made like `kMAIN_COPY`, so it
@@ -185,9 +190,6 @@ of it:
     (`Render::SceneDepthReversed`, from the main view's matrix): empty is 0, and turned into
     standard depth (1 - depth) every distant pixel rounded to empty.
   - Their depth states stay standard; Reverse Z-Buffer turns them round itself.
-- Histogram Auto Exposure lowers the exposure range's floor by Interior Brightening (2 EV) indoors.
-  Switched in one frame, the street's exposure jumped on walking out; it is eased at the adaptation
-  speed instead (`interiorBrighteningEV`), snapped after a pause in drawing (a loading screen).
 
 ## On Open Shaders 2.23.1
 
@@ -256,8 +258,9 @@ base, only the version below:
   `SeamlessPortal_ShapeTag(BSRenderPass*)` in `UpdateLightingShaderPermutation` (bit 0 a merged
   room's shape, 1 the player's, 2-3 which room, 4 drawn into a shadow map). A base names only
   where they start: `Permutation::ExtraFlags::SeamlessShift` and `State::kSeamlessTagShift`
-  (1.9.1: 7, 2.0: 15, Bottled Shaders: 26, Open Shaders: 14). The include's `SeamlessShape*`
-  macros read them.
+  (1.9.1: 7, 2.0: 15, Open Shaders: 14). Bottled Shaders has no five bits free there and keeps
+  them in `ExtraFeatureDescriptor` (from 26), named by `SEAMLESS_TAG_DESCRIPTOR` and
+  `SEAMLESS_TAG_SHIFT` before the include. The include's `SeamlessShape*` macros read them.
 
 Not a constant buffer or texture slot of the plugin's own: across the four bases every `b` slot is
 taken somewhere (b3, b7, b8, b13) and Bottled Shaders uses textures up to t127.

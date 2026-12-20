@@ -2,6 +2,7 @@
 
 ## Latest
 
+- **The Bottled Shaders patch is for 2.0.19** (was 2.0.7).
 - No rare freeze right after loading a game saved in front of a door with a fight going on behind it
   (Pinewatch).
 
