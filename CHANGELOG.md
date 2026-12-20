@@ -2,6 +2,8 @@
 
 ## Latest
 
+## 0.14.6
+
 - No crash some seconds after walking in from outside, which 0.14.4 didn't fully fix (Embershard
   Mine).
 
