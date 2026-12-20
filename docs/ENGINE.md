@@ -735,6 +735,13 @@ the end. These were expensive to find. Add new ones in the same change that need
 - **The technique being drawn:** `SetupAndDrawPass` (ID 107644) stores the technique it is given
   in ID 415272 (with the shader in ID 415273) before the shader's `SetupGeometry`; a hook that
   changes that argument changes it there, not in the pass's `passEnum`.
+- **Dynamic shapes are copied at every draw:** `SetupAndDrawPass` (+0x190) copies a
+  `BSDynamicTriShape`'s data (+0x170 its size; face parts) into a ring of three 4 MB vertex
+  buffers (ID 77271, ring state at image base + 0x3286A60: queries, +0x3286A78 flags, 1.6.1170).
+  Moving on to the next buffer polls its event query (`GetData`, flushing from the second try,
+  `Sleep(1)` between) until the GPU is done with it: a GPU that stops shows as the main thread
+  asleep there, in the middle of a draw. High-poly heads make it cycle: a UBE head, mouth and
+  hair took 641 KB a draw (a user's dump), the ring a full turn every ~19 face draws.
 - **Matrices for a mask of one's own:** `RendererShadowState::cameraData` (`ViewData`) after a submit
   holds that submit's camera; `viewProjMat` maps camera-relative positions (`posAdjust`) as
   `v * M` (inverted, the same way back from depth). A `BSShadowDirectionalLight` cascade's
