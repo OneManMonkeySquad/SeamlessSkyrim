@@ -2,6 +2,9 @@
 
 ## Latest
 
+- No crash some seconds after walking in from outside, which 0.14.4 didn't fully fix (Embershard
+  Mine).
+
 ## 0.14.5
 
 - No room seen through a doorway without its walls when part of it takes very long to load.

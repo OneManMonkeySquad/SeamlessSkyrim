@@ -2699,6 +2699,33 @@ namespace Portal
 			static inline thread_local RE::TESObjectCELL* cell = nullptr;
 		};
 
+		// A cell read from the files files its large references under its worldspace's sky cell (ID
+		// 18224, from IDs 19111, 13427, 20460); those not loaded yet go to a loader task
+		// (QueuedPromoteLargeReferencesTask), whose finish (ID 18269, on a job thread) files them under
+		// the sky cell of TES's worldspace instead (+ 0x44 reads it; r13, rbp on SE, holds the cell's).
+		// The loading screen waits for such tasks; a walk in without one doesn't, and one queued outside
+		// finished with the player indoors: none, a crash (a user's, 13 s after walking into Embershard
+		// Mine: ID 18263 on a null cell). A street read with the player in another worldspace had its
+		// references filed under that one's. Read from the cell's worldspace, as ID 18224 does.
+		void InstallLargeRefTaskFix()
+		{
+			using Bytes = std::array<std::uint8_t, 7>;
+			const REL::Relocation<std::uintptr_t> site{ REL::RelocationID(17865, 18269), REL::Relocate(0x2C, 0x36) };
+			// mov rbp, [r15 + 0x120] (SE) or mov r13, [rsi + cell's worldspace]; mov rax, [rip + TES];
+			// mov rcx, [rax + TES's worldspace].
+			const auto cellWorld = Hooks::Offset<Bytes>({ 0x49, 0x8B, 0xAF, 0x20, 0x01, 0x00, 0x00 }, { 0x4C, 0x8B, 0xAE, 0x20, 0x01, 0x00, 0x00 },
+				{ 0x4C, 0x8B, 0xAE, 0x28, 0x01, 0x00, 0x00 }, { 0x4C, 0x8B, 0xAE, 0x28, 0x01, 0x00, 0x00 });
+			constexpr std::uint8_t kTes[] = { 0x48, 0x8B, 0x05 };
+			const auto tesWorld = Hooks::Offset<Bytes>({ 0x48, 0x8B, 0x88, 0x40, 0x01, 0x00, 0x00 }, { 0x48, 0x8B, 0x88, 0x40, 0x01, 0x00, 0x00 },
+				{ 0x48, 0x8B, 0x88, 0x48, 0x01, 0x00, 0x00 }, { 0x48, 0x8B, 0x88, 0x48, 0x01, 0x00, 0x00 });
+			const auto* code = reinterpret_cast<const std::uint8_t*>(site.address());
+			Hooks::Require(std::memcmp(code, cellWorld.data(), 7) == 0 && std::memcmp(code + 7, kTes, sizeof(kTes)) == 0 && std::memcmp(code + 14, tesWorld.data(), 7) == 0,
+				"portal: worldspace of a large reference task");
+			// mov rcx, rbp (SE) or mov rcx, r13; nop dword [rax].
+			const Bytes cellWorldIntoRcx = REL::Module::IsAE() ? Bytes{ 0x4C, 0x89, 0xE9, 0x0F, 0x1F, 0x40, 0x00 } : Bytes{ 0x48, 0x89, 0xE9, 0x0F, 0x1F, 0x40, 0x00 };
+			REL::safe_write(site.address() + 14, cellWorldIntoRcx.data(), cellWorldIntoRcx.size());
+		}
+
 	}
 
 	// TES::SetCurrentCell (ID 13316) + 0x50E: going indoors, each attached cell of the grid is
@@ -3185,6 +3212,7 @@ namespace Portal
 		REL::Relocation<std::uintptr_t> largeRefWorld{ REL::RelocationID(17811, 18223), REL::Relocate(0x32A, 0x339) };
 		Hooks::RequireCall(largeRefWorld.address(), REL::RelocationID(13169, 13314), "portal: worldspace of a cell's large references");
 		SKSE::GetTrampoline().write_call<5>(largeRefWorld.address(), LargeRefCellHook::WorldSpace);
+		InstallLargeRefTaskFix();
 		REL::Relocation<std::uintptr_t> site{ REL::RelocationID(13172, 13317), REL::Relocate(0x104, 0xF4) };
 		Hooks::RequireCall(site.address(), REL::RelocationID(15716, 15951), "portal: grid ready check");
 		GridReadyHook::func = SKSE::GetTrampoline().write_call<5>(site.address(), GridReadyHook::Thunk);

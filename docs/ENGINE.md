@@ -51,12 +51,21 @@ the end. These were expensive to find. Add new ones in the same change that need
   - The attach also installs the cell's room graph in the world light scene
     (`ShadowSceneNode::SetPortalGraph`, slot 0): put the world's back, or the main view culls
     with the other cell's rooms (actors vanish, crashes).
-  - Attach and detach (ID 18976 + 0xF5, ID 19130 + 0x567) call ID 18223 (worldspace + 0x250, its
-    large reference data; cell; attached). A large reference of the cell whose 3D is still with the
-    model loader is counted in or out of the cell's queued references (IDs 19159, 19160) if it
-    stands in the cell, looked up in `TES::worldSpace` (+ 0x339), null indoors: a crash in ID
-    13641 + 0x2B for an exterior attached or detached with the player inside, rarely, as such a
-    reference must be queued just then. `LargeRefCellHook` looks it up in the cell's own worldspace.
+  - **Large references** are filed under their worldspace's sky cell (ID 20543, a runtime cell
+    `FF000xxx 'Wilderness'`). Two places take the worldspace from `TES::worldSpace` instead of the
+    cell's: null indoors, the player's in another worldspace. The loading screen waits for what is
+    queued outside; a walk in doesn't, and what finished after it crashed (a user's game, twice at
+    Embershard Mine):
+    - Attach and detach (ID 18976 + 0xF5, ID 19130 + 0x567) call ID 18223 (worldspace + 0x250,
+      cell, attached). A large reference of the cell whose 3D is still with the model loader is
+      counted in or out of the cell's queued references (IDs 19159, 19160) if it stands in the
+      cell, looked up in TES's worldspace (+ 0x339): ID 13641 + 0x2B. `LargeRefCellHook`.
+    - A cell read from the files (ID 18224, from IDs 19111, 13427, 20460) files its loaded large
+      references at once and hands the rest to a `QueuedPromoteLargeReferencesTask`, whose finish
+      (ID 18269, a job thread, vtable slot 6) files them under TES's worldspace's sky cell (+ 0x44):
+      ID 18263 on a null cell. `InstallLargeRefTaskFix` patches it to read the cell's (r13).
+    - The other readers of `TES` among IDs 18223-18269 take the grid's centre (+0xB0) or check
+      the worldspace for null; so do the reference loader's finish (ID 13023) and ID 19801.
 - **Fading in** goes by the `BSFadeNode` at a reference's 3D root (`currentFade`, ID 19384 takes
   the 3D), and only in the cells the player is in: a remote cell's freshly loaded references stay
   at 0 unless shown by hand (`ShowFadedIn`, the topmost fade nodes only). Fade nodes inside
@@ -111,7 +120,8 @@ the end. These were expensive to find. Add new ones in the same change that need
     an unattached Tamriel cell crashed that (`RemoteCell::UnloadDetachedExteriors`).
   - Walking out once, Markarth's ground statics (`MrkDocksideLand01`, temporary references of
     MarkarthMines) became persistent references of a runtime cell `FF000A96 'Wilderness'`, whose 3D
-    hangs under `TES::objRoot` outdoors. Why isn't known.
+    hangs under `TES::objRoot` outdoors: the worldspace's sky cell, where large references are
+    filed (see Attaching).
   - WhiterunWorld has such a runtime cell too (`FF000A96`, its node at cell 0,0 under `objRoot`):
     Dragonsreach's entrance (00056ABF), its bridge and the walls round it are filed under it. It
     counts as attached only some frames after the player arrives outdoors. ID 19165 hangs a
