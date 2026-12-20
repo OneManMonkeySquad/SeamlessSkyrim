@@ -2,6 +2,9 @@
 
 ## Latest
 
+- No rare freeze right after loading a game saved in front of a door with a fight going on behind it
+  (Pinewatch).
+
 ## 0.14.6
 
 - No crash some seconds after walking in from outside, which 0.14.4 didn't fully fix (Embershard

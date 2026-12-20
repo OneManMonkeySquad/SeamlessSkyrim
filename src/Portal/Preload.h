@@ -15,6 +15,10 @@ namespace Portal::Preload
 	// Once at startup. a_enabled: [Portals] bPreloadRooms.
 	void Install(bool a_enabled);
 
+	// Once at startup, with the other hooks: a fight's search doesn't wait for a room another thread
+	// holds while it reads or attaches it (a freeze at Pinewatch; see Preload.cpp).
+	void InstallSearchHook();
+
 	// Main thread, every frame. a_wanted: the interiors behind the doors around the player, the
 	// likeliest to be walked into first. a_hold: nothing new is begun (a space attached
 	// behind a door is still loading).

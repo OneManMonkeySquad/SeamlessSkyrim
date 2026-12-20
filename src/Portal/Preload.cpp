@@ -1,8 +1,10 @@
 #include "Portal/Preload.h"
 
+#include "Hooks.h"
 #include "Portal/LightScene.h"
 #include "Portal/RemoteCell.h"
 #include "Probe.h"
+#include "Tune.h"
 
 namespace Portal::Preload
 {
@@ -49,6 +51,77 @@ namespace Portal::Preload
 			return loaded ? static_cast<int>(loaded->queuedRefCount) + static_cast<int>(loaded->criticalQueuedRefCount) : 0;
 		}
 
+		// RE::BSSpinLock (ID 13663) has no try: the same two words. Waits up to a_seconds for a holder
+		// to let go; a holder that is itself the owner counts as taken, as the engine's lock does.
+		bool TryLock(RE::BSSpinLock& a_lock, double a_seconds)
+		{
+			struct Words
+			{
+				volatile long owningThread;
+				volatile long lockCount;
+			};
+			static_assert(sizeof(Words) == sizeof(RE::BSSpinLock));
+			auto&      words = reinterpret_cast<Words&>(a_lock);
+			const auto me = static_cast<long>(::GetCurrentThreadId());
+			_mm_lfence();
+			if (words.owningThread == me) {
+				_InterlockedIncrement(&words.lockCount);
+				return true;
+			}
+			const auto until = std::chrono::steady_clock::now() + std::chrono::duration<double>(a_seconds);
+			while (_InterlockedCompareExchange(&words.lockCount, 1, 0) != 0) {
+				if (std::chrono::steady_clock::now() >= until) {
+					return false;
+				}
+				_mm_pause();
+			}
+			_mm_lfence();
+			words.owningThread = me;
+			_mm_sfence();
+			return true;
+		}
+
+		// A fight that has lost its targets starts a search on a job thread, its group's write lock
+		// held (ID 44703 -> 44762), and looks for doors among the references around the place searched
+		// (ID 44765 -> 30660 -> 19072), under the lock of their cell: the room, or outdoors the
+		// worldspace's persistent cell. The cell loader's thread reads a room with the room's lock held
+		// and loads its people's 3D there and then (ID 523534 -> 13057); their effects' conditions ask
+		// about fights (IsCombatTarget, ID 38571 -> 44706) and wait for the group's lock. The save in
+		// front of Pinewatch keeps a fight of someone inside; with the room read behind the door
+		// right after loading, the loader and that fight's search each waited for the other and the
+		// game froze. The main thread's attach of a room holds its lock too (ID 18976). The engine
+		// reads rooms only behind its loading screen, when no fight runs. Here a search that can't
+		// have a cell's lock at once goes without that cell's doors.
+		//
+		// Long enough for whoever looks through the cell's references in passing; a room's read or
+		// attach takes tens of milliseconds and more. `tune fights.searchWaitMs 1e9` waits as before.
+		const Tune::Number kSearchWaitMs{ "fights.searchWaitMs", 2.0f };
+
+		struct SearchDoorsHook
+		{
+			static bool Thunk(void* a_finder, RE::TESForm* a_space, RE::NiPoint3* a_at, float a_radius, void* a_found)
+			{
+				// As ID 30660 takes the cell: a worldspace's persistent one, any other form as a cell.
+				auto* cell = a_space && a_space->GetFormType() == RE::FormType::WorldSpace ? static_cast<RE::TESWorldSpace*>(a_space)->persistentCell :
+				                                                                              static_cast<RE::TESObjectCELL*>(a_space);
+				if (!cell) {
+					return func(a_finder, a_space, a_at, a_radius, a_found);
+				}
+				auto& lock = cell->GetRuntimeData().spinLock;
+				if (!TryLock(lock, kSearchWaitMs / 1000.0)) {
+					++searchesWithoutDoors;
+					// Not Probe::DescribeCell: it walks the references the holder is changing.
+					logger::info("portal: a fight's search left out the doors of {:08X} '{}': another thread holds it (a room read or attached)", cell->GetFormID(), cell->GetFormEditorID());
+					return false;
+				}
+				const bool found = func(a_finder, a_space, a_at, a_radius, a_found);
+				lock.Unlock();
+				return found;
+			}
+			static inline REL::Relocation<decltype(Thunk)> func;
+			static inline std::atomic<int>                 searchesWithoutDoors = 0;
+		};
+
 		bool enabled = true;
 		// The room asked for last, until its references' 3D is there too: one at a time, so that the
 		// likeliest room has the loader's threads to itself.
@@ -68,6 +141,13 @@ namespace Portal::Preload
 		enabled = a_enabled;
 		logger::info("portal: rooms behind nearby doors are {} (the engine keeps {} recent interiors)", enabled ? "read into memory beforehand" : "read when their door is reached",
 			BufferSize());
+	}
+
+	void InstallSearchHook()
+	{
+		const REL::Relocation<std::uintptr_t> site{ REL::RelocationID(43539, 44765), 0x5A };
+		Hooks::RequireCall(site.address(), REL::RelocationID(29844, 30660), "portal: a fight's search for doors");
+		SearchDoorsHook::func = SKSE::GetTrampoline().write_call<5>(site.address(), SearchDoorsHook::Thunk);
 	}
 
 	bool Reading(const RE::TESObjectCELL* a_cell)
@@ -184,6 +264,7 @@ namespace Portal::Preload
 				rooms.push_back({ { "cell", Probe::DescribeCell(cell) }, { "state", static_cast<int>(cell->cellState.get()) }, { "queued", Queued(cell) }, { "held", RemoteCell::Holds(cell) } });
 			}
 		}
-		return { { "enabled", enabled }, { "loading", loading ? std::format("{:08X}", loading) : "" }, { "buffer", rooms }, { "lightsDropped", dropped } };
+		return { { "enabled", enabled }, { "loading", loading ? std::format("{:08X}", loading) : "" }, { "buffer", rooms }, { "lightsDropped", dropped },
+			{ "searchesWithoutDoors", SearchDoorsHook::searchesWithoutDoors.load() } };
 	}
 }

@@ -1247,6 +1247,41 @@ namespace Bridge
 				 explained["ranged"] = Portal::Ranged::Explain(observer);
 				 return explained;
 			 } } },
+			// Every fight the engine runs, also those of people in rooms nobody is in (a save keeps
+			// them): members, targets and where the group searches. `sight {ref}` has one fighter's.
+			{ "fights", { [](const json&) {
+				 const auto space = [](const RE::TESForm* a_space) { return a_space ? Hex(a_space->GetFormID()) : ""; };
+				 const auto handle = [](const auto& a_handle) {
+					 const auto ref = a_handle.get();
+					 return ref ? Hex(ref->GetFormID()) : "";
+				 };
+				 auto* manager = RE::CombatManager::GetSingleton();
+				 json  groups = json::array();
+				 const RE::BSReadLockGuard managerHeld(manager->lock);
+				 for (auto* group : manager->combatGroups) {
+					 // The array has empty slots (the engine's own walk, ID 46869, skips them too).
+					 if (!group) {
+						 continue;
+					 }
+					 const RE::BSReadLockGuard held(group->lock);
+					 json members = json::array();
+					 for (const auto& member : group->members) {
+						 const auto actor = member.memberHandle.get();
+						 auto*      cell = actor ? actor->GetParentCell() : nullptr;
+						 members.push_back({ { "id", handle(member.memberHandle) }, { "cell", space(cell) } });
+					 }
+					 json targets = json::array();
+					 for (const auto& target : group->targets) {
+						 targets.push_back({ { "id", handle(target.targetHandle) }, { "level", target.detectLevel }, { "flags", target.flags.underlying() },
+							 { "knownIn", space(target.lastKnownLoc.space) } });
+					 }
+					 const auto& at = group->searchTargetLoc.pos;
+					 groups.push_back({ { "id", group->groupID }, { "members", members }, { "targets", targets },
+						 { "search", { { "state", group->searchState }, { "in", space(group->searchTargetLoc.space) }, { "at", { at.x, at.y, at.z } },
+										 { "doors", group->searchDoors.size() } } } });
+				 }
+				 return json{ { "fights", groups } };
+			 } } },
 			{ "activate", { Activate } },
 			// Tests of loose things through doorways (Portal::ItemTravel). `item {base}` puts one in
 			// front of the player's eyes (its 3D comes a few frames later); `item {ref}` says where

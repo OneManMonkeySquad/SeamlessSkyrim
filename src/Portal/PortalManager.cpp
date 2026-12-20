@@ -3226,6 +3226,7 @@ namespace Portal::Manager
 		Portal::CullingProcess::Install();
 		Portal::CameraLimit::Install();
 		Portal::Sight::Install();
+		Portal::Preload::InstallSearchHook();
 		Portal::Ranged::Install();
 		Portal::ShotTravel::Install();
 		Portal::StreetLOD::Install();

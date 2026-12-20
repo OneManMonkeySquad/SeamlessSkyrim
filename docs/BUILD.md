@@ -486,6 +486,12 @@ Frame rate:
 - `spawn` (bridge and tool): someone placed at a reference and, in the same frame, put at a
   position and heading; `hold` leaves them without AI until `spawn {release}`. Placed by console
   and moved by a second command they had noticed the player, or walked off, in between.
+- Bridge `fights`: every fight the engine runs (members and their cells, targets, the group's
+  search: state, space, doors found). With `tdetect` a fighter loses its target and its group
+  starts a search about 20 s later. `tdetect` stays off across loads in the same game: turn it
+  back on (bridge `sight` says `detectionOn`). `tune fights.searchWaitMs 1e9`: a search waits for
+  a held cell as before (the Pinewatch freeze, reproduced by a thread holding the cell's lock
+  while asking `IsCombatTarget`, ID 38571, about the fighter).
 - `scene` (bridge and tool): the hour, the weather (0000081A is clear) and detection on or off,
   set or read. At night or in fog an enemy 600 units off notices nothing, and nothing deep in a
   room is seen through its doorway.

@@ -31,6 +31,10 @@ the end. These were expensive to find. Add new ones in the same change that need
     walls; `Preload::Reading` covers both. Attached in between and given the wait of a room
     loading now (`RemoteCell::Attach`'s `preloaded`, by `queuedRefCount` before the attach), the
     hall was ready 2 s after its 3D was in and merged whole.
+  - The task holds the cell's lock (`spinLock`) while it queues its references' 3D (ID 523534 ->
+    19232 -> 13057), and ID 13057 off the main thread (or on it behind a menu) loads each there
+    and then (ID 75738). An NPC's load evaluates its effects' conditions (ID 34092), and
+    `IsCombatTarget` takes the read lock of the subject's fight group (ID 44706, +0x160).
   - A grid shift or change of space (ID 13288 + 0x6DD) finishes the tasks done (18545), cancels
     those not begun (18543) and waits for the running ones (18544).
   - **Its lights go live:** a reference's light is made when its 3D loads, into the world's light
@@ -672,6 +676,15 @@ the end. These were expensive to find. Add new ones in the same change that need
   (`searchDoors`, IDs 44765 / 30660; "Investigating Door" walks to a door and waits 3 s, never
   through). That place rewritten into the fighter's space works for one fighter; with group
   members on both sides the one already through read it and went back in through the door.
+- **Fights run on a job thread**, every group each frame (ID 39044 -> 46869 -> `CombatGroup`'s
+  update 44703, which holds the group's write lock, +0x160), also groups whose people are in a
+  room nobody is in. A group whose targets are all lost starts a search (44760 -> 44762) and
+  looks for doors around the place searched (44765 -> 30660 -> 19072) under its cell's lock: the
+  target's room, or outdoors the worldspace's persistent cell (`searchTargetLoc`, +0x100). A save
+  keeps fights: `SeamlessTestPinewatchDoor` brings back the barbarian inside fighting the player,
+  for about half a second after loading. Against a room read on the cell loader's thread
+  (Preloading) the two locks were taken in turn the other way round, and the game froze
+  (`Preload::SearchDoorsHook`). The main thread looks into the persistent cell every frame.
 - **`TESObjectDOOR::Activate`** (ID 17922) moves an NPC only when it has faded out in front of
   the door (`high->fadeState == kTeleportOut`, ID 39451); a first use only starts the fade.
   `ActivateRef` by an actor hands the use to the actor's action (ID 37864), which a fight puts
