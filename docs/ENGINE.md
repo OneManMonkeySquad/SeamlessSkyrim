@@ -765,7 +765,7 @@ the end. These were expensive to find. Add new ones in the same change that need
   `BSDynamicTriShape`'s data (+0x170 its size; face parts) into a ring of three 4 MB vertex
   buffers (ID 77271, ring state at image base + 0x3286A60: queries, +0x3286A78 flags, 1.6.1170).
   Moving on to the next buffer polls its event query (`GetData`, flushing from the second try,
-  `Sleep(1)` between) until the GPU is done with it: a GPU that stops shows as the main thread
+  `Sleep(1)` between) until the GPU is done with it, a failed `GetData` retried the same way: a GPU that stops, or a removed device, shows as the main thread
   asleep there, in the middle of a draw. High-poly heads make it cycle: a UBE head, mouth and
   hair took 641 KB a draw (a user's dump), the ring a full turn every ~19 face draws.
 - **Matrices for a mask of one's own:** `RendererShadowState::cameraData` (`ViewData`) after a submit
