@@ -332,7 +332,8 @@ town falls between screenshots):
   dispatched through the VM (`DispatchMethodCall1`) didn't move anyone; the schedules do.
 - `capture_frames(frames, crop)` takes a burst now and returns it as one contact sheet. `crop`
   cuts to the doorway and makes the odd-frame scores more sensitive. The single frames stay in
-  the burst's folder at full size.
+  the burst's folder at full size: look at one with `frame(directory, index, crop)`, scaled down,
+  not with Read (a 3440-wide frame read whole is a large picture).
 - `capture_frames` can fail with "Unable to serialize ... Image" after the frames are saved;
   `frames_sheet` on the burst's name then shows them.
 - A door's swing: bridge `capture_frames {frames, directory}` returns at once, so call it and
@@ -532,8 +533,8 @@ Frame rate:
   - Bases and references can be named by editor ID (`EncDog`; po3's Tweaks keeps them).
   - A held clone of Belethor (his base) spawned into the merged shop was drawn at its room
     coordinates, far off, until `disable`d and `enable`d; a leveled bandit wasn't.
-- `frames_sheet` takes `frames: [first, last]` and `every`: a sheet of all 60 frames is a large
-  picture. `read_log crash` gives the report's head (exception and stack), not the DLL list.
+- `frames_sheet` takes `frames: [first, last]`, `every` and `max_width` (1400): a sheet of all
+  60 frames is a large picture. `read_log crash` gives the report's head (exception and stack), not the DLL list.
 - `tools\build.ps1 -Quiet`: errors and the result line only. Don't cut its output short with
   `Select-Object -First`: that ends the pipeline while the compile goes on, and the next build
   fails on the locked PDB.

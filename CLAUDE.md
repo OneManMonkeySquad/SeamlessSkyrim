@@ -25,7 +25,7 @@ Read what the task touches, not everything.
 | `docs/RENDER-BACKENDS.md` | Rendering work: who masks and lights, with the fork, without Community Shaders, with ENB |
 | `docs/COMMUNITY-SHADERS-PATCH.md` | Work in the fork: its exports and what each change is for. Update it with every change to the fork |
 | `docs/EVENTS.md` | What scripts and other mods' DLLs are told at a seamless crossing: as in the game, earlier, again, later, never. Update it with every change to what is sent |
-| `docs/KNOWN-ISSUES.md` | Open bugs, by kind |
+| `docs/KNOWN-ISSUES.md` | Open bugs, by kind, one line each; what was tried on one in `docs/issues/` |
 | `docs/future/` | Plans not started |
 
 When a task teaches something that cost time to find out, add it in the same change: an engine
@@ -81,7 +81,8 @@ Don't call `cmake` directly: it isn't on `PATH`.
   report. Subject line: what the player now sees, as in `git log`.
 - Remove diagnostics added for the task, or make them a bridge command worth keeping. Don't leave
   them uncommitted in the working tree.
-- A problem you found and didn't fix goes into `docs/KNOWN-ISSUES.md`; one you fixed comes out.
+- A problem you found and didn't fix goes into `docs/KNOWN-ISSUES.md` (one line; the history in
+  `docs/issues/`); one you fixed comes out, with its file.
 - Add your change to `## Latest` in `CHANGELOG.md` (renamed to the version on release). It is read
   by players on the mod page:
   - One line, two at most: what the player now sees or can do. Not how or why it was done.

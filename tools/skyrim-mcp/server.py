@@ -12,6 +12,7 @@ import io
 import json
 import math
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -134,16 +135,18 @@ class LogWatcher:
             self.lines = f.read().decode("utf-8", "replace").splitlines()
 
 
-def filter_log(lines: list[str], grep: str | None, limit: int = 60, width: int = 400) -> list[str]:
-    """Only the lines matching grep (a regex), each cut to width: probes log far more than one
-    question needs, and every line returned costs the agent context."""
-    import re
-
+def filter_log(lines: list[str], grep: str | None, limit: int = 20, width: int = 400) -> list[str]:
+    """Only the lines matching grep (a regex), each cut to width, the first and last of them
+    beyond limit: probes log far more than one question needs, and every line returned costs the
+    agent context (a mage's route gave 40 hit lines when one answered it)."""
     if not grep:
         return []
     pattern = re.compile(grep)
     picked = [line[:width] for line in lines if pattern.search(line)]
-    return picked[:limit] + ([f"... {len(picked) - limit} more"] if len(picked) > limit else [])
+    if len(picked) <= limit:
+        return picked
+    head = (limit + 1) // 2
+    return picked[:head] + [f"... {len(picked) - limit} more"] + picked[len(picked) - (limit - head):]
 
 
 def with_log(cmd: str, grep: str | None = None, **args: Any) -> dict[str, Any]:
@@ -1144,9 +1147,10 @@ def route_save(name: str, steps: list[dict[str, Any]], note: str = "") -> dict[s
 
 
 @mcp.tool()
-def run_route(name: str = "", steps: list[dict[str, Any]] | None = None, grep: str = "", capture: bool = False) -> dict[str, Any]:
+def run_route(name: str = "", steps: list[dict[str, Any]] | None = None, grep: str = "", capture: bool = False, log_lines: int = 6) -> dict[str, Any]:
     """Run a stored route (name) or the given steps in one call; returns one line per step, and
-    the plugin log lines written meanwhile that match grep (a regex; empty: none).
+    the plugin log lines written meanwhile that match grep (a regex; empty: none): how many, and
+    of more than log_lines the first and last.
 
     capture: also take every frame at each door crossing (16 frames) and each merge of a room into
     the scene (40), and at the route's {"frames": n} steps. Returns one entry per burst under
@@ -1192,7 +1196,9 @@ def run_route(name: str = "", steps: list[dict[str, Any]] | None = None, grep: s
             except BridgeError:
                 pass
         route_capture = None
-    reply["log"] = filter_log(watcher.lines, grep)
+    reply["log"] = filter_log(watcher.lines, grep, limit=log_lines)
+    if grep:
+        reply["logMatches"] = sum(1 for line in watcher.lines if re.search(grep, line))
     return reply
 
 
@@ -1363,7 +1369,7 @@ def summarize_burst(directory: Path, crop: list[float] | None = None) -> tuple[d
     return summary, images, odd, ms
 
 
-def contact_sheet(images: list[PILImage.Image], ms: list[int], odd: list[int], shown: list[int] | None = None, max_width: int = 2000) -> bytes:
+def contact_sheet(images: list[PILImage.Image], ms: list[int], odd: list[int], shown: list[int] | None = None, max_width: int = 1400) -> bytes:
     """The frames of a burst in one picture, in order, each labelled with its index and time.
     shown: the indices to put on it; all without."""
     from PIL import ImageDraw, ImageFont
@@ -1390,18 +1396,18 @@ def contact_sheet(images: list[PILImage.Image], ms: list[int], odd: list[int], s
     return out.getvalue()
 
 
-def burst_reply(directory: Path, crop: list[float] | None, frames: list[int] | None = None, every: int = 1) -> list[Any]:
+def burst_reply(directory: Path, crop: list[float] | None, frames: list[int] | None = None, every: int = 1, max_width: int = 1400) -> list[Any]:
     summary, images, odd, ms = summarize_burst(directory, crop)
     if not images:
         return [json.dumps(summary)]
     first, last = frames or [0, len(images) - 1]
     # The odd ones always: they are what a sheet is looked at for.
     shown = sorted(set(range(max(first, 0), min(last, len(images) - 1) + 1, max(every, 1))) | set(odd))
-    return [json.dumps(summary), Image(data=contact_sheet(images, ms, odd, shown), format="jpeg")]
+    return [json.dumps(summary), Image(data=contact_sheet(images, ms, odd, shown, max_width), format="jpeg")]
 
 
 @mcp.tool(structured_output=False)  # as frames_sheet
-def capture_frames(frames: int = 16, crop: list[float] | None = None, name: str = "burst") -> list[Any]:
+def capture_frames(frames: int = 16, crop: list[float] | None = None, name: str = "burst", max_width: int = 1400) -> list[Any]:
     """Every one of the next `frames` presented frames (at most 60), as one contact sheet.
 
     For anything that shows for a frame or a fraction of a second, which a screenshot misses.
@@ -1409,26 +1415,45 @@ def capture_frames(frames: int = 16, crop: list[float] | None = None, name: str 
     (walk_to with wait=false), or use run_route with capture or a {"frames": n} step.
 
     Also returns the frames that stand apart from both their neighbours ("oddFrames": a flash, a
-    door drawn closed once), and the folder holding each frame at full size, for Read.
+    door drawn closed once), and the folder holding each frame at full size: look at one with
+    frame(), not Read (a 3440-wide frame read whole is a large picture).
     crop: [left, top, right, bottom] as fractions of the frame, to look at the doorway only; the
     odd-frame scores are then taken from that part alone, which makes them more sensitive.
+    max_width: of the sheet.
     """
     directory = FRAMES_DIR / name
     frames = start_burst(directory, frames)
     wait_for_burst(directory, frames)
-    return burst_reply(directory, crop)
+    return burst_reply(directory, crop, max_width=max_width)
 
 
 # A text and a picture: as structured output the picture can't be serialized.
 @mcp.tool(structured_output=False)
-def frames_sheet(directory: str, crop: list[float] | None = None, frames: list[int] | None = None, every: int = 1) -> list[Any]:
+def frames_sheet(directory: str, crop: list[float] | None = None, frames: list[int] | None = None, every: int = 1, max_width: int = 1400) -> list[Any]:
     """The contact sheet and odd frames of a burst already taken: a folder that capture_frames or
     run_route returned (absolute, or its name), optionally cropped as in capture_frames.
 
     frames: [first, last] to put on the sheet, every: each n-th of them. A sheet of 60 frames is a
     large picture; the summary and the odd frames are of the whole burst either way, and odd frames
-    are always on the sheet."""
-    return burst_reply(frames_dir(directory), crop, frames, every)
+    are always on the sheet. max_width: of the sheet. One frame larger: frame()."""
+    return burst_reply(frames_dir(directory), crop, frames, every, max_width)
+
+
+@mcp.tool()
+def frame(directory: str, index: int, crop: list[float] | None = None, max_width: int = 1280) -> Image:
+    """One frame of a burst (folder as for frames_sheet, index as on its sheet), cropped as in
+    capture_frames and scaled down to max_width: instead of Read on the full-size file."""
+    files = frame_files(frames_dir(directory))
+    with PILImage.open(files[index]) as img:
+        img = img.convert("RGB")
+        box = crop_box(img.size, crop)
+        if box:
+            img = img.crop(box)
+        if img.width > max_width:
+            img = img.resize((max_width, round(img.height * max_width / img.width)), PILImage.LANCZOS)
+        out = io.BytesIO()
+        img.save(out, format="JPEG", quality=85)
+    return Image(data=out.getvalue(), format="jpeg")
 
 
 @mcp.tool()
@@ -1625,8 +1650,11 @@ def dump_world(grep: str = "") -> dict[str, Any]:
 @mcp.tool()
 def portals_enable(enabled: bool = True) -> dict[str, Any]:
     """Switch the door portals on/off for this session (the INI default is on:
-    Data/SKSE/Plugins/SeamlessSkyrim.ini, [Portals] bEnabled=0 to disable permanently)."""
-    return with_log("portals_enable", enabled=enabled)
+    Data/SKSE/Plugins/SeamlessSkyrim.ini, [Portals] bEnabled=0 to disable permanently).
+    Whether they are on now, and the log lines meanwhile; portal_status for the rest."""
+    reply = with_log("portals_enable", grep="", enabled=enabled)
+    # The bridge answers with the whole portal status: ~5k tokens no switch needs.
+    return {"enabled": reply["result"]["enabled"], "logLines": reply["logLines"]}
 
 
 @mcp.tool()
