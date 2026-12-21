@@ -2,6 +2,8 @@
 
 ## Latest
 
+## 0.15.0
+
 - **Enemies inside follow you out through the door**, also after losing sight of you, and keep
   fighting once through instead of standing and looking at you.
 - **Lightning reaches through open doorways**, both ways: storm mages inside cast at you outside.

@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 
 project(
 	SeamlessSkyrim
-	VERSION 0.14.7
+	VERSION 0.15.0
 	LANGUAGES CXX
 )
 
