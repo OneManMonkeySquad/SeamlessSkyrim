@@ -2,6 +2,10 @@
 
 ## Latest
 
+- **Enemies inside follow you out through the door**, also after losing sight of you, and keep
+  fighting once through instead of standing and looking at you.
+- **Lightning reaches through open doorways**, both ways: storm mages inside cast at you outside.
+
 ## 0.14.7
 
 - **The Bottled Shaders patch is for 2.0.19** (was 2.0.7).

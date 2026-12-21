@@ -53,6 +53,8 @@ namespace
 		Doors::Mapping     mapping;
 		RE::NiTransform    toBehind;
 		RE::NiTransform    toHere;
+		RE::bhkWorld*      hereWorld;
+		RE::bhkWorld*      behindWorld;
 	};
 	// Shots are moved on the job threads (ID 44122, one job each), while the main thread waits.
 	std::shared_mutex    openingsLock;
@@ -128,6 +130,40 @@ namespace
 		}
 	}
 
+	// A line from a_from to a_to in a_space through an open doorway: where along it (0 at a_from,
+	// 1 at a_to) it reaches the passage and leaves it. Under openingsLock.
+	struct Through
+	{
+		const Opening* opening;
+		float          enter;
+		float          leave;
+		bool           toBehind;
+	};
+	std::optional<Through> Across(const RE::TESForm* a_space, const RE::NiPoint3& a_from, const RE::NiPoint3& a_to)
+	{
+		for (const auto& opening : openings) {
+			const bool here = a_space == opening.here;
+			if (!here && a_space != opening.behind) {
+				continue;
+			}
+			const auto  from = here ? a_from : opening.toHere * a_from;
+			const auto  to = here ? a_to : opening.toHere * a_to;
+			// Depth towards the side it heads for.
+			const float way = here ? 1.0f : -1.0f;
+			const float fromDepth = way * Doors::Locate(opening.mapping, from).depth;
+			const float toDepth = way * Doors::Locate(opening.mapping, to).depth;
+			if (toDepth <= fromDepth || toDepth <= -kPassage || fromDepth >= kPassage) {
+				continue;
+			}
+			const auto along = [&](float a_depth) { return (a_depth - fromDepth) / (toDepth - fromDepth); };
+			if (!Doors::InOpening(opening.mapping, Doors::Locate(opening.mapping, from + (to - from) * along(0.0f)))) {
+				continue;
+			}
+			return Through{ &opening, along(-kPassage), along(kPassage), here };
+		}
+		return std::nullopt;
+	}
+
 	// The engine's move of a shot by one step (ID 44199, SE 43008): its phantom cast from a_from to
 	// a_to in its cell's world, then there, or stopped by what it met. Called for each shot on the
 	// job threads, by missiles and arrows each frame and once at their launch.
@@ -137,45 +173,112 @@ namespace
 			moveOriginal(a_shot, a_from, a_to);
 			return;
 		}
-		struct Through
-		{
-			float      enter;
-			float      leave;
-			RE::FormID door;
-			bool       toBehind;
-		};
 		std::optional<Through> through;
+		RE::FormID             door = 0;
 		{
 			std::shared_lock lock(openingsLock);
-			const auto*      space = SpaceOf(a_shot->GetParentCell());
-			for (const auto& opening : openings) {
-				const bool here = space == opening.here;
-				if (!here && space != opening.behind) {
-					continue;
-				}
-				const auto  from = here ? *a_from : opening.toHere * *a_from;
-				const auto  to = here ? *a_to : opening.toHere * *a_to;
-				// Depth towards the side it heads for.
-				const float way = here ? 1.0f : -1.0f;
-				const float fromDepth = way * Doors::Locate(opening.mapping, from).depth;
-				const float toDepth = way * Doors::Locate(opening.mapping, to).depth;
-				if (toDepth <= fromDepth || toDepth <= -kPassage || fromDepth >= kPassage) {
-					continue;
-				}
-				const auto along = [&](float a_depth) { return (a_depth - fromDepth) / (toDepth - fromDepth); };
-				if (!Doors::InOpening(opening.mapping, Doors::Locate(opening.mapping, from + (to - from) * along(0.0f)))) {
-					continue;
-				}
-				through = Through{ along(-kPassage), along(kPassage), opening.door, here };
-				break;
-			}
+			through = Across(SpaceOf(a_shot->GetParentCell()), *a_from, *a_to);
+			door = through ? through->opening->door : 0;
 		}
 		if (through) {
-			Pass(a_shot, *a_from, *a_to, through->enter, through->leave, through->door, through->toBehind);
+			Pass(a_shot, *a_from, *a_to, through->enter, through->leave, door, through->toBehind);
 		} else {
 			moveOriginal(a_shot, a_from, a_to);
 		}
 	}
+
+	// The world a shot's target pick is cast in (Projectile::RunTargetPick, ID 44165, asks for the
+	// player's cell's), for the pick under way on this thread.
+	thread_local RE::bhkWorld* pickWorld = nullptr;
+
+	struct PickWorldHook
+	{
+		static RE::bhkWorld* Thunk(RE::TESObjectCELL* a_cell) { return pickWorld ? pickWorld : func(a_cell); }
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+
+	RE::NiPoint3 Ahead(const RE::Projectile* a_shot)
+	{
+		const auto& angle = a_shot->data.angle;
+		return { std::sin(angle.z) * std::cos(angle.x), std::cos(angle.z) * std::cos(angle.x), -std::sin(angle.x) };
+	}
+
+	// A beam (a lightning bolt) is cast its whole length at once, by its target pick at its launch.
+	// The engine casts it in the player's world, where a beam from a room merged behind a door met
+	// nothing: here in its own. Through an open doorway, in its own world up to the passage and in
+	// the other side's beyond it (someone standing in the passage isn't hit); where it hits there
+	// is taken back to where that is seen through the doorway, for the end of the beam drawn.
+	struct BeamPickHook
+	{
+		static bool Pick(RE::Projectile* a_beam, RE::bhkWorld* a_world, float a_length)
+		{
+			auto&       data = a_beam->GetProjectileRuntimeData();
+			const float range = data.range;
+			data.range = data.distanceMoved + a_length;
+			pickWorld = a_world;
+			const bool hit = func(a_beam);
+			pickWorld = nullptr;
+			data.range = range;
+			return hit;
+		}
+
+		static std::vector<RE::Projectile::ImpactData*> Impacts(RE::Projectile* a_beam)
+		{
+			std::vector<RE::Projectile::ImpactData*> list;
+			for (auto* impact : a_beam->GetProjectileRuntimeData().impacts) {
+				list.push_back(impact);
+			}
+			return list;
+		}
+
+		static bool Thunk(RE::Projectile* a_beam)
+		{
+			auto&                  data = a_beam->GetProjectileRuntimeData();
+			auto*                  world = a_beam->GetParentCell()->GetbhkWorld();
+			const float            length = data.range - data.distanceMoved;
+			const auto             from = a_beam->GetPosition();
+			const auto             to = from + Ahead(a_beam) * length;
+			std::optional<Through> through;
+			std::optional<Opening> opening;
+			if (anyOpening.load(std::memory_order_relaxed) && kTravel != 0.0f) {
+				std::shared_lock lock(openingsLock);
+				through = Across(SpaceOf(a_beam->GetParentCell()), from, to);
+				if (through) {
+					opening = *through->opening;
+				}
+			}
+			if (!through) {
+				return Pick(a_beam, world, length);
+			}
+			const auto before = Impacts(a_beam);
+			if (through->enter > 0.0f) {
+				const bool hit = Pick(a_beam, world, length * through->enter);
+				if (Impacts(a_beam).size() != before.size()) {
+					return hit;
+				}
+			}
+			if (through->leave >= 1.0f) {
+				return false;
+			}
+			const auto& map = through->toBehind ? opening->toBehind : opening->toHere;
+			const auto& back = through->toBehind ? opening->toHere : opening->toBehind;
+			const auto  location = a_beam->data.location;
+			const auto  angle = a_beam->data.angle;
+			a_beam->data.location = map * (from + (to - from) * through->leave);
+			a_beam->data.angle.z += through->toBehind ? opening->mapping.yawDelta : -opening->mapping.yawDelta;
+			const bool hit = Pick(a_beam, through->toBehind ? opening->behindWorld : opening->hereWorld, length * (1.0f - through->leave));
+			a_beam->data.location = location;
+			a_beam->data.angle = angle;
+			for (auto* impact : Impacts(a_beam)) {
+				if (std::ranges::find(before, impact) == before.end()) {
+					impact->desiredTargetLoc = back * impact->desiredTargetLoc;
+					impact->negativeVelocity = back.rotate * impact->negativeVelocity;
+				}
+			}
+			return hit;
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
 
 	// Into the other side's cell and world, where it is drawn, flying on as it was.
 	void Carry(RE::Projectile* a_shot, const Opening& a_opening, bool a_toBehind)
@@ -246,12 +349,26 @@ namespace
 		for (const auto* list : { &manager->unlimited, &manager->limited }) {
 			for (const auto& handle : *list) {
 				const auto shot = handle.get();
-				const bool live = shot && Travels(shot.get()) && !shot->GetProjectileRuntimeData().flags.any(RE::Projectile::Flags::kDestroyed);
+				const bool beam = shot && shot->Is(RE::FormType::ProjectileBeam);
+				const bool live = shot && (Travels(shot.get()) || beam) && !shot->GetProjectileRuntimeData().flags.any(RE::Projectile::Flags::kDestroyed);
 				auto*      root = live ? shot->Get3D() : nullptr;
 				if (!root) {
 					continue;
 				}
 				const auto* space = SpaceOf(shot->GetParentCell());
+				if (beam) {
+					// Drawn as the side it is in, and on both when it reaches through a doorway.
+					const auto opening = std::ranges::find_if(openings, [&](const Opening& a_opening) { return a_opening.here == space || a_opening.behind == space; });
+					if (opening == openings.end()) {
+						continue;
+					}
+					Manager::ListShapes(root, opening->here == space ? 0 : opening->door);
+					const auto& data = shot->GetProjectileRuntimeData();
+					if (Across(space, shot->GetPosition(), shot->GetPosition() + Ahead(shot.get()) * (data.range - data.distanceMoved))) {
+						ItemTravel::ShowUnmasked(root, 1);
+					}
+					continue;
+				}
 				for (const auto& opening : openings) {
 					const bool here = space == opening.here;
 					if (!here && space != opening.behind) {
@@ -285,6 +402,12 @@ namespace Portal::ShotTravel
 		static constexpr std::array<std::uint8_t, 7> kSE{ 0x48, 0x8B, 0xC4, 0x55, 0x57, 0x41, 0x54 };
 		const auto entry = REL::Module::IsAE() ? std::span<const std::uint8_t>(kAE) : std::span<const std::uint8_t>(kSE);
 		moveOriginal = Hooks::AtEntry(REL::RelocationID(43008, 44199), entry, MoveThunk, "shots: a shot's move");
+		REL::Relocation<std::uintptr_t> vtable{ RE::VTABLE_BeamProjectile[0] };
+		Hooks::RequireVfunc(vtable.address(), 0xB7, REL::RelocationID(42982, 44165), "shots: a beam's target pick");
+		BeamPickHook::func = vtable.write_vfunc(0xB7, BeamPickHook::Thunk);
+		REL::Relocation<std::uintptr_t> worldSite{ REL::RelocationID(42982, 44165), Hooks::Offset(0x70C, 0x7FE, 0x7FE, 0x810) };
+		Hooks::RequireCall(worldSite.address(), REL::RelocationID(18536, 18995), "shots: the world a target pick is cast in");
+		PickWorldHook::func = SKSE::GetTrampoline().write_call<5>(worldSite.address(), PickWorldHook::Thunk);
 	}
 
 	void Update(const std::vector<ItemTravel::Doorway>& a_doorways)
@@ -295,8 +418,9 @@ namespace Portal::ShotTravel
 			for (const auto& doorway : a_doorways) {
 				const auto mapping = doorway.open ? Doors::TryCompute(doorway.pair) : std::nullopt;
 				if (mapping) {
-					openings.push_back({ SpaceOf(RE::PlayerCharacter::GetSingleton()->GetParentCell()), SpaceOf(doorway.space->Cell()), doorway.pair.sourceDoor, doorway.space, *mapping,
-						mapping->toLinked, mapping->toLinked.Invert() });
+					auto* playerCell = RE::PlayerCharacter::GetSingleton()->GetParentCell();
+					openings.push_back({ SpaceOf(playerCell), SpaceOf(doorway.space->Cell()), doorway.pair.sourceDoor, doorway.space, *mapping, mapping->toLinked, mapping->toLinked.Invert(),
+						playerCell->GetbhkWorld(), doorway.space->Cell()->GetbhkWorld() });
 				}
 			}
 			anyOpening = !openings.empty();

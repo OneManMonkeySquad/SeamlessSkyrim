@@ -14,8 +14,9 @@ namespace Portal::Ranged
 	// At kDataLoaded, after Sight::Install.
 	void Install();
 
-	// Whether a_actor holds a bow, a crossbow or a spell whose missile flies through the doorway.
-	// Sight walks the others through the doorway to their target; these shoot through it.
+	// Whether a_actor holds a bow, a crossbow or an aimed spell, whose missile flies or whose beam
+	// is cast through the doorway. Sight walks the others through the doorway to their target;
+	// these shoot through it.
 	[[nodiscard]] bool Shoots(RE::Actor* a_actor);
 
 	// Tests: what was worked out across doorways so far.

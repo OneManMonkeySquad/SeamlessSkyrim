@@ -38,9 +38,8 @@ namespace
 		return any();
 	}
 
-	// A bow, a crossbow, or a spell whose missile flies on through the doorway (ShotTravel). A beam
-	// (a lightning bolt) is cast its whole length at once and stops at the doorway: who holds one
-	// comes through it as those who fight hand to hand do.
+	// A bow, a crossbow, or a spell aimed and fired: its missile flies on through the doorway, a beam
+	// (a lightning bolt) is cast through it (ShotTravel).
 	bool Flies(RE::TESForm* a_held)
 	{
 		if (auto* weapon = a_held ? a_held->As<RE::TESObjectWEAP>() : nullptr) {
@@ -50,12 +49,11 @@ namespace
 		if (!spell || spell->GetDelivery() != RE::MagicSystem::Delivery::kAimed || spell->GetCastingType() != RE::MagicSystem::CastingType::kFireAndForget) {
 			return false;
 		}
-		auto* projectile = spell->GetAVEffect()->data.projectileBase;
-		return projectile && !projectile->IsBeam();
+		return spell->GetAVEffect()->data.projectileBase != nullptr;
 	}
 
 	// Two calls in Actor::UpdateCombat, to the controller's update with its aim (ID 33217) and to
-	// the one without (ID 33218).
+	// the one without (ID 33218). The behaviour tree runs in them.
 	template <int>
 	struct UpdateHook
 	{
@@ -63,8 +61,15 @@ namespace
 		{
 			const auto attacker = a_controller->attackerHandle.get();
 			const auto target = a_controller->targetHandle.get();
-			const auto aim = attacker && target && kAcross != 0.0f && Shoots(a_controller) && Portal::Ranged::Shoots(attacker.get()) ? Sight::AimOf(attacker.get(), target.get()) : std::nullopt;
+			// A fight that lost its target searches: an archer has nothing to shoot at.
+			const bool shoots = attacker && a_controller->combatGroup->searchState == 0 && Portal::Ranged::Shoots(attacker.get());
+			const auto aim = target && shoots && kAcross != 0.0f && Shoots(a_controller) ? Sight::AimOf(attacker.get(), target.get()) : std::nullopt;
 			if (!aim) {
+				// Without a shot through the doorway, those who fight across one come through it.
+				std::optional<Sight::Pursuit> pursuit;
+				if (attacker && target) {
+					pursuit.emplace(attacker.get(), target.get(), shoots);
+				}
 				func(a_controller);
 				return;
 			}
@@ -107,6 +112,8 @@ namespace
 			original(a_ref, a_time, a_out);
 			if (fight && a_ref == fight->target) {
 				*a_out = fight->aim.toAttacker * *a_out;
+			} else if (const auto chased = Sight::Chased(a_ref)) {
+				*a_out = *chased;
 			}
 		}
 		static inline void (*original)(RE::TESObjectREFR*, float, RE::NiPoint3*) = nullptr;

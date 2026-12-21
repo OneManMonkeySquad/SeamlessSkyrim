@@ -91,8 +91,8 @@ sent it: nothing more. Checked: one event per walk through, used or not.
   that are attached for a moment to read their models ahead (`RemoteCell::Prewarm`,
   `QuietAttachEventHook`): at Belethor's 16 cells, 1590 references each way. Their 3D is loaded
   and unloaded without `TESObjectLoadedEvent` (checked, none counted).
-- A door's activation (`OnActivate`) by a fighter put through an open doorway after whom it
-  fights (`Sight`: the door's Activate alone, not ActivateRef). As in the game, where a pursuer
+- A door's activation (`OnActivate`) by a fighter put through a doorway, its door open or shut,
+  after whom it fights (`Sight`: the door's Activate alone, not ActivateRef). As in the game, where a pursuer
   is moved by the player's trip.
 - Anything on saving: the spaces shown and kept stay attached (until 0.11.2 each save detached
   and attached them again, ~1860 events each way indoors with the street shown).

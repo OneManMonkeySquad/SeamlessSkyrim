@@ -3985,8 +3985,7 @@ namespace Portal::Manager
 			ShotTravel::Update(doorways);
 			std::vector<Sight::Doorway> sides;
 			for (const auto& doorway : doorways) {
-				const auto mapping = doorway.open ? Doors::TryCompute(doorway.pair) : std::nullopt;
-				sides.push_back({ here, doorway.space->Cell(), doorway.pair.sourceDoor, doorway.pair.linkedDoor, mapping, doorway.space->Placed().toSource });
+				sides.push_back({ here, doorway.space->Cell(), doorway.pair.sourceDoor, doorway.pair.linkedDoor, Doors::TryCompute(doorway.pair), doorway.space->Placed().toSource, doorway.open });
 			}
 			Sight::Update(sides);
 		}

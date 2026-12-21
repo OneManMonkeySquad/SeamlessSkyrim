@@ -109,6 +109,28 @@
       -3370.164794921875
     ]
   },
+  "greymoor-fort-before-prison-door": {
+    "cell": "FortGreymoor01",
+    "headingDeg": 0.0,
+    "interior": true,
+    "note": "Fort Greymoor (FortGreymoor01) 100 units from the wooden door 0005149C into the prison (FortGreymoor02, door at (-436,-1893,192)), facing away from it up the corridor (+y), where bandits come from.",
+    "pos": [
+      -435.79620361328125,
+      -1790.73583984375,
+      200.08645629882812
+    ]
+  },
+  "greymoor-prison-before-fort-door": {
+    "cell": "FortGreymoor02",
+    "headingDeg": 270.0,
+    "interior": true,
+    "note": "Fort Greymoor prison (FortGreymoor02), 200 units in front of the wooden door 000514AA into the fort (FortGreymoor01, its door 0005149C at (-436,-1893,192), the fort's corridor runs +y from it), facing it.",
+    "pos": [
+      -685.1351318359375,
+      2191.888427734375,
+      780.5424194335938
+    ]
+  },
   "honningbrew-door-rain-se": {
     "cell": "HonningbrewMeadery01",
     "headingDeg": 176.5614013671875,

@@ -376,8 +376,12 @@ namespace Portal::NpcTravel
 				if (old.position.GetDistance(door) < kDoorRange) {
 					// DoorIdleHook keeps the usual reach for the door from starting; one started some
 					// other way (not every NPC came in through that handler: Jon Battle-Born, following
-					// Carlotta in, didn't) would play on through the walk below.
-					actor->NotifyAnimationGraph("IdleForceDefaultState");
+					// Carlotta in, didn't) would play on through the walk below. Not with a weapon out:
+					// a fighter carried through after it never struck again, its next blow waiting on the
+					// graph for good.
+					if (!actor->AsActorState()->IsWeaponDrawn()) {
+						actor->NotifyAnimationGraph("IdleForceDefaultState");
+					}
 					// The engine's own transition has already put the actor at the door's marker on the
 					// new side; it is moved back to where it stood in front of the door (mapped through
 					// the pair) and walked from there to that marker, so it doesn't jump in the picture.

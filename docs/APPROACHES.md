@@ -73,8 +73,15 @@ Through a doorway whose space is merged and whose door stands open, actors detec
 detection's distance, angle and line of sight are worked out through the opening (one ray in
 each world), and the two encounter zones may fight each other. A fighter is told its target is
 in the doorway, and within 120 units of it is put through the door as if it had used it
-(`NpcTravel` walks it). Dropped: the place a group keeps of its target put into the doorway as
-well (sent a fighter already through back in).
+(`NpcTravel` walks it).
+- **Pursuit:** around the update of a fight whose target is in the other space (`Ranged`'s hook
+  on it), where the target is (ID 19784) and how far (19824) are the doorway on the fighter's
+  side, open door or shut: the fighter advances there instead of standing, its target
+  "unreachable". Also once the target is lost: the engine starts no search while the two are in
+  two spaces, so the fighter comes through and searches there.
+- **Dropped:** the place a group keeps of its target put into the doorway (sent a fighter already
+  through back in); the places a group searches in the other space put into the doorway (ID
+  44768), never reached in a test.
 
 ## Loose things through a doorway (`ItemTravel`)
 
@@ -115,7 +122,11 @@ by hand through the passage (each world is closed behind its door), and on the m
 into the other side's cell and world, its position, velocity and heading mapped. There the engine
 flies it on: hits and damage as without a door. It is drawn and masked with the side it is in, on
 both while in the doorway. The plan's fallback, a copy launched on the other side, wasn't needed.
-- **Not done:** beams, flames and cones; someone standing in the passage isn't hit.
+- **Beams** (lightning) are cast their whole length at once, by their target pick, which the
+  engine casts in the player's world: through a doorway it is cast in the beam's own world up to
+  the passage and in the other side's beyond it, the hit taken back to where it is seen for the
+  beam drawn to it (`BeamPickHook`, a workaround of the engine's world for the pick).
+- **Not done:** flames and cones; someone standing in the passage isn't hit.
 
 ## Archers and mages across a doorway (`Ranged`)
 
@@ -127,11 +138,11 @@ the aim keeps (44396) are mapped into the attacker's space; the check that nothi
 kept (49464, 49465) is worked out from the mapped place. Someone in a space merged behind a door
 is drawn elsewhere than where it is: its launch point (44398), an arrow's origin and angles
 (18102) and a spell's origin (34450) are taken back to where it is, and the spell is launched to
-keep to that origin (`useOrigin`; ENGINE.md). The shot then flies through the doorway
-(`ShotTravel`). Who holds such a weapon isn't walked through the doorway after its target
-(`Sight`); with a blade in hand it is.
-- **Not done:** lightning (a beam stops at the doorway; a storm mage is left standing inside);
-  shooting into a room not tried.
+keep to that origin (`useOrigin`; ENGINE.md). The shot then flies through the doorway, a
+beam is cast through it (`ShotTravel`). Who holds such a weapon isn't walked through an open
+doorway after its target (`Sight`); with a blade in hand, at a shut door, or once its fight lost
+the target, it is.
+- **Not done:** shooting into a room not tried.
 
 ## Overview
 

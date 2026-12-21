@@ -341,6 +341,9 @@ town falls between screenshots):
   `player.setangle` before the next picture. Bridge `doors {force: 0|1|2}` sets the global door
   setting for the session (2: every door shut until used). A route puts it back; a script must:
   left at 2, the user played on with every always-open door shutting after its use.
+- From a script: `server.start_burst(folder, n)`, then the thing to watch (a bridge `fire`), then
+  `server.wait_for_burst(folder, n)`; a new folder each time. The bridge's `capture_frames` called
+  directly with a path wrote nothing.
 - Not with `tfc` to watch a door from where the player isn't: the free camera stops the
   player's update, which drives `Manager::Update`, so no portal is let go or swung meanwhile.
   Behind a wall, teleport there and back and capture on return (route
@@ -503,10 +506,13 @@ Frame rate:
   unlocked, noon, clear; `doors {force: 1}` opens it at once). `spawn` base 0003DECC at
   00015A2D with `hold`, at the door or at `[-1900, -420, 624]` heading 94 (400 units inside,
   facing the door), release, `trace_actor`. In a town the guards have a bandit first. Wolves
-  can't use doors.
-- Archers and mages through a doorway: routes `pinewatch-archer-through-doorway` and
-  `pinewatch-mage-through-doorway`. The barbarian downstairs (0010DE80) fights whoever is let
-  loose in the front room and doesn't stay disabled: `console {command: "kill", ref: "0010DE80"}`.
+  can't use doors. Route `pinewatch-bandit-follows-out`. A bandit fighting the player on that
+  porch sometimes stands off its edge for 20 s and more without a blow ("Close Movement Idle"
+  with "Attack"), also one spawned outside with portals off: the engine's, not the door's.
+- Archers and mages through a doorway: routes `pinewatch-archer-through-doorway`,
+  `pinewatch-mage-through-doorway` and `pinewatch-storm-mage-through-doorway`. The barbarian
+  downstairs (0010DE80) fights whoever is let loose in the front room and doesn't stay disabled:
+  `console {command: "kill", ref: "0010DE80"}` (its body then falls without end, KNOWN-ISSUES).
   `spawn {entry}` takes a leveled list's entry (LCharWarlockFire 3: Firebolt and Fireball;
   LCharWarlockIce 0: Frostbite, 3: Ice Spike; LCharWarlockStorm 3: Lightning Bolt); any bridge
   command's reference can be `"last"`, whom `spawn` placed last. After a `script_events` call each
@@ -518,6 +524,8 @@ Frame rate:
   (options in `Commands.cpp`; `behind` starts it in the room behind a door, and needs a `shooter`
   there: the launch casts from the shooter), `shots` lists every shot (cell, where its 3D hangs)
   and `ShotTravel`'s counts; `tune shots.travel 0` stops them in the doorway as before.
+  A beam from the player: `fire {spell: "0002DD2A"}` (Sparks) with `at`; seen from the side in
+  third person (`press_key f`).
   - The player's arrows ignore `speed` (~530 units a second, dropping fast): use a spell. Ice
     Spike (0002B96C) has no blast; a firebolt's starts fights, and at low health the 'Health Low'
     help pauses the game. `tgm` toggles and lasts across loads: a route can't count on it.

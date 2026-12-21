@@ -43,6 +43,9 @@ namespace
 		RE::NiPoint3 inward;  // horizontal unit vector, into the space behind
 		float        halfWidth;
 		float        halfHeight;
+		// Its door stands open: seen and shot through. Shut, it is still the way through for whoever
+		// goes after someone on the other side.
+		bool open;
 	};
 
 	// Every space merged behind a door, open or shut.
@@ -73,6 +76,9 @@ namespace
 	{
 		std::shared_lock held(lock);
 		for (const auto& opening : openings) {
+			if (!opening.open) {
+				continue;
+			}
 			if (opening.here == a_observer && opening.behind == a_target) {
 				return Joined{ std::move(held), &opening, true, true };
 			}
@@ -85,6 +91,9 @@ namespace
 
 	// The detection being worked out on this thread, when it is one at a doorway.
 	thread_local const Joined* current = nullptr;
+
+	// The fight whose update runs on this thread, when it is a pursuit through a doorway.
+	thread_local const Portal::Sight::Pursuit::Chase* chase = nullptr;
 
 	struct Result
 	{
@@ -277,11 +286,6 @@ namespace
 			if (!process || !process->high || actor->IsDead() || actor->GetParentCell() != door->GetParentCell() || Portal::NpcTravel::Walking(actor.get())) {
 				continue;
 			}
-			// An archer or a mage near the door shoots through the doorway: walked through, it stood
-			// in front of its target with a bow in hand (Ranged).
-			if (Portal::Ranged::Shoots(actor.get())) {
-				continue;
-			}
 			logger::info("sight: {} goes through the door {:08X} after its target", actor->GetDisplayFullName(), doorID);
 			process->high->fadeState = RE::HighProcessData::FADE_STATE::kTeleportOut;
 			door->GetBaseObject()->Activate(door, actor.get(), 0, nullptr, 1);
@@ -313,14 +317,6 @@ namespace
 				// Where the target was noticed: what the observer goes by when it advances on it.
 				*a_position = InDoorway(*joined, a_observer->GetPosition(), *a_position);
 				Note(a_observer, a_target, *a_level, *a_seen);
-				// Having come to the doorway after whom it fights, it goes through: on the far side the
-				// two share a space, and the engine's fight is whole.
-				const auto  away = a_observer->GetPosition() - *a_position;
-				const float atDoor = kAtDoor;
-				if (a_observer->GetActorRuntimeData().currentCombatTarget == a_target->GetHandle() && away.x * away.x + away.y * away.y < atDoor * atDoor &&
-					std::abs(away.z) < joined->opening->halfHeight) {
-					UseDoor(a_observer, joined->fromHere ? joined->opening->hereDoor : joined->opening->behindDoor);
-				}
 			}
 		}
 		static inline REL::Relocation<decltype(Thunk)> func;
@@ -342,6 +338,13 @@ namespace
 				auto* fromCell = a_from->GetParentCell();
 				auto* toCell = a_to->GetParentCell();
 				if (fromCell && toCell && SpaceOf(fromCell) != SpaceOf(toCell)) {
+					// A pursuit's target, from the fighter's side: in the doorway, as WhereHook has it.
+					if (chase && (a_to == chase->target || a_from == chase->target)) {
+						const auto* other = a_to == chase->target ? a_from : a_to;
+						if (SpaceOf(other->GetParentCell()) == chase->space) {
+							return other->GetPosition().GetSquaredDistance(chase->point);
+						}
+					}
 					const auto through = [&](const Joined& a_joined) { return a_from->GetPosition().GetSquaredDistance(a_joined.ToObserver() * a_to->GetPosition()); };
 					if (current) {
 						// This thread holds the doorways' lock for a detection: not looked up again.
@@ -360,6 +363,29 @@ namespace
 
 		static void Install() { original = Hooks::AtEntry(REL::RelocationID(19397, 19824), kEntry, Thunk, "sight: the distance between two references"); }
 		static inline float (*original)(RE::TESObjectREFR*, RE::TESObjectREFR*, bool, bool) = nullptr;
+	};
+
+	// Where a reference is (ID 19784): its position and its space. A fight asks it of its target for
+	// every way it works out: how far off it is (ID 47322, "infinite" between two spaces), the place
+	// near it to strike from, whether a path reaches it (Check Unreachable Target: a path into the
+	// other space ended at its door, 128 units short, and the fighter that came through stood beside
+	// its target without striking). In a pursuit the target is in the doorway on the fighter's side.
+	struct WhereHook
+	{
+		static constexpr std::array<std::uint8_t, 5> kEntry{ 0x48, 0x89, 0x5C, 0x24, 0x08 };  // mov [rsp+8], rbx
+
+		static RE::BGSWorldLocation* Thunk(RE::TESObjectREFR* a_ref, RE::BGSWorldLocation* a_out)
+		{
+			if (!chase || a_ref != chase->target) {
+				return original(a_ref, a_out);
+			}
+			a_out->pos = chase->point;
+			a_out->space = const_cast<RE::TESForm*>(chase->space);
+			return a_out;
+		}
+
+		static void Install() { original = Hooks::AtEntry(REL::RelocationID(19357, 19784), kEntry, Thunk, "sight: where a reference is"); }
+		static inline RE::BGSWorldLocation* (*original)(RE::TESObjectREFR*, RE::BGSWorldLocation*) = nullptr;
 	};
 
 	// How far off the observer's heading a place is (ID 37773), here the target's.
@@ -415,8 +441,9 @@ namespace Portal::Sight
 {
 	// Whether someone of one encounter zone may fight someone in another (ID 47331): only when the
 	// first zone has no combat boundary. That keeps a dungeon's enemies off a player standing in
-	// front of its open door, in their sight, and ends a fight the moment it starts. An open
-	// doorway between the two zones is a gap in the boundary.
+	// front of its open door, in their sight, and ends a fight the moment it starts. A doorway
+	// between the two zones is a gap in the boundary, also once its door has swung shut behind the
+	// player: a fight it ended then would end the pursuit through it.
 	struct BoundaryHook
 	{
 		static bool Thunk(const RE::BGSEncounterZone* a_from, const RE::BGSEncounterZone* a_to)
@@ -448,6 +475,7 @@ namespace Portal::Sight
 		FarHook::func = trampoline.write_call<5>(site(requests, 0x3B4, 0x4FD, distance, "sight: an observer far from the player"), FarHook::Thunk);
 		trampoline.write_call<5>(site(requests, 0x3D7, 0x520, distance, "sight: an observer far from its target"), FarHook::Thunk);
 		DistanceHook::Install();
+		WhereHook::Install();
 		AngleHook::func = trampoline.write_call<5>(site(detection, 0x217, Hooks::Offset(0, 0x217, 0x217, 0x220), REL::RelocationID(36757, 37773), "sight: a target's angle"), AngleHook::Thunk);
 		const auto boundary = REL::RelocationID(46067, 47331);
 		const auto fight = [&](REL::RelocationID a_function, std::ptrdiff_t a_se, std::ptrdiff_t a_ae) {
@@ -476,7 +504,7 @@ namespace Portal::Sight
 			const auto& mapping = *doorway.mapping;
 			now.push_back({ SpaceOf(doorway.here), SpaceOf(doorway.behind), doorway.hereDoor, doorway.behindDoor, RE::NiPointer<RE::bhkWorld>(doorway.here->GetbhkWorld()), RE::NiPointer<RE::bhkWorld>(doorway.behind->GetbhkWorld()),
 				doorway.here->GetRuntimeData().loadedData->encounterZone, doorway.behind->GetRuntimeData().loadedData->encounterZone, mapping.toLinked,
-				mapping.toLinked.Invert(), drawn.back().fromDrawn, mapping.sourceCenter, mapping.inward, mapping.halfWidth, mapping.halfHeight });
+				mapping.toLinked.Invert(), drawn.back().fromDrawn, mapping.sourceCenter, mapping.inward, mapping.halfWidth, mapping.halfHeight, doorway.open });
 		}
 		std::unique_lock held(lock);
 		openings.swap(now);
@@ -484,6 +512,67 @@ namespace Portal::Sight
 	}
 
 	void UseDoors() { UseAskedDoors(); }
+
+	Pursuit::Pursuit(RE::Actor* a_attacker, RE::TESObjectREFR* a_target, bool a_shootsThrough)
+	{
+		auto* attackerCell = a_attacker->GetParentCell();
+		auto* targetCell = a_target->GetParentCell();
+		// (Moved between cells, or being put into the world: no place to go after.)
+		if (!attackerCell || !targetCell || SpaceOf(attackerCell) == SpaceOf(targetCell)) {
+			return;
+		}
+		const auto* from = SpaceOf(attackerCell);
+		const auto* to = SpaceOf(targetCell);
+		const auto  attacker = a_attacker->GetPosition();
+		const auto  target = a_target->GetPosition();
+		std::shared_lock held(lock);
+		// Of the doorways between the two spaces (a fort's front door and its prison's), the one with
+		// the shortest way through it.
+		const Opening* best = nullptr;
+		bool           fromHere = false;
+		float          shortest = 0.0f;
+		for (const auto& opening : openings) {
+			const bool here = opening.here == from && opening.behind == to;
+			if (!here && !(opening.behind == from && opening.here == to)) {
+				continue;
+			}
+			const auto  inBehind = opening.toBehind * opening.center;
+			const float way = attacker.GetDistance(here ? opening.center : inBehind) + target.GetDistance(here ? inBehind : opening.center);
+			if (!best || way < shortest) {
+				best = &opening;
+				fromHere = here;
+				shortest = way;
+			}
+		}
+		// Through an open doorway an archer or a mage with an aimed spell shoots, keeping its distance
+		// (Ranged): walked through, it stood in front of its target with a bow in hand.
+		if (!best || (best->open && a_shootsThrough)) {
+			return;
+		}
+		const Joined joined{ {}, best, true, fromHere };
+		chase_ = { a_target, InDoorway(joined, attacker, target), from };
+		::chase = &chase_;
+		held_ = true;
+		// Having come to the doorway after whom it fights, it goes through: on the far side the two
+		// share a space, and the engine's fight is whole.
+		const auto  away = attacker - chase_.point;
+		const float atDoor = kAtDoor;
+		if (away.x * away.x + away.y * away.y < atDoor * atDoor && std::abs(away.z) < best->halfHeight) {
+			UseDoor(a_attacker, fromHere ? best->hereDoor : best->behindDoor);
+		}
+	}
+
+	Pursuit::~Pursuit()
+	{
+		if (held_) {
+			::chase = nullptr;
+		}
+	}
+
+	std::optional<RE::NiPoint3> Chased(const RE::TESObjectREFR* a_ref)
+	{
+		return ::chase && ::chase->target == a_ref ? std::optional(::chase->point) : std::nullopt;
+	}
 
 	RE::NiPoint3 PartOf(RE::Actor* a_actor, RE::ACTOR_LOS_LOCATION a_part, const RE::NiTransform* a_fromDrawn)
 	{
@@ -526,6 +615,9 @@ namespace Portal::Sight
 			return Aim{ {}, drawn->fromDrawn, drawn->fromDrawn, true, false };
 		}
 		for (const auto& opening : openings) {
+			if (!opening.open) {
+				continue;
+			}
 			if (opening.here == attackerSpace && opening.behind == targetSpace) {
 				return Aim{ opening.toHere, {}, opening.fromDrawn, false, true };
 			}

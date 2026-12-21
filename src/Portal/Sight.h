@@ -21,13 +21,46 @@ namespace Portal::Sight
 		RE::TESObjectCELL*            behind;   // a cell of the space merged behind the door
 		RE::FormID                    hereDoor;
 		RE::FormID                    behindDoor;
-		std::optional<Doors::Mapping> mapping;  // from the player's space, while the door stands open
+		std::optional<Doors::Mapping> mapping;  // from the player's space
 		RE::NiTransform               drawn;    // the space behind: its own coordinates to where it is drawn
+		bool                          open;     // its door stands open
 	};
 	// Main thread, every frame: the merged doorways, open or shut.
 	void Update(const std::vector<Doorway>& a_doorways);
 	// Main thread, before NpcTravel::Update: the fighters at a doorway go through after their target.
 	void UseDoors();
+
+	// A fighter after someone in the space on the other side of a doorway, its door open or shut. To
+	// the engine they are in two spaces that have nothing to do with each other: the way between them
+	// is "infinite", it finds no place near the target to strike from, and the target is unreachable,
+	// so the fighter stood where it was (400 units inside Pinewatch, three runs of four). For as long
+	// as this is held, around the fighter's update on this thread, its fight has the target in the
+	// doorway on the fighter's side: it comes to the doorway, and there it is put through the door.
+	// Also once it lost its target: the engine starts no search while the fighter is in another space
+	// than its target, and through the door, it searches around where the target was.
+	class Pursuit
+	{
+	public:
+		// a_shootsThrough: an archer or a mage with an aimed spell, whose fight still has its target in
+		// sight; at an open doorway it shoots through instead (Ranged).
+		Pursuit(RE::Actor* a_attacker, RE::TESObjectREFR* a_target, bool a_shootsThrough);
+		~Pursuit();
+		Pursuit(const Pursuit&) = delete;
+		Pursuit& operator=(const Pursuit&) = delete;
+
+		struct Chase
+		{
+			const RE::TESObjectREFR* target;
+			RE::NiPoint3             point;  // in the doorway, on the fighter's side, in its space's coordinates
+			const RE::TESForm*       space;  // the fighter's
+		};
+
+	private:
+		Chase chase_{};
+		bool  held_ = false;
+	};
+	// In a pursuit on this thread, where its target is to the fighter.
+	[[nodiscard]] std::optional<RE::NiPoint3> Chased(const RE::TESObjectREFR* a_ref);
 
 	// A space merged behind a door is drawn somewhere else than where it is, and with it the 3D of
 	// its people: every node of theirs (head, hands, bow) is where they are drawn. Where a_ref is

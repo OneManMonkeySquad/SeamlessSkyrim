@@ -2537,6 +2537,76 @@
       }
     ]
   },
+  "pinewatch-bandit-follows-out": {
+    "note": "A melee bandit let loose in Pinewatch's front room, 400 units in from its open door, the player outside on the porch (health raised): it must come out through the door after the player ('goes through the door 00015A2D after its target') and keep attacking out there ('hit 00000014 by FF...'). Before: it came out in about one run of four and stood 400 units inside otherwise; carried out with its weapon drawn, it never struck again. About one run in nine it lands no blow in 20 s: it stands off the porch's edge ('Surround', then 'Close Movement Idle' with 'Attack'), as one spawned outside does with portals off.",
+    "steps": [
+      {
+        "load": "SeamlessTestPinewatchDoor"
+      },
+      {
+        "bridge": {
+          "cmd": "doors",
+          "force": 1
+        }
+      },
+      {
+        "wait": 9
+      },
+      {
+        "console": "player.setav health 5000"
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "kill",
+          "ref": "0010DE80"
+        }
+      },
+      {
+        "bridge": {
+          "at": "00015A2D",
+          "base": "0003DECC",
+          "cmd": "spawn",
+          "entry": 0,
+          "headingDeg": 94,
+          "hold": true,
+          "pos": [
+            -1900,
+            -420,
+            624
+          ]
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "script_events",
+          "reset": true
+        }
+      },
+      {
+        "wait": 1
+      },
+      {
+        "bridge": {
+          "cmd": "spawn",
+          "release": "last"
+        }
+      },
+      {
+        "wait": 20
+      },
+      {
+        "check": {
+          "logPresent": [
+            "goes through the door 00015A2D after its target",
+            "hit 00000014 by FF\\w+ with"
+          ],
+          "name": "follows-and-fights",
+          "scene": false
+        }
+      }
+    ]
+  },
   "pinewatch-mage-through-doorway": {
     "note": "A fire mage (a leveled list's entry with Firebolt and Fireball) let loose in Pinewatch's front room, 400 units in from its open door, the player outside on the porch (health raised): its spells must fly out through the doorway and hit the player ('shot ... out through the door 00015E65', 'hit 00000014 ... Fire'). Before: every spell hit the house's wall (000784D6), launched from where the mage is seen through the doorway.",
     "steps": [
@@ -2605,6 +2675,78 @@
             "hit 00000014 by FF\\w+ with 'Fire(bolt|ball)'"
           ],
           "name": "cast-out",
+          "scene": false
+        }
+      }
+    ]
+  },
+  "pinewatch-storm-mage-through-doorway": {
+    "note": "A storm mage (a leveled list's entry with Lightning Bolt) let loose in Pinewatch's front room, 400 units in from its open door, the player outside on the porch (health raised): its lightning must reach out through the doorway and hit the player ('hit 00000014 ... Lightning Bolt'), the mage staying inside. Before: the bolt stopped at the doorway, met nothing, and the mage stood idle.",
+    "steps": [
+      {
+        "load": "SeamlessTestPinewatchDoor"
+      },
+      {
+        "bridge": {
+          "cmd": "doors",
+          "force": 1
+        }
+      },
+      {
+        "wait": 9
+      },
+      {
+        "console": "player.setav health 5000"
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "kill",
+          "ref": "0010DE80"
+        }
+      },
+      {
+        "bridge": {
+          "at": "00015A2D",
+          "base": "LCharWarlockStorm",
+          "cmd": "spawn",
+          "entry": 3,
+          "headingDeg": 94,
+          "hold": true,
+          "pos": [
+            -1900,
+            -420,
+            624
+          ]
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "script_events",
+          "reset": true
+        }
+      },
+      {
+        "wait": 1
+      },
+      {
+        "bridge": {
+          "cmd": "spawn",
+          "release": "last"
+        }
+      },
+      {
+        "wait": 20
+      },
+      {
+        "check": {
+          "logAbsent": [
+            "goes through the door 00015A2D after its target"
+          ],
+          "logPresent": [
+            "hit 00000014 by FF\\w+ with 'Lightning Bolt'"
+          ],
+          "name": "lightning-out",
           "scene": false
         }
       }

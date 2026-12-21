@@ -676,6 +676,15 @@ the end. These were expensive to find. Add new ones in the same change that need
   (`searchDoors`, IDs 44765 / 30660; "Investigating Door" walks to a door and waits 3 s, never
   through). That place rewritten into the fighter's space works for one fighter; with group
   members on both sides the one already through read it and went back in through the door.
+- **A fight's target in another space:** the fight takes where its target is from ID 19784 for
+  each thing it works out: how far (47322, "infinite"), the place to strike from, Check
+  Unreachable Target (49240, the blackboard's "TargetUnreachableDistance"; a path into the other
+  space ends at its door). The fighter stands where it is. A group's search doesn't start while
+  the fighter is in another space than its lost target (15-18 s of "Advance"); 1-2 s after it is
+  through, it does. Where a member searches next: ID 44768 (SE 43542; group, actor, priority,
+  age), one of `searchLocations` (+0x120; `CombatSearchLocation`, 0x20: place, time).
+- **`IdleForceDefaultState` to a fighter with its weapon out** leaves its graph waiting: it never
+  strikes again ("Attack Idle" for good, its bash state stuck). Without it, it struck 0.5 s after.
 - **Fights run on a job thread**, every group each frame (ID 39044 -> 46869 -> `CombatGroup`'s
   update 44703, which holds the group's write lock, +0x160), also groups whose people are in a
   room nobody is in. A group whose targets are all lost starts a search (44760 -> 44762) and
@@ -715,8 +724,12 @@ the end. These were expensive to find. Add new ones in the same change that need
   `useOrigin` false: the missile is then put at the caster's magic node in its first update
   (44222, unless `kUseOrigin` or `kIsDual`), and a beam (`PBEA`, a lightning bolt) at it in every
   update (`BeamProjectile::UpdateImpl`, 43749). `useOrigin` becomes the flag in ID 44100.
-- **A beam** is cast its whole length in its own world each update (speed FLT_MAX): it never
-  steps through a doorway as a missile does.
+- **A beam** is cast its whole length at once (speed FLT_MAX) by its target pick
+  (`Projectile::RunTargetPick`, vfunc 0xB7, ID 44165 / SE 42982; at the launch and in 44222): from
+  `data.location` along its angles for `range` - `distanceMoved`, in the player's cell's world
+  (`GetbhkWorld(player->parentCell)`, callee 18995 / SE 18536, at +0x810 on 1.7.104, +0x7FE on
+  1.6.x, +0x70C on SE). A beam in a room merged behind a door met nothing. Hits go to AddImpact
+  (vfunc 0xBD); the beam is drawn to the impact's `desiredTargetLoc`.
 
 ## Rendering a second view
 
