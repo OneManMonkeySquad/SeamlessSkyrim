@@ -2,6 +2,9 @@
 
 ## Latest
 
+- An open door seen from afar no longer has a black doorway for good when its picture was taken in
+  third person.
+
 ## 0.15.0
 
 - **Enemies inside follow you out through the door**, also after losing sight of you, and keep

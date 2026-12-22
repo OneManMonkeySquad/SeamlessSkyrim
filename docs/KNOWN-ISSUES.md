@@ -30,6 +30,7 @@ goes into `issues/<name>.md`, linked from the line.
 - Distant trees through a doorway from inside are lit by the interior's light (black at Whiterun Stables) on the Community Shaders 1.9.1, 2.0 and Bottled Shaders patches: fixed in Open Shaders' `DistantTree.hlsl` only. That fix not yet seen in game, nor whether the trees' flicker went with it
 - Dynamic Wind (DynamicWind.dll) drives the sky's wind outdoors only: with it, the rain through a doorway seen from a room loaded into keeps the weather's own wind speed and the last angle, and changes on walking out
 - In a storm (0010A241) the street through the Bannered Mare's doorway is dark and clear, outside it is bright with fog (`bannered-mare-rain-walk-out`)
+- A door gets its picture only when its room is attached afresh as the nearest door's: rooms merged beside it, promoted from there or just walked out of are merged without one. After "delete all pictures" (or on a new install) a street's doorways can stay nearly black from afar for long (Whiterun's market)
 - Stand-in pictures in unmerged doorways count as the player's space when the light is measured
 - A doorway picture not in memory shows the plain colour for the frame or two its file takes to read when its stand-in appears in the same frame it is first asked for: a door met on arriving through a crossing. The doors of a street shown behind a door are read ahead (`Snapshot::Prefetch`)
 - kGroundToView (0.2) not checked with Linear Lighting: the street's light through a door before the street is first measured

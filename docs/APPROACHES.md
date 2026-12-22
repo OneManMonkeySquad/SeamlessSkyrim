@@ -47,7 +47,9 @@ own shape when it is wider than three quarters of its height. A room loaded but 
 capture camera then, every frame, with the light measuring's budget raised to 6 ms
 (`LightOcclusion::ForPicture`): the Hall of Countenance's ~4200 pairs otherwise outlast the 3 s
 wait. Pictures come only from the capture camera, which hides the space's people; taken from the
-player's view of a merged room (dropped), they kept whoever stood in it. Doors between two
+player's view of a merged room (dropped), they kept whoever stood in it. The side to look from is
+the door pair's, not the camera's (`BeforeDoorway`): in third person that can be past the door's
+plane, and the picture was of the void outside the room. Doors between two
 interiors wait for their picture too. A room merged behind a picture stays
 parked for three frames with its doorway already masked, then the picture fades out over it
 (`Reveal`): shown at once, occlusion culling from earlier frames' depth left its far walls out.

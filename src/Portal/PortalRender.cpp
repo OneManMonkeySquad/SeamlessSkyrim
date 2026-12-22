@@ -2809,6 +2809,18 @@ namespace
 		standInsDrawn = true;
 	}
 
+	// Where a doorway's picture is taken for: a_eye, brought in front of the doorway if it isn't. The
+	// side the eye is on says which way the capture camera looks, and in third person it can be past
+	// the door's plane with the player before it: the picture was then taken looking out of the room,
+	// black, and kept.
+	RE::NiPoint3 BeforeDoorway(const Active& a_portal, const RE::NiPoint3& a_eye)
+	{
+		constexpr float kBefore = 50.0f;
+		const auto      mapping = Portal::Doors::Compute(a_portal);
+		const float     past = (a_eye - mapping.sourceCenter).Dot(mapping.inward) + kBefore;
+		return past > 0.0f ? a_eye - mapping.inward * past : a_eye;
+	}
+
 	// After the world (and the portal's picture) is drawn: the doorway shown open on the real space
 	// is photographed, and a door swung open before its space is there gets its picture.
 	// a_realShown: the real space is in the doorway this frame. A frame without it (the picture
@@ -2860,17 +2872,21 @@ namespace
 				// and Whiterun's gate was captured every other frame for good, every other frame
 				// showing the picture of the frame before (the view through it stuttered, and lagged
 				// a turn by a frame half the time).
-				const auto                     corners = Portal::Doors::Quad(Portal::Doors::Door(captureDrawn->door), viewer, !captureDrawn->gate, captureDrawn->gate);
+				auto                           taken = view;
+				taken.eye = BeforeDoorway(*Portal::Manager::ActivePortal(), viewer);
+				const auto                     corners = Portal::Doors::Quad(Portal::Doors::Door(captureDrawn->door), taken.eye, !captureDrawn->gate, captureDrawn->gate);
 				const Portal::Snapshot::Source source{ DrawingTargets().color.SRV, DrawingTargets().depth.depthSRV, captureDrawn->nearClip, captureDrawn->farClip, true };
-				Portal::Snapshot::Capture(view, source, captureDrawn->door, captureDrawn->outdoors, captureDrawn->gate, corners);
+				Portal::Snapshot::Capture(taken, source, captureDrawn->door, captureDrawn->outdoors, captureDrawn->gate, corners);
 			});
 		} else if (chance && a_realShown && !Portal::Manager::Merged()) {
 			// Only from the portal pass, which hides the space's people for the capture camera's
 			// frame. Taken from the main view of a merged room, a picture kept whoever stood in it.
 			Guarded([&] {
-				const auto                     corners = Portal::Doors::Quad(Portal::Doors::Door(chance->door), viewer, !chance->gate, chance->gate);
+				auto                           taken = view;
+				taken.eye = BeforeDoorway(*Portal::Manager::ActivePortal(), viewer);
+				const auto                     corners = Portal::Doors::Quad(Portal::Doors::Door(chance->door), taken.eye, !chance->gate, chance->gate);
 				const Portal::Snapshot::Source source{ ShownTargets().color.SRV, ShownTargets().depth.depthSRV, portalNear, portalFar, false };
-				Portal::Snapshot::Capture(view, source, chance->door, chance->outdoors, chance->gate, corners);
+				Portal::Snapshot::Capture(taken, source, chance->door, chance->outdoors, chance->gate, corners);
 			});
 		}
 		if (!standInsDrawn) {
@@ -3140,8 +3156,8 @@ namespace
 					// shows the stand-in, Manager::MergePending). Every other frame, a hall's lights
 					// were measured in ~5 s, and its room was merged without a picture after 3.
 					if (const auto door = Portal::Manager::PictureWanted(); !capture && door == portal->sourceDoor) {
-						auto* camera = RE::Main::WorldRootCamera();
-						capture = Portal::Snapshot::CameraFor(door, Portal::Doors::Quad(Portal::Doors::Door(door), camera->world.translate, true), camera->world.translate);
+						const auto eye = BeforeDoorway(*portal, RE::Main::WorldRootCamera()->world.translate);
+						capture = Portal::Snapshot::CameraFor(door, Portal::Doors::Quad(Portal::Doors::Door(door), eye, true), eye);
 					}
 					if (capture && (file || capture->door != portal->sourceDoor)) {
 						capture.reset();
