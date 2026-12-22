@@ -375,6 +375,89 @@ namespace
 		return { { "count", entries.size() }, { "refs", result } };
 	}
 
+	// Every load door pair of the load order, by its doors, for the door sweep (sweep.py). Persistent
+	// references are in memory wherever the player is. "skip": why the pair is no seamless door, as far
+	// as the door alone tells (Manager's SpaceLink and PortalLink); empty: it should be one.
+	json LoadDoors(const json&)
+	{
+		std::vector<RE::TESObjectREFR*> doors;
+		{
+			const auto& [forms, lock] = RE::TESForm::GetAllForms();
+			const RE::BSReadLockGuard guard{ lock };
+			for (const auto& [id, form] : *forms) {
+				auto* ref = form ? form->As<RE::TESObjectREFR>() : nullptr;
+				auto* base = ref && !ref->IsDeleted() ? ref->GetBaseObject() : nullptr;
+				if (!base || !base->Is(RE::FormType::Door)) {
+					continue;
+				}
+				const auto* teleport = ref->extraList.GetByType<RE::ExtraTeleport>();
+				if (teleport && teleport->teleportData && teleport->teleportData->linkedDoor.get()) {
+					doors.push_back(ref);
+				}
+			}
+		}
+		const auto world = [](RE::TESObjectREFR* a_ref) -> RE::TESWorldSpace* {
+			const auto* cell = a_ref->GetParentCell();
+			return cell && cell->IsInteriorCell() ? nullptr : a_ref->GetWorldspace();
+		};
+		const auto barred = [](RE::TESObjectREFR* a_ref) -> std::string {
+			auto* base = a_ref->GetBaseObject()->As<RE::TESObjectDOOR>();
+			return a_ref->IsDisabled()                                      ? "disabled" :
+			       base->IsMarker()                                        ? "marker" :
+			       base->flags.any(RE::TESObjectDOOR::Flag::kAutomatic)    ? "automatic" :
+			       Portal::Doors::LiesFlat(a_ref)                          ? "flat" :
+			       Portal::Doors::PortalOff(a_ref->GetFormID())            ? "switched off" :
+			       a_ref->IsActivationBlocked()                            ? "blocked by a script" :
+			                                                                 "";
+		};
+		json result = json::array();
+		for (auto* door : doors) {
+			const auto* data = door->extraList.GetByType<RE::ExtraTeleport>()->teleportData;
+			auto        linked = data->linkedDoor.get();
+			auto*       cell = door->GetParentCell();
+			auto*       outdoors = world(door);
+			const auto* back = linked->extraList.GetByType<RE::ExtraTeleport>();
+			auto        skip = barred(door);
+			if (skip.empty() && (!back || !back->teleportData || back->teleportData->linkedDoor.get().get() != door)) {
+				skip = "one way";
+			} else if (skip.empty() && ((outdoors && outdoors == world(linked.get())) || (cell && cell == linked->GetParentCell()))) {
+				skip = "same space";
+			} else if (skip.empty() && (skip = barred(linked.get())).size()) {
+				skip = "far door " + skip;
+			}
+			const auto* file = door->GetFile(0);
+			result.push_back({
+				{ "id", Hex(door->GetFormID()) },
+				{ "linked", Hex(linked->GetFormID()) },
+				{ "file", file ? file->GetFilename() : "" },
+				{ "model", door->GetBaseObject()->As<RE::TESModel>()->GetModel() },
+				{ "cell", outdoors || !cell ? "" : cell->GetFormEditorID() },
+				{ "world", outdoors ? outdoors->GetFormEditorID() : "" },
+				{ "worldId", outdoors ? Hex(outdoors->GetFormID()) : "" },
+				{ "pos", Vec(door->GetPosition()) },
+				{ "locked", door->IsLocked() },
+				{ "skip", skip },
+			});
+		}
+		return result;
+	}
+
+	// The player in front of a load door, where its far door lets people out, facing it: anywhere in
+	// the game, with a loading screen when it is elsewhere.
+	json GoToDoor(const json& a_args)
+	{
+		auto*      player = RequirePlayer();
+		auto*      door = RequireRef(a_args);
+		const auto linked = door->extraList.GetByType<RE::ExtraTeleport>()->teleportData->linkedDoor.get();
+		const auto* arrival = linked->extraList.GetByType<RE::ExtraTeleport>()->teleportData;
+		// Arriving faces away from the door.
+		RE::NiPoint3 facing{ 0.0f, 0.0f, arrival->rotation.z + std::numbers::pi_v<float> };
+		using MoveTo_t = void(RE::TESObjectREFR*, const RE::ObjectRefHandle&, RE::TESObjectCELL*, RE::TESWorldSpace*, const RE::NiPoint3&, const RE::NiPoint3&);
+		static REL::Relocation<MoveTo_t> moveTo{ REL::RelocationID(56227, 56626) };
+		moveTo(player, door->GetHandle(), door->GetParentCell(), door->GetWorldspace(), arrival->position, facing);
+		return { { "pos", Vec(arrival->position) }, { "headingDeg", facing.z * 180.0f / std::numbers::pi_v<float> } };
+	}
+
 	json Activate(const json& a_args)
 	{
 		auto* player = RequirePlayer();
@@ -1283,6 +1366,8 @@ namespace Bridge
 				 return json{ { "fights", groups } };
 			 } } },
 			{ "activate", { Activate } },
+			{ "load_doors", { LoadDoors } },
+			{ "door_go", { GoToDoor } },
 			// Tests of loose things through doorways (Portal::ItemTravel). `item {base}` puts one in
 			// front of the player's eyes (its 3D comes a few frames later); `item {ref}` says where
 			// one is (`"last"`: the one put there last); with `velocity` it is set moving,

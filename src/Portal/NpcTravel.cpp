@@ -313,12 +313,12 @@ namespace Portal::NpcTravel
 	}
 
 	// Cells whose references the engine fades in, shown at once until then (ShowAtOnce): the one
-	// the player just walked into, the street just loaded behind a door.
-	std::vector<std::pair<RE::TESObjectCELL*, std::chrono::steady_clock::time_point>> shownCells;
+	// the player just walked into, the street just loaded behind a door. By ID: a trip to another
+	// worldspace meanwhile (fast travel) frees the exterior ones.
+	std::vector<std::pair<RE::FormID, std::chrono::steady_clock::time_point>> shownCells;
 
 	void Forget()
 	{
-		// A load frees the exterior cells: kept, the next frame's NoFades read a freed cell's 3D.
 		shownCells.clear();
 		walks.clear();
 		arrivals.clear();
@@ -450,13 +450,15 @@ namespace Portal::NpcTravel
 	// (the engine then moves them at once), they stay opaque meanwhile, and the fade-in is skipped.
 	void NoFades()
 	{
+		const auto now = std::chrono::steady_clock::now();
+		std::erase_if(shownCells, [&](const auto& a_shown) { return now >= a_shown.second || !RE::TESForm::LookupByID<RE::TESObjectCELL>(a_shown.first); });
 		// The people of a space the player has just walked into were on screen all along: the engine,
 		// raising them to high process as it takes the space over, faded them in again (in
 		// Warmaiden's, the smith behind the counter see-through for most of a second). Outdoors the
 		// cells around the player's are taken over too.
 		const auto inShownSpace = [&](const RE::TESObjectCELL* a_cell) {
 			return a_cell && std::ranges::any_of(shownCells, [&](const auto& a_shown) {
-				const auto* shown = a_shown.first;
+				const auto* shown = RE::TESForm::LookupByID<RE::TESObjectCELL>(a_shown.first);
 				return shown == a_cell || (!shown->IsInteriorCell() && !a_cell->IsInteriorCell() && shown->GetRuntimeData().worldSpace == a_cell->GetRuntimeData().worldSpace);
 			});
 		};
@@ -478,9 +480,8 @@ namespace Portal::NpcTravel
 				KeepVisible(actor.get());
 			}
 		}
-		const auto now = std::chrono::steady_clock::now();
-		std::erase_if(shownCells, [&](const auto& a_shown) { return now >= a_shown.second; });
-		for (auto& [cell, until] : shownCells) {
+		for (const auto& [id, until] : shownCells) {
+			auto* cell = RE::TESForm::LookupByID<RE::TESObjectCELL>(id);
 			auto* loaded = cell->GetRuntimeData().loadedData;
 			if (auto* cell3D = loaded ? loaded->cell3D.get() : nullptr) {
 				ShowFadedIn(cell3D);
@@ -494,9 +495,9 @@ namespace Portal::NpcTravel
 			return;
 		}
 		const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(static_cast<int>(a_seconds * 1000.0f));
-		const auto it = std::ranges::find(shownCells, a_cell, &decltype(shownCells)::value_type::first);
+		const auto it = std::ranges::find(shownCells, a_cell->GetFormID(), &decltype(shownCells)::value_type::first);
 		if (it == shownCells.end()) {
-			shownCells.emplace_back(a_cell, until);
+			shownCells.emplace_back(a_cell->GetFormID(), until);
 		} else {
 			it->second = std::max(it->second, until);
 		}

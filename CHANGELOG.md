@@ -2,6 +2,8 @@
 
 ## Latest
 
+- No crash when fast travel, a script or a quest takes you far away within seconds of using a door
+  or of walking through one.
 - **Enemies outside follow you in through the door** instead of standing in front of it with their
   backs to it.
 - Archers and mages who can't see you through an open doorway come closer or through it instead of

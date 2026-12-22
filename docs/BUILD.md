@@ -313,6 +313,20 @@ Test suite (`run_suite`):
   can't see a wrong colour or a missing person.
 - From a script: `getattr(server.run_suite, "fn", server.run_suite)()`, as for other MCP tools.
 
+Door sweep (`tools/skyrim-mcp/sweep.py`, usage at its top; not the suite):
+- Every pair that should be seamless (bridge `load_doors`: 753 of this load order's), in an order
+  without regard to place: looked into, walked through and back. `--seconds 60` does the next ~5
+  pairs and a later run goes on from there; all of them take about 2.5 hours.
+- Finds crashes, hangs, doors that show nothing or don't let through, loading screens, long frames
+  and things hanging in the wrong place. After a crash or a hang it keeps the log and relaunches.
+  A new game every 40 pairs (`--fresh`) or when memory runs low: the game grows with every walk.
+- A crash often comes from the pair before: run both with `--door A --door B` (they keep the
+  sweep's order) under another `--name`.
+- A wrong view passes (Red Eagle Redoubt's): look at `--sheets`. "Dark doorway" is also said of rooms
+  that are dark (Northwatch Keep).
+- Detection is off, so no fights: enemies through doorways aren't tested.
+- `door_go {ref}` puts the player in front of any load door of the game, facing it.
+
 Every frame of a moment (a flash on crossing, a door drawn closed once, low detail over the real
 town falls between screenshots):
 - `run_route(name, capture=true)` saves the frames of each crossing and of each merge (the one

@@ -2941,7 +2941,8 @@ namespace
 	{
 		constexpr float kUseWait = 5.0f;
 		constexpr float kStillAt = 250.0f;
-		const auto      at = [&](RE::TESObjectREFR* a_door) { return a_door && a_player->GetPosition().GetDistance(Portal::Doors::Center(a_door)) <= kStillAt; };
+		// Without 3D it is unloaded: the player was taken elsewhere (fast travel, a script) since the use.
+		const auto      at = [&](RE::TESObjectREFR* a_door) { return a_door && a_door->Get3D() && a_player->GetPosition().GetDistance(Portal::Doors::Center(a_door)) <= kStillAt; };
 		RE::TESObjectREFR* take = nullptr;
 		RE::TESObjectREFR* takeLinked = nullptr;
 		const char*        why = nullptr;

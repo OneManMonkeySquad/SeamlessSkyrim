@@ -36,8 +36,11 @@ goes into `issues/<name>.md`, linked from the line.
 - kGroundToView (0.2) not checked with Linear Lighting: the street's light through a door before the street is first measured
 - First walk into a room after loading, with Community Shaders' frame generation: two frames of 100-250 ms at the doorway and two after crossing (Belethor's, every reload), the GPU slow on the world draw; suspect: memory paged back in (`issues/frame-generation-first-walk.md`)
 
+- Doors between two outdoor spaces that aren't city gates (door sweep: 2 of 3 looked at, Blind Cliff Cave's is right). From Tamriel into Red Eagle Redoubt (0002B258) the doorway shows Tamriel's own distant trees without ground, still after 8 s, the space behind it loaded; out of it (0002B251) and out of Darkwater Crossing's cave (0002CACC) the sky is black. Suspect: taken for a city gate, whose stand-in is the player's own worldspace
+
 ## Crashes, freezes, memory
 
+- Once: a crash in the engine (SkyrimSE.exe+2CAA77, ID 19165+0x847, a cell's room bounds) ~1 s after a move from the Guardian Vault (ccBGSSSE013Lair, the Ratway merged behind its grate) to Red Eagle Redoubt; not again in 4 such moves
 - A user's freeze at Heljarchen Hall (AE 1.6.1170, ENB, ~2000 mods): the main thread waits for good on the GPU in the dynamic-shape ring, mid-draw; not frame generation. Asked for: a run without ENB, Event Viewer "Display" 4101, `TdrLevel`, the save (`issues/heljarchen-freeze.md`)
 - Fort Greymoor (AE): once in 14 runs of `fort-greymoor-door-use-in` the game was gone, without a crash log, walking in past the double door (bandits fighting). The double cull that crashed there is fixed; a user's crash there (0.13.0, SE 1.5.97, Precision) is likely the same, no crash log
 - One crash walking out of the Bannered Mare in the rain, frame 2 after the crossing (SkyrimSE.exe+155757A, Light Limit Fix's `BSEffectShader::SetupGeometry` under `BlendedWorldHook`), with 31.3 of 31.84 GB in use; not again in 7 runs (`issues/crash-bannered-mare-rain.md`)
