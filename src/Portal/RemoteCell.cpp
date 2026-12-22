@@ -1351,6 +1351,17 @@ namespace Portal
 	// cell), the load reads them anew.
 	void RemoteCell::UnloadDetachedExteriors()
 	{
+		// Not what the engine itself still holds, in its grid (the street a room was walked into from) or
+		// its buffer of exterior cells: the load unloads those as after any trip indoors. Unloaded here
+		// and taken out of both, the street came back without the collision of its land, for the rest
+		// of the session: loading a save indoors, people and the player outside sank into the ground.
+		auto*      tes = RE::TES::GetSingleton();
+		auto*      grid = tes->gridCells;
+		const auto slots = RE::GetINISetting("uExterior Cell Buffer:General")->data.u;
+		const auto heldByEngine = [&](const RE::TESObjectCELL* a_cell) {
+			return std::find(grid->cells, grid->cells + grid->length * grid->length, a_cell) != grid->cells + grid->length * grid->length ||
+			       std::find(tes->exteriorBuffer, tes->exteriorBuffer + slots, a_cell) != tes->exteriorBuffer + slots;
+		};
 		std::vector<RE::TESObjectCELL*> detached;
 		std::vector<RE::TESObjectCELL*> skyCells;
 		for (auto* world : RE::TESDataHandler::GetSingleton()->GetFormArray<RE::TESWorldSpace>()) {
@@ -1367,35 +1378,12 @@ namespace Portal
 				// it the new worldspace's room graph without looking whether it is loaded, when the
 				// two worldspaces share it (Windhelm's and Solitude's: a crash loading from Sadri's
 				// Used Wares into Solitude).
-				if (cell && !cell->IsInteriorCell() && cell->cellState.get() == CellState::kUnattached && std::ranges::find(skyCells, cell) == skyCells.end()) {
+				if (cell && !cell->IsInteriorCell() && cell->cellState.get() == CellState::kUnattached && std::ranges::find(skyCells, cell) == skyCells.end() && !heldByEngine(cell)) {
 					detached.push_back(cell);
 				}
 			}
 		}
 		REL::Relocation<void (*)(RE::TES*, RE::TESObjectCELL*)> unloadCell{ REL::RelocationID(13623, 13721) };
-		// The unload frees a cell whose last file is a master, or that was made at runtime (ID 20461:
-		// the files give it again when wanted), and takes it out of its worldspace's cell map only.
-		// So out of the engine's other holders first, as the engine empties a slot before it unloads
-		// the slot's cell. Left in the buffer of exterior cells (TES + 0xD0, kept packed: ID 13368
-		// stops at the first empty slot), the load pushed it off the end and unloaded it again (ID
-		// 13434 -> 13721 -> 19130 on freed memory). Left in the grid (the street a room was walked
-		// into from), loading a game in an interior took the grass off it (`TES::SetCurrentCell` +
-		// 0x347 -> ID 15375) and spun for good on its freed lock.
-		auto*      tes = RE::TES::GetSingleton();
-		auto*      grid = tes->gridCells;
-		for (std::uint32_t i = 0; i < grid->length * grid->length; ++i) {
-			if (std::ranges::find(detached, grid->cells[i]) != detached.end()) {
-				grid->cells[i] = nullptr;
-			}
-		}
-		const auto slots = RE::GetINISetting("uExterior Cell Buffer:General")->data.u;
-		std::uint32_t kept = 0;
-		for (std::uint32_t i = 0; i < slots; ++i) {
-			auto* cell = std::exchange(tes->exteriorBuffer[i], nullptr);
-			if (cell && std::ranges::find(detached, cell) == detached.end()) {
-				tes->exteriorBuffer[kept++] = cell;
-			}
-		}
 		for (auto* cell : detached) {
 			unloadCell(tes, cell);
 		}

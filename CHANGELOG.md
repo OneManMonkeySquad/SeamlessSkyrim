@@ -2,6 +2,12 @@
 
 ## Latest
 
+- **Enemies outside follow you in through the door** instead of standing in front of it with their
+  backs to it.
+- Archers and mages who can't see you through an open doorway come closer or through it instead of
+  walking off the other way (Fort Greymoor's prison door).
+- No missing ground outside after loading a save while in a house you had walked into: people out
+  there fell or stood frozen, for the rest of the session.
 - An open door seen from afar no longer has a black doorway for good when its picture was taken in
   third person.
 

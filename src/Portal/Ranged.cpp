@@ -23,6 +23,8 @@ namespace
 		Sight::Aim         aim;
 	};
 	thread_local const Fight* fight = nullptr;
+	// The fight on this thread is a pursuit through a doorway (Sight).
+	thread_local bool pursuing = false;
 
 	// Who can shoot has an aim of this kind for its bow or spell: those who fight hand to hand go on
 	// as the engine has them, coming to the doorway and through it (Sight).
@@ -61,8 +63,9 @@ namespace
 		{
 			const auto attacker = a_controller->attackerHandle.get();
 			const auto target = a_controller->targetHandle.get();
-			// A fight that lost its target searches: an archer has nothing to shoot at.
-			const bool shoots = attacker && a_controller->combatGroup->searchState == 0 && Portal::Ranged::Shoots(attacker.get());
+			// Nothing to shoot at for an archer whose fight lost its target and searches, or who hasn't
+			// had it in sight for a while: beside the doorway on the other side.
+			const bool shoots = attacker && a_controller->combatGroup->searchState == 0 && Portal::Ranged::Shoots(attacker.get()) && !(target && Sight::OutOfSight(attacker.get(), target.get()));
 			const auto aim = target && shoots && kAcross != 0.0f && Shoots(a_controller) ? Sight::AimOf(attacker.get(), target.get()) : std::nullopt;
 			if (!aim) {
 				// Without a shot through the doorway, those who fight across one come through it.
@@ -70,7 +73,9 @@ namespace
 				if (attacker && target) {
 					pursuit.emplace(attacker.get(), target.get(), shoots);
 				}
+				pursuing = target && Sight::Chased(target.get());
 				func(a_controller);
+				pursuing = false;
 				return;
 			}
 			const Fight now{ attacker.get(), target.get(), *aim };
@@ -251,6 +256,37 @@ namespace
 		static inline REL::Relocation<decltype(Thunk)> func;
 	};
 
+	// The start of "Use Cover" (the node that makes its context, ID 49881): places to hide are
+	// worked out from the target's position in place. Across a doorway that was somewhere in the
+	// fighter's own space: it ran off, away from the door. There it takes no cover, as one whose
+	// combat style has none.
+	struct CoverHook
+	{
+		static void Thunk(const RE::CombatBehaviorTreeNode* a_node, RE::CombatBehaviorThread* a_thread)
+		{
+			func(a_node, a_thread);
+			if (fight && fight->aim.across && a_thread->state == RE::CombatBehaviorThread::State::kDescending) {
+				// Back out as the engine's own refusal does: failed, on to the parent.
+				a_thread->currentNode = a_node;
+				a_thread->SetFailed(true);
+				a_thread->Ascend();
+			}
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+
+	// How far a fighter's weapons reach beyond a hand-to-hand range (ID 49454, of its combat
+	// inventory): above 0 it moves as an archer, keeping its range, strafing, looking for a place to
+	// shoot from, all by the target's position in place. In a pursuit there is nothing to shoot at:
+	// it moves as those who fight hand to hand, up to the doorway and through.
+	struct ReachHook
+	{
+		static constexpr std::array<std::uint8_t, 8> kEntry{ 0xF3, 0x0F, 0x10, 0x81, 0x9C, 0x01, 0x00, 0x00 };  // movss xmm0, [rcx+19Ch]
+
+		static float Thunk(const RE::CombatInventory* a_inventory) { return pursuing ? 0.0f : original(a_inventory); }
+		static inline float (*original)(const RE::CombatInventory*) = nullptr;
+	};
+
 	// The direction of a launch given by angles: X down, Z clockwise from north.
 	RE::NiPoint3 Direction(float a_x, float a_z)
 	{
@@ -363,6 +399,7 @@ namespace Portal::Ranged
 
 		AimPointHook::original = Hooks::AtEntry(REL::RelocationID(46021, 47282), AimPointHook::kEntry, AimPointHook::Thunk, "ranged: the point aimed at");
 		PredictHook::original = Hooks::AtEntry(REL::RelocationID(46045, 47309), PredictHook::kEntry, PredictHook::Thunk, "ranged: a predicted position");
+		ReachHook::original = Hooks::AtEntry(REL::RelocationID(48463, 49454), ReachHook::kEntry, ReachHook::Thunk, "ranged: how a fighter moves");
 		const auto predict = REL::RelocationID(46045, 47309);
 		const auto solve = REL::RelocationID(43174, 44396);
 		LeadHook::func = trampoline.write_call<5>(site(solve, REL::Relocate(0x3CF, 0x381), predict, "ranged: the aim's lead"), LeadHook::Thunk);
@@ -373,6 +410,9 @@ namespace Portal::Ranged
 		ClearHook<1>::func = trampoline.write_call<5>(site(REL::RelocationID(43166, 44388), Hooks::Offset(0x274, 0x1E6, 0x1E6, 0x1F5), clearToFire, "ranged: clear to draw"), ClearHook<1>::Thunk);
 		RangeHook::func = trampoline.write_call<5>(site(REL::RelocationID(48472, 49464), REL::Relocate(0x26E, 0x20D), REL::RelocationID(32513, 33262), "ranged: the range kept"), RangeHook::Thunk);
 		RangeWalkHook::func = trampoline.write_call<5>(site(REL::RelocationID(48473, 49465), REL::Relocate(0x1A5, 0x181), REL::RelocationID(46075, 47339), "ranged: the walk to the range kept"), RangeWalkHook::Thunk);
+
+		REL::Relocation<std::uintptr_t> cover{ RE::VTABLE_CombatBehaviorTreeCreateContextNode_CombatBehaviorContextCover_[0] };
+		CoverHook::func = cover.write_vfunc(0x2, CoverHook::Thunk);
 
 		// call qword ptr [rax+0x500], made a call to ArrowHook and a nop.
 		{
@@ -404,6 +444,14 @@ namespace Portal::Ranged
 		// the doorway had been walked through by then. With a blade in hand it goes through as
 		// those who fight hand to hand do.
 		return Flies(a_actor->GetEquippedObject(false)) || Flies(a_actor->GetEquippedObject(true));
+	}
+
+	std::optional<RE::BGSWorldLocation> PlaceOf(const RE::TESObjectREFR* a_ref)
+	{
+		if (!fight || !fight->aim.across || a_ref != fight->target) {
+			return std::nullopt;
+		}
+		return RE::BGSWorldLocation{ fight->aim.toAttacker * a_ref->GetPosition(), const_cast<RE::TESForm*>(fight->aim.space) };
 	}
 
 	json Status()

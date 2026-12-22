@@ -36,13 +36,13 @@ namespace Portal::Sight
 	// so the fighter stood where it was (400 units inside Pinewatch, three runs of four). For as long
 	// as this is held, around the fighter's update on this thread, its fight has the target in the
 	// doorway on the fighter's side: it comes to the doorway, and there it is put through the door.
-	// Also once it lost its target: the engine starts no search while the fighter is in another space
-	// than its target, and through the door, it searches around where the target was.
+	// Also once it lost its target and searches: the doorway is where it searches first, and through
+	// the door it searches around where the target was.
 	class Pursuit
 	{
 	public:
-		// a_shootsThrough: an archer or a mage with an aimed spell, whose fight still has its target in
-		// sight; at an open doorway it shoots through instead (Ranged).
+		// a_shootsThrough: an archer or a mage with an aimed spell, who has its target in sight; at an
+		// open doorway it shoots through instead (Ranged).
 		Pursuit(RE::Actor* a_attacker, RE::TESObjectREFR* a_target, bool a_shootsThrough);
 		~Pursuit();
 		Pursuit(const Pursuit&) = delete;
@@ -74,12 +74,15 @@ namespace Portal::Sight
 	// side of an open doorway, or both in a space merged behind a door.
 	struct Aim
 	{
-		RE::NiTransform toAttacker;         // the target's coordinates to where the attacker sees it
-		RE::NiTransform attackerFromDrawn;  // identity unless its space is merged behind a door
-		RE::NiTransform targetFromDrawn;
-		bool            attackerDrawn;
-		bool            across;
+		RE::NiTransform    toAttacker;         // the target's coordinates to where the attacker sees it
+		RE::NiTransform    attackerFromDrawn;  // identity unless its space is merged behind a door
+		RE::NiTransform    targetFromDrawn;
+		bool               attackerDrawn;
+		bool               across;
+		const RE::TESForm* space;  // the attacker's
 	};
+	// Across a doorway, for some seconds now a_attacker hasn't had a_target in sight. Any thread.
+	[[nodiscard]] bool OutOfSight(const RE::Actor* a_attacker, const RE::TESObjectREFR* a_target);
 	[[nodiscard]] std::optional<Aim> AimOf(const RE::Actor* a_attacker, const RE::TESObjectREFR* a_target);
 	// a_attacker across an open doorway from a_target: nothing but a_target stands on the line from
 	// a_from to a_to (both in the attacker's coordinates, a_to where it sees the target), in either

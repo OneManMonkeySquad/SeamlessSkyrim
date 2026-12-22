@@ -421,7 +421,7 @@ namespace Portal
 		static void HangHandedPersistent();
 		[[nodiscard]] static bool PersistentToHang() { return !handedPersistent.empty(); }
 		// Main thread, a save about to be loaded or the world torn down for the main menu, every space
-		// let go: every exterior cell still loaded but not attached is unloaded.
+		// let go: every exterior cell still loaded, not attached and not held by the engine is unloaded.
 		static void UnloadDetachedExteriors();
 		// Persistent references' 3D hung under our exterior cells (see AttachOne).
 		std::vector<RE::NiPointer<RE::NiAVObject>> borrowedPersistent;

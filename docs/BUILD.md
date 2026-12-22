@@ -507,7 +507,7 @@ Frame rate:
   unlocked, noon, clear; `doors {force: 1}` opens it at once). `spawn` base 0003DECC at
   00015A2D with `hold`, at the door or at `[-1900, -420, 624]` heading 94 (400 units inside,
   facing the door), release, `trace_actor`. In a town the guards have a bandit first. Wolves
-  can't use doors. Route `pinewatch-bandit-follows-out`. A bandit fighting the player on that
+  can't use doors. Routes `pinewatch-bandit-follows-out`, `pinewatch-bandits-follow-in`. A bandit fighting the player on that
   porch sometimes stands off its edge for 20 s and more without a blow ("Close Movement Idle"
   with "Attack"), also one spawned outside with portals off: the engine's, not the door's.
 - Archers and mages through a doorway: routes `pinewatch-archer-through-doorway`,
@@ -516,6 +516,8 @@ Frame rate:
   `console {command: "kill", ref: "0010DE80"}` (its body then falls without end, KNOWN-ISSUES).
   `spawn {entry}` takes a leveled list's entry (LCharWarlockFire 3: Firebolt and Fireball;
   LCharWarlockIce 0: Frostbite, 3: Ice Spike; LCharWarlockStorm 3: Lightning Bolt); any bridge
+  lightning drains the player's magicka, and the "Magicka Low" tutorial pauses the game without a
+  sign (`setav magicka 5000`; detection's `worked` stands still); any bridge
   command's reference can be `"last"`, whom `spawn` placed last. After a `script_events` call each
   hit is logged (`bridge: hit {target} by {attacker} with '{weapon or spell}'`), for a route's
   `logPresent`.

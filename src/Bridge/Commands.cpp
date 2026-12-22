@@ -1240,8 +1240,8 @@ namespace Bridge
 				 }
 				 auto* observer = RequireRef(a)->As<RE::Actor>();
 				 auto* target = a.contains("target") ? RE::TESForm::LookupByID<RE::Actor>(ParseFormID(a.at("target"))) : RequirePlayer();
-				 if (!observer || !target) {
-					 throw std::runtime_error("not an actor");
+				 if (!observer || !target || !observer->GetParentCell() || !target->GetParentCell()) {
+					 throw std::runtime_error("not an actor, or in no cell");
 				 }
 				 auto explained = Portal::Sight::Explain(observer, target);
 				 explained["ranged"] = Portal::Ranged::Explain(observer);

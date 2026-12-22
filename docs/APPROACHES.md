@@ -79,11 +79,14 @@ in the doorway, and within 120 units of it is put through the door as if it had 
 - **Pursuit:** around the update of a fight whose target is in the other space (`Ranged`'s hook
   on it), where the target is (ID 19784) and how far (19824) are the doorway on the fighter's
   side, open door or shut: the fighter advances there instead of standing, its target
-  "unreachable". Also once the target is lost: the engine starts no search while the two are in
-  two spaces, so the fighter comes through and searches there.
+  "unreachable". Also once the target is lost: the place to search next (44768) is the doorway
+  too, and never counts as searched for being in sight (49519), so the fighter comes through and
+  searches there. Without the two it wandered about its own side, its back to the door.
+- **Archers and mages** shoot through an open doorway, the target's place mapped for all their
+  fight asks (19784), without taking cover. 4 s without sight of the target, or once it is lost,
+  they are pursuers too and move as those who fight hand to hand (49454), until they see it.
 - **Dropped:** the place a group keeps of its target put into the doorway (sent a fighter already
-  through back in); the places a group searches in the other space put into the doorway (ID
-  44768), never reached in a test.
+  through back in).
 
 ## Loose things through a doorway (`ItemTravel`)
 

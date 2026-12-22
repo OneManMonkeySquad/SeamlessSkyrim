@@ -122,6 +122,8 @@ the end. These were expensive to find. Add new ones in the same change that need
     moves the save's actors into their cells (ID 19799), hanging the 3D of any that has 3D into a
     cell ID 13308 (TES, cell, false) counts as loaded: kBuilding3D to kAttached. An elk with 3D in
     an unattached Tamriel cell crashed that (`RemoteCell::UnloadDetachedExteriors`).
+    Only cells neither in the grid nor in the exterior buffer: those the load unloads itself, and
+    unloaded beforehand they came back without their land's collision, until the game was quit.
   - Walking out once, Markarth's ground statics (`MrkDocksideLand01`, temporary references of
     MarkarthMines) became persistent references of a runtime cell `FF000A96 'Wilderness'`, whose 3D
     hangs under `TES::objRoot` outdoors: the worldspace's sky cell, where large references are
@@ -679,10 +681,12 @@ the end. These were expensive to find. Add new ones in the same change that need
 - **A fight's target in another space:** the fight takes where its target is from ID 19784 for
   each thing it works out: how far (47322, "infinite"), the place to strike from, Check
   Unreachable Target (49240, the blackboard's "TargetUnreachableDistance"; a path into the other
-  space ends at its door). The fighter stands where it is. A group's search doesn't start while
-  the fighter is in another space than its lost target (15-18 s of "Advance"); 1-2 s after it is
-  through, it does. Where a member searches next: ID 44768 (SE 43542; group, actor, priority,
-  age), one of `searchLocations` (+0x120; `CombatSearchLocation`, 0x20: place, time).
+  space ends at its door). The fighter stands where it is. Where a member searches next: ID 44768 (SE 43542; group, actor, priority,
+  age), one of `searchLocations` (+0x120; `CombatSearchLocation`, 0x20: place, time) in the
+  fighter's reach (33261), null for one in the other space: then it wanders about ("Search
+  Wander"). A place in sight and near counts as searched (49519, SE 48535): it only looks there.
+- **A load door outdoors is in the worldspace's persistent cell**, never in the cell of whoever
+  stands at it: compare spaces, not cells.
 - **`IdleForceDefaultState` to a fighter with its weapon out** leaves its graph waiting: it never
   strikes again ("Attack Idle" for good, its bash state stuck). Without it, it struck 0.5 s after.
 - **Fights run on a job thread**, every group each frame (ID 39044 -> 46869 -> `CombatGroup`'s
@@ -714,6 +718,11 @@ the end. These were expensive to find. Add new ones in the same change that need
   attacker at the nearest range (the combat inventory's +0x1A0; +0x1A4 when farther off; 1146 for
   a bandit archer, 1307 for a fire mage, the same on all versions); its update (49465) gives up
   when the way turns too far from the target (47339).
+- **How a fighter moves:** "Ranged Movement" when ID 49454 (SE 48463; of its combat inventory,
+  its weapon's reach less a hand-to-hand one) is above 0, else "Close Movement". Ranged: out of
+  range (47322) it takes cover (context node's Enter 49881, search 49804), strafes and looks for
+  places to shoot from, by the target's position in place: with a target in another space it ran to
+  where those coordinates lie in its own.
 - **Arrows:** `TESObjectWEAP::Fire` (18102) asks the shooter (vfunc 0xA0) for the fire node's
   place and angles; a fighter's are turned towards its aim after.
 - **Spells that fly** (aimed, fire and forget) are launched by ID 34450 (SE 33670), called from

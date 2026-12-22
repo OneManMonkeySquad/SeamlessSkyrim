@@ -19,6 +19,10 @@ namespace Portal::Ranged
 	// these shoot through it.
 	[[nodiscard]] bool Shoots(RE::Actor* a_actor);
 
+	// While a fight across an open doorway is worked out on this thread, where its target is to the
+	// attacker, in the attacker's space; none for anyone else.
+	[[nodiscard]] std::optional<RE::BGSWorldLocation> PlaceOf(const RE::TESObjectREFR* a_ref);
+
 	// Tests: what was worked out across doorways so far.
 	json Status();
 	// Tests, main thread: a_attacker's aim at whom it fights, as its AI has it now.

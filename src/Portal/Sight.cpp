@@ -102,17 +102,23 @@ namespace
 		std::int32_t                          level;
 		std::uint32_t                         seen;  // the part of the target in sight (ACTOR_LOS_LOCATION), 0: none
 		std::chrono::steady_clock::time_point at;
+		std::chrono::steady_clock::time_point seenAt;  // last in sight, or first noted
 	};
 	std::atomic<std::uint64_t> worked{ 0 };  // detections worked out, at a doorway or not; tests tell a game with none (tdetect) by it
 	std::mutex          resultsLock;
-	std::vector<Result> results;  // the last of each pair; tests read them
+	std::vector<Result> results;  // across doorways, the last of each pair
 
 	void Note(const RE::Actor* a_observer, const RE::Actor* a_target, std::int32_t a_level, std::uint32_t a_seen)
 	{
-		const Result     result{ a_observer->GetFormID(), a_target->GetFormID(), a_level, a_seen, std::chrono::steady_clock::now() };
+		const auto       now = std::chrono::steady_clock::now();
+		Result           result{ a_observer->GetFormID(), a_target->GetFormID(), a_level, a_seen, now, now };
 		std::scoped_lock held(resultsLock);
 		const auto       known = std::ranges::find_if(results, [&](const Result& a_known) { return a_known.observer == result.observer && a_known.target == result.target; });
 		if (known != results.end()) {
+			// A fight asks every frame: after a gap it is another one.
+			if (!a_seen && now - known->at < std::chrono::seconds(1)) {
+				result.seenAt = known->seenAt;
+			}
 			*known = result;
 			return;
 		}
@@ -281,9 +287,11 @@ namespace
 			auto  actor = who.get();
 			auto* door = RE::TESForm::LookupByID<RE::TESObjectREFR>(doorID);
 			// Asked for a frame ago: since then it may have died or been disabled (no process), and
-			// the door's cell may be gone.
+			// the door's cell may be gone. By space, not cell: a load door outdoors is in the
+			// worldspace's persistent cell, never in the one whoever stands at it is in.
 			auto* process = actor && door ? actor->GetActorRuntimeData().currentProcess : nullptr;
-			if (!process || !process->high || actor->IsDead() || actor->GetParentCell() != door->GetParentCell() || Portal::NpcTravel::Walking(actor.get())) {
+			if (!process || !process->high || actor->IsDead() || !actor->GetParentCell() || !door->GetParentCell() ||
+				SpaceOf(actor->GetParentCell()) != SpaceOf(door->GetParentCell()) || Portal::NpcTravel::Walking(actor.get())) {
 				continue;
 			}
 			logger::info("sight: {} goes through the door {:08X} after its target", actor->GetDisplayFullName(), doorID);
@@ -377,6 +385,12 @@ namespace
 		static RE::BGSWorldLocation* Thunk(RE::TESObjectREFR* a_ref, RE::BGSWorldLocation* a_out)
 		{
 			if (!chase || a_ref != chase->target) {
+				// To an archer "infinitely" far off, it ran for cover at the target's coordinates in
+				// its own space, away from the door.
+				if (const auto place = Portal::Ranged::PlaceOf(a_ref)) {
+					*a_out = *place;
+					return a_out;
+				}
 				return original(a_ref, a_out);
 			}
 			a_out->pos = chase->point;
@@ -386,6 +400,46 @@ namespace
 
 		static void Install() { original = Hooks::AtEntry(REL::RelocationID(19357, 19784), kEntry, Thunk, "sight: where a reference is"); }
 		static inline RE::BGSWorldLocation* (*original)(RE::TESObjectREFR*, RE::BGSWorldLocation*) = nullptr;
+	};
+
+	// Where a fighter that lost its target searches next (ID 44768): of the places its group
+	// searches, one in the fighter's reach, none for places in the other space. Then it wandered
+	// about its own side, away from the door. In a pursuit it is the doorway, when the area searched
+	// is on the other side of it or takes it in.
+	struct SearchHook
+	{
+		static constexpr std::array<std::uint8_t, 6> kEntry{ 0x4C, 0x8B, 0xDC, 0x57, 0x41, 0x56 };  // mov r11, rsp; push rdi; push r14
+
+		static RE::CombatSearchLocation* Thunk(RE::CombatGroup* a_group, RE::Actor* a_fighter, std::uint32_t a_priority, float a_after)
+		{
+			const auto& area = a_group->searchTargetLoc;
+			if (!chase || (area.space == chase->space && area.pos.GetDistance(chase->point) > a_group->searchRadius)) {
+				return original(a_group, a_fighter, a_priority, a_after);
+			}
+			// Read by the caller before it asks again on this thread.
+			thread_local RE::CombatSearchLocation doorway;
+			doorway.loc.pos = chase->point;
+			doorway.loc.space = const_cast<RE::TESForm*>(chase->space);
+			doorway.timestamp.timeStamp = RE::AITimer::QTimer();
+			// Seconds it stays worth a look: any at all, and the fighter runs there.
+			doorway.unk20 = 10.0f;
+			return &doorway;
+		}
+
+		static void Install() { original = Hooks::AtEntry(REL::RelocationID(43542, 44768), kEntry, Thunk, "sight: where a fight searches"); }
+		static inline RE::CombatSearchLocation* (*original)(RE::CombatGroup*, RE::Actor*, std::uint32_t, float) = nullptr;
+	};
+
+	// Whether a place to search counts as searched (ID 49519): near enough and in the fighter's view.
+	// Then it stopped in front of the open door and looked at it: the doorway is there to be reached.
+	struct SearchedHook
+	{
+		static constexpr std::array<std::uint8_t, 5> kEntry{ 0x48, 0x89, 0x5C, 0x24, 0x08 };  // mov [rsp+8], rbx
+
+		static bool Thunk(void* a_search, RE::Actor* a_fighter) { return !chase && original(a_search, a_fighter); }
+
+		static void Install() { original = Hooks::AtEntry(REL::RelocationID(48535, 49519), kEntry, Thunk, "sight: whether a place is searched"); }
+		static inline bool (*original)(void*, RE::Actor*) = nullptr;
 	};
 
 	// How far off the observer's heading a place is (ID 37773), here the target's.
@@ -476,6 +530,8 @@ namespace Portal::Sight
 		trampoline.write_call<5>(site(requests, 0x3D7, 0x520, distance, "sight: an observer far from its target"), FarHook::Thunk);
 		DistanceHook::Install();
 		WhereHook::Install();
+		SearchHook::Install();
+		SearchedHook::Install();
 		AngleHook::func = trampoline.write_call<5>(site(detection, 0x217, Hooks::Offset(0, 0x217, 0x217, 0x220), REL::RelocationID(36757, 37773), "sight: a target's angle"), AngleHook::Thunk);
 		const auto boundary = REL::RelocationID(46067, 47331);
 		const auto fight = [&](REL::RelocationID a_function, std::ptrdiff_t a_se, std::ptrdiff_t a_ae) {
@@ -612,20 +668,31 @@ namespace Portal::Sight
 			if (drawn == drawnSpaces.end()) {
 				return std::nullopt;
 			}
-			return Aim{ {}, drawn->fromDrawn, drawn->fromDrawn, true, false };
+			return Aim{ {}, drawn->fromDrawn, drawn->fromDrawn, true, false, attackerSpace };
 		}
 		for (const auto& opening : openings) {
 			if (!opening.open) {
 				continue;
 			}
 			if (opening.here == attackerSpace && opening.behind == targetSpace) {
-				return Aim{ opening.toHere, {}, opening.fromDrawn, false, true };
+				return Aim{ opening.toHere, {}, opening.fromDrawn, false, true, attackerSpace };
 			}
 			if (opening.behind == attackerSpace && opening.here == targetSpace) {
-				return Aim{ opening.toBehind, opening.fromDrawn, {}, true, true };
+				return Aim{ opening.toBehind, opening.fromDrawn, {}, true, true, attackerSpace };
 			}
 		}
 		return std::nullopt;
+	}
+
+	// Long enough for an archer to step aside for a shot: without one it stood in the corridor.
+	constexpr std::chrono::seconds kNoShot{ 4 };
+
+	bool OutOfSight(const RE::Actor* a_attacker, const RE::TESObjectREFR* a_target)
+	{
+		const auto       now = std::chrono::steady_clock::now();
+		std::scoped_lock held(resultsLock);
+		const auto       known = std::ranges::find_if(results, [&](const Result& a_known) { return a_known.observer == a_attacker->GetFormID() && a_known.target == a_target->GetFormID(); });
+		return known != results.end() && now - known->at < std::chrono::seconds(1) && now - known->seenAt > kNoShot;
 	}
 
 	bool ClearAcross(RE::Actor* a_attacker, const RE::NiPoint3& a_from, const RE::NiPoint3& a_to, const RE::TESObjectREFR* a_target)

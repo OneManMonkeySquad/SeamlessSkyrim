@@ -2607,6 +2607,201 @@
       }
     ]
   },
+  "pinewatch-bandits-follow-in": {
+    "note": "The player walks into Pinewatch, loads the save again from inside, walks in again; then a bandit and after it an archer let loose outside at the open door: each must come in through it (door 00015E65). Were: they searched outside, their backs to the door; and after a load from inside the land outside had no collision, those out there fell or were never simulated. (Set on the doorsill first: the autorun gets caught on it.)",
+    "steps": [
+      {
+        "load": "SeamlessTestPinewatchDoor"
+      },
+      {
+        "bridge": {
+          "cmd": "doors",
+          "force": 1
+        }
+      },
+      {
+        "wait": 6
+      },
+      {
+        "move": [
+          -9150,
+          -76581,
+          2225
+        ]
+      },
+      {
+        "wait": 0.7
+      },
+      {
+        "walk": {
+          "pos": [
+            -9400,
+            -76465
+          ],
+          "timeout_seconds": 4
+        }
+      },
+      {
+        "wait": 2
+      },
+      {
+        "load": "SeamlessTestPinewatchDoor"
+      },
+      {
+        "bridge": {
+          "cmd": "doors",
+          "force": 1
+        }
+      },
+      {
+        "wait": 6
+      },
+      {
+        "move": [
+          -9150,
+          -76581,
+          2225
+        ]
+      },
+      {
+        "wait": 0.7
+      },
+      {
+        "walk": {
+          "pos": [
+            -9400,
+            -76465
+          ],
+          "timeout_seconds": 4
+        }
+      },
+      {
+        "console": "player.setav health 20000"
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "kill",
+          "ref": "0010DE80"
+        }
+      },
+      {
+        "wait": 2
+      },
+      {
+        "bridge": {
+          "cmd": "spawn",
+          "at": "00015E65",
+          "base": "0003DECC",
+          "entry": 0,
+          "headingDeg": 295,
+          "hold": true,
+          "pos": [
+            -8900,
+            -76700,
+            2195
+          ]
+        }
+      },
+      {
+        "wait": 0.5
+      },
+      {
+        "bridge": {
+          "cmd": "script_events",
+          "reset": true
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "spawn",
+          "release": "last"
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "startcombat player",
+          "ref": "last"
+        }
+      },
+      {
+        "wait": 8
+      },
+      {
+        "check": {
+          "name": "bandit-comes-in",
+          "scene": false,
+          "logPresent": [
+            "goes through the door 00015E65 after its target"
+          ]
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "disable",
+          "ref": "last"
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "spawn",
+          "at": "00015E65",
+          "base": "00037C00",
+          "entry": 0,
+          "headingDeg": 295,
+          "hold": true,
+          "pos": [
+            -8900,
+            -76700,
+            2195
+          ]
+        }
+      },
+      {
+        "wait": 0.5
+      },
+      {
+        "bridge": {
+          "cmd": "script_events",
+          "reset": true
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "spawn",
+          "release": "last"
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "startcombat player",
+          "ref": "last"
+        }
+      },
+      {
+        "wait": 8
+      },
+      {
+        "check": {
+          "name": "archer-comes-in",
+          "scene": false,
+          "logPresent": [
+            "goes through the door 00015E65 after its target"
+          ]
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "disable",
+          "ref": "last"
+        }
+      }
+    ]
+  },
   "pinewatch-mage-through-doorway": {
     "note": "A fire mage (a leveled list's entry with Firebolt and Fireball) let loose in Pinewatch's front room, 400 units in from its open door, the player outside on the porch (health raised): its spells must fly out through the doorway and hit the player ('shot ... out through the door 00015E65', 'hit 00000014 ... Fire'). Before: every spell hit the house's wall (000784D6), launched from where the mage is seen through the doorway.",
     "steps": [
@@ -2681,7 +2876,7 @@
     ]
   },
   "pinewatch-storm-mage-through-doorway": {
-    "note": "A storm mage (a leveled list's entry with Lightning Bolt) let loose in Pinewatch's front room, 400 units in from its open door, the player outside on the porch (health raised): its lightning must reach out through the doorway and hit the player ('hit 00000014 ... Lightning Bolt'), the mage staying inside. Before: the bolt stopped at the doorway, met nothing, and the mage stood idle.",
+    "note": "A storm mage (a leveled list's entry with Lightning Bolt) let loose in Pinewatch's front room, 400 units in from its open door, the player outside on the porch (health raised): its lightning must reach out through the doorway and hit the player ('hit 00000014 ... Lightning Bolt' or Chain Lightning, as it chooses), the mage staying inside. Before: the bolt stopped at the doorway, met nothing, and the mage stood idle. The player's magicka is raised too: the lightning drains it, and the \"Magicka Low\" tutorial paused the game.",
     "steps": [
       {
         "load": "SeamlessTestPinewatchDoor"
@@ -2697,6 +2892,9 @@
       },
       {
         "console": "player.setav health 5000"
+      },
+      {
+        "console": "player.setav magicka 5000"
       },
       {
         "bridge": {
@@ -2744,7 +2942,7 @@
             "goes through the door 00015A2D after its target"
           ],
           "logPresent": [
-            "hit 00000014 by FF\\w+ with 'Lightning Bolt'"
+            "hit 00000014 by FF\\w+ with '(Lightning Bolt|Chain Lightning)'"
           ],
           "name": "lightning-out",
           "scene": false
