@@ -229,7 +229,7 @@ Shaders. Where it differs from 2.0:
 - Light Limit Fix: `ProcessLight(bsLight, niLight)`, then `SetPointLightTypeFlags` (spot or
   omni, which the shader reads); `eyePositionCached` is per eye. Only `LightFlags::Shadow` exists.
 - Frame generation: `needsReset` is stored every present (`hdrParamsChanged || cameraCut`).
-- `DistantTree.hlsl` (Open Shaders only so far): with the street merged into an interior
+- `DistantTree.hlsl` (all four forks): with the street merged into an interior
   (`SeamlessParams().w`), every distant tree is the street's (an interior has no LOD), so it takes
   the street's directional colour, ambient and outdoor IBL (`GetStreetDiffuseIBL`), no tag needed.
   Lit by the interior's, the forest behind Whiterun Stables' doorway was black.
@@ -319,7 +319,6 @@ field of the shader data, set through `Render::Backend`.
 SeamlessSkyrim in turn exports functions the fork calls (if present):
 `SeamlessPortal_ShapeTag(BSRenderPass*)` (above),
 `SeamlessPortal_LightVisibility(BSGeometry*, NiLight*)`,
-`SeamlessPortal_IsMergedShape(BSGeometry*)` (Interior Sun's `IsSeamlessStreetShape`),
 `bool SeamlessPortal_MergedRoomDoor(int room, float[12])` (a merged room's doorway, for Light
 Limit Fix's choice of its lights; false: nothing merged there) and
 `ShadowSceneNode* SeamlessPortal_MergedRoomScene(int room)` (the light
@@ -343,6 +342,9 @@ Changes by file:
     shape is in is read from the room bits `UpdateLightingShaderPermutation` set for the same pass
     just before (`ExtraShaderDescriptors::SeamlessRoom`), and its lights come from the scene
     `SeamlessPortal_MergedRoomScene` names (slot 3 if the plugin doesn't export it).
+  - The lights read are held for the frame (`seamlessHeldLights`) and let go in `Reset`, at its end.
+    Let go at the next frame's first use, after its cull, they were destroyed while still in the
+    passes built: a crash walking out of a house (ENGINE.md, Light scenes).
 - `src/State.cpp/.h`
   - `lastSharedData`, `portalSharedDataActive`, `lastFeatureDataInWorld`,
     `BeginPortalSharedData` / `EndPortalSharedData`; `UpdateSharedData` keeps a copy of what it
@@ -418,8 +420,9 @@ Changes by file:
   Bottled Shaders (`ShaderDDC`) and Open Shaders (a per-shader digest of its source and includes)
   key the cache by content already: not changed there.
 - `src/Features/InteriorSun.cpp/.h`: `seamlessSun` (see `SeamlessPortal_SetInteriorSun`).
-  `IsSeamlessStreetShape`: the merged street's shapes keep their own sidedness in the shadow maps;
-  drawn two-sided, the walls of the houses around the room shut out the room's own lights. And a
+  While it is on nothing is made two-sided in the shadow maps: that is for an interior lit by the
+  sun, and here the sun is the street's alone. Two-sided, the walls of the houses around the room
+  shut out the room's own lights. And a
   New Game crash fix unrelated to portals: with neither an interior cell nor a worldspace, the
   hook answers "no sun".
 - `src/Features/GrassOptimizations/GrassBucketStore.cpp`: a destroyed grass shape's pending
@@ -542,4 +545,8 @@ Changes by file:
   in room 0 with lighting is lit by `SeamlessRemoteDirColor` and `SeamlessRemoteAmbientFor`, without IBL and the clustered
   lights (the interior's): lit as the interior it was dark.
 
-Not masked in a merge: grass, effects and particles other than rain and snow, distant trees, sky.
+Not masked in a merge: effects and particles other than rain and snow, distant trees, sky.
+Grass in an interior is the street's (`SeamlessStreetGrass`, all four forks): masked, also in its
+depth passes (unmasked there it cut holes into the room), and lit by the street's sun and ambient.
+`Utility.hlsl`'s shadow mask: with the street merged into an interior what lies beyond the shadow
+distance is lit, as outdoors, not dark, as in an interior.

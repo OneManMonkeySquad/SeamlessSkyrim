@@ -83,7 +83,8 @@ def stands_in(now: dict[str, Any], door: dict[str, Any]) -> bool:
     cell = now["player"]["cell"]
     if door["cell"]:
         return cell["editorId"] == door["cell"]
-    return now["player"]["worldspace"] == door["worldId"]
+    # By place too: some doors are filed under another worldspace's cell than the one they stand in.
+    return now["player"]["worldspace"] == door["worldId"] or math.dist(now["player"]["pos"], door["pos"]) < 500
 
 
 def wait_ready(door: dict[str, Any]) -> dict[str, Any]:
@@ -175,6 +176,7 @@ def sweep_pair(pair: dict[str, Any], folder: Path) -> dict[str, Any]:
     result: dict[str, Any] = {"door": door["id"], "far": far["id"], "from": place(door), "to": place(far), "file": door["file"], "model": door["model"],
                               "sides": {}}
     start = time.monotonic()
+    begun = time.time()
     side = "arrival"
     try:
         bridge.call("door_go", ref=door["id"])
@@ -193,14 +195,26 @@ def sweep_pair(pair: dict[str, Any], folder: Path) -> dict[str, Any]:
         if server.game_process() and server.main_thread_answers():
             result["outcome"] = "stopped"
         else:
-            result["outcome"] = "hung" if server.game_process() else "crashed"
-            if result["outcome"] == "crashed":
-                time.sleep(3)  # the crash logger's file
-                crash = tool("read_log")("crash", 40)
+            time.sleep(3)  # a crash in progress: the process still there, the crash logger writing
+            game = server.game_process()
+            result["outcome"] = "hung" if game else "crashed"
+            crash = tool("read_log")("crash", 40)
+            if crash["path"] and Path(crash["path"]).stat().st_mtime > begun:
+                result["outcome"] = "crashed"
                 result["crash"] = [line.strip() for line in crash["lines"] if re.match(r"Unhandled|\s+\[[0-5] \]", line)]
                 result["crashLog"] = crash["path"]
+            elif game:
+                # Where its main thread stands or spins, for sampler_report.py.
+                try:
+                    bridge.call("profile", file=str(folder / f"{door['id']}-hang.samples"), seconds=1.0, allThreads=True)
+                    time.sleep(3)
+                except BridgeError as profile_error:
+                    result["stopped"] += f"; not sampled: {profile_error}"
             (folder / f"{door['id']}-{result['outcome']}.log").write_bytes(server.PLUGIN_LOG.read_bytes())
             tool("game_quit")(force=True)
+            if game:
+                # Killed, it is listed a moment longer: the next pair took it for a crash of its own.
+                game.wait(timeout=60)
     result["seconds"] = round(time.monotonic() - start, 1)
     return result
 

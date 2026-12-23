@@ -387,6 +387,11 @@ The game's own renderer draws the view out at full quality.
 - **Sun shadows:** Community Shaders' Interior Sun is switched on (`SeamlessPortal_SetInteriorSun`),
   and the engine's sun shadow light gets a directional light of its own pointed at the outdoor
   sun. Its shadows fall on the street only; the room keeps its own unshadowed directional light.
+  Each space casts in its own lights only (`OtherSpacesLight`), and the shadows reach as far as
+  outdoors.
+- **Trees and grass:** the engine's own, its grass switched on indoors and moved with the street
+  (`StreetGrass`), their groups culled where they are shown (`GroupBoxHook`). Not in an interior
+  built of rooms, where the instanced shapes could hang the game.
 - **Fog:** the street's own fog.
 - **Light through the doorway:** the street lights the room through it (`SetHostDaylight`): the
   street as drawn, measured as between interiors (`Snapshot::SpaceLight`, kept by worldspace:

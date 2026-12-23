@@ -364,6 +364,11 @@ namespace Portal::Doors
 			std::vector<Triangle> panelTriangles;
 			bool                  complete = true;
 			RE::BSVisit::TraverseScenegraphGeometries(a_root, [&](RE::BSGeometry* a_shape) {
+				// Left over in the mesh, never drawn: High Hrothgar's courtyard door has a third leaf
+				// 3700 units off, and its doorway was taken to be as wide as that.
+				if (!a_shape->GetGeometryRuntimeData().shaderProperty) {
+					return RE::BSVisit::BSVisitControl::kContinue;
+				}
 				const int  leaf = leafOf(a_shape);
 				Box        box;
 				complete &= ForEachTriangle(a_shape, toDoor(a_shape), [&](const RE::NiPoint3& a, const RE::NiPoint3& b, const RE::NiPoint3& c) {
@@ -474,9 +479,6 @@ namespace Portal::Doors
 		return a_door3D->parent ? a_door3D->parent->world * *closed : *closed;
 	}
 
-	// Where the door stands in its own cell. A cell merged into another space (render-merge) has
-	// its whole 3D moved, and the door's world transform with it; the door pair maps between the
-	// cells' own coordinates.
 	// Its cell's 3D, when the door hangs under it (it may not: a persistent door's 3D borrowed
 	// elsewhere).
 	RE::NiAVObject* CellNodeAbove(RE::TESObjectREFR* a_door, RE::NiAVObject* a_door3D)
@@ -492,12 +494,26 @@ namespace Portal::Doors
 		return nullptr;
 	}
 
+	// A cell merged into another space (render-merge) has its whole 3D moved, and the door's world
+	// transform with it; the door pair maps between the cells' own coordinates.
+	RE::NiTransform ToShown(RE::TESObjectREFR* a_door)
+	{
+		auto* door3D = a_door->Get3D();
+		if (!door3D) {
+			return {};
+		}
+		if (auto* cell3D = CellNodeAbove(a_door, door3D)) {
+			return cell3D->world;
+		}
+		// A worldspace built like a dungeon (Labyrinthian's) hangs its doors in rooms of its own, not
+		// in a cell: taken for unmoved, the way out of its merged copy led to the interior's own
+		// coordinates, far off, and the game hung there.
+		return Manager::StreetNodePlacement(door3D).value_or(RE::NiTransform{});
+	}
+
 	RE::NiTransform Placement(RE::TESObjectREFR* a_door)
 	{
-		auto*      door3D = a_door->Get3D();
-		const auto closed = ClosedWorld(a_door, door3D);
-		auto*      cell3D = CellNodeAbove(a_door, door3D);
-		return cell3D ? cell3D->world.Invert() * closed : closed;
+		return ToShown(a_door).Invert() * ClosedWorld(a_door, a_door->Get3D());
 	}
 
 	// The door's space (Geometry::upright) to its cell's own coordinates.
@@ -509,14 +525,6 @@ namespace Portal::Doors
 			upright.rotate = GeometryOf(a_door).upright;
 		}
 		return Placement(a_door) * upright.Invert();
-	}
-
-	// The cell's own coordinates to where it is drawn: Placement undone.
-	RE::NiTransform ToShown(RE::TESObjectREFR* a_door)
-	{
-		auto* door3D = a_door->Get3D();
-		auto* cell3D = door3D ? CellNodeAbove(a_door, door3D) : nullptr;
-		return cell3D ? cell3D->world : RE::NiTransform{};
 	}
 
 	void Swing(RE::TESObjectREFR* a_door, const RE::NiPoint3& a_room, float a_amount, RE::FormID a_settings)
@@ -1712,7 +1720,10 @@ namespace Portal::Doors
 		std::uint32_t count = 0;
 		RE::BSVisit::TraverseScenegraphGeometries(a_door->Get3D(), [&](RE::BSGeometry* a_shape) {
 			const auto ours = [&](const std::vector<RE::NiPointer<RE::BSGeometry>>& a_list) { return std::ranges::contains(a_list, a_shape, &RE::NiPointer<RE::BSGeometry>::get); };
-			if (a_shape->GetAppCulled() && (open == openDoors.end() || (!ours(open->second.hiddenShapes) && !ours(open->second.behindShapes)))) {
+			// The engine hides a mesh's markers for the editor itself (cage doors, Dwarven doors), and what
+			// has no shader is never drawn.
+			const bool drawn = a_shape->GetGeometryRuntimeData().shaderProperty && !std::string_view(a_shape->name.c_str()).starts_with("EditorMarker");
+			if (a_shape->GetAppCulled() && drawn && (open == openDoors.end() || (!ours(open->second.hiddenShapes) && !ours(open->second.behindShapes)))) {
 				++count;
 			}
 			return RE::BSVisit::BSVisitControl::kContinue;

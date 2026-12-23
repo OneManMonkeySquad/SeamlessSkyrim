@@ -85,6 +85,11 @@ the end. These were expensive to find. Add new ones in the same change that need
   frame (ID 39068) waits for it (ID 69516) while Main::Update waits for the jobs (ID 35409).
   Release before the trip: a door use (`BeforeEngineTrip`), and every trip of the engine's own
   that leaves the player's space, at its calls of ID 40438 (`Travel.cpp`, `ReleaseBeforeEngineTrip`).
+  - Events: ID 69514 signals, ID 69516 (list, event) waits; tables at ID 403108. List 1's 5 to 9 are
+    signalled by the main thread while it draws the world (5 by the sun's cull, ID 107132 + 0x144).
+  - ID 36555 leaves the world out when the player has no parent cell or no 3D. Event 5 then never
+    comes, a job (ID 39059) waits for it for good and the game hangs in ID 35409 with every other
+    worker idle. A hang there means: the player was put into a cell that isn't loaded.
 - **Interior buffer** (`TES+0xC8`): detaching puts a cell at its front, and the one falling off
   the end is unloaded by ID 13721. ID 13721 has about 25 callers, and a cell we still hold must
   not go through any of them: hooked at its entry (`RemoteCell::InstallGridHook`). A held cell
@@ -138,6 +143,10 @@ the end. These were expensive to find. Add new ones in the same change that need
 - **Land meshes** are built only when a cell is loaded into the engine's own grid (IDs 13285 and
   13427 call it right after 19063). A remote cell needs it called itself (`RemoteCell::AttachOne`),
   ~1 ms a land; it can come frames after the attach.
+  - Its collision goes into the cell's Havok world by ID 18996 (SE 18537), called at the attach: a
+    land built later needs it called too, or people fall through.
+  - Its material takes `kNoLODLandBlend` (property bit 46; ID 18791) from the worldspace the player
+    is in: built while indoors the land came out black outside.
 - **`TESWorldSpace::LoadCell`** reads a cell that isn't in memory from the plugin files on the
   calling thread (ID 20456 `TESFile::SeekCell`, the land's record decompressed): 3-6 ms for a
   Tamriel cell outside Whiterun's gate; a cell in memory is only looked up. `RemoteCell::Read`
@@ -266,6 +275,15 @@ the end. These were expensive to find. Add new ones in the same change that need
   - The distance is to the 3D where it stands: the door of a space merged behind a doorway fires
     from the player's side of it.
   - Moved into range (`move_to`) the player isn't sent through; walking in from outside is.
+- **A worldspace built like a dungeon** (LabyrinthianWorld04) hangs its references, load doors too, in
+  `BSMultiBoundRoom`s under a 'MultiBoundNode Node' directly in the scene, not under a cell's 3D.
+  Moved into an interior, such a door's placement comes from `Manager::StreetNodePlacement`.
+- **A persistent door can be filed under a cell it doesn't stand in** (Winterhold Restored's mead hall:
+  WhiterunWorld's runtime cell `FF000A96`): `FarCell` goes by the coordinates.
+- **Shapes in a door's mesh that are never drawn:** `EditorMarker*`, hidden by the engine itself, and
+  leftovers without a shader property (`HHDoor02.nif` has a third leaf 3700 units off).
+- **The player's head is ~145 units above the feet.** Doors not meant to be walked through can hang
+  their lintel lower.
 
 ## Crossing: the engine's teleport
 
@@ -375,6 +393,10 @@ the end. These were expensive to find. Add new ones in the same change that need
   first empty slot). ID 13434 puts a cell at its front and unloads the one pushed off the end.
   ID 13721 doesn't take the cell it unloads out of the buffer or the grid; the engine empties the
   slot itself.
+  Only attached and attaching cells (states 6, 7) go to the front, others to slot 25 (grid²). So a
+  grid cell left unattached for later is pushed off and unloaded while still in the grid, after a
+  few walks out in the same place; the engine's per-frame jobs then read its freed `loadedData`
+  (crashes at ID 13408 + 0x514, 18889 + 0x14A, 25946). `KeepHeld` refuses the unload.
 - **Unloading an exterior cell frees it** when its last file is a master (`TESFile` + 0x438 bit 0)
   or it was made at runtime (ID 13721 + 0x207 -> ID 20461): out of its worldspace's cell map (ID
   20508) and deleted, read from the files again when wanted. Only a cell last changed by a plugin
@@ -871,6 +893,15 @@ the end. These were expensive to find. Add new ones in the same change that need
     all in shadow): the cascades are drawn for the engine's resolution. Fitted to the doorway's
     narrowed camera instead of the portal camera, the shadows cost 0.3 ms less main thread but
     0.25 ms more GPU (more pixels per caster).
+- **Shadow distance** (ID 105631, SE 98978, `void(bool interior)`; called on a change of cell only)
+  sets the interior flag (ID 390962), the distance (ID 415263, SE 528314) and its square (415264,
+  528316) from `fInteriorShadowDistance` or `fShadowDistance`. The flag also chooses the passes of
+  lighting shapes: with a street merged into an interior only the two distances are written.
+- **What casts in which light:** the sun's cull (ID 108492) starts at whole cells; a lamp's (ID
+  107602 for spots, 108626 for the parabolic ones) is handed single shapes from the light's
+  `sceneAccumArray` (+0x528), so a test of whose space a shape is must climb all its parents. A
+  street's own smaller house stands where the interior's room does and shut out the light of its
+  window lamps: `OtherSpacesLight` (`MergedCull.cpp`).
 - **Vanilla specular has no N·L:** `pow(N·H, shininess)` times the light, so a surface lit at a
   grazing angle (a low sun on tree needles) glints at full strength. In the world the shadow maps
   hide most of it; drawn without them, it shows.
@@ -957,10 +988,12 @@ the end. These were expensive to find. Add new ones in the same change that need
   about half of taking a light in). A `BSLight` moved from one scene's `activeLights` into
   another's goes on as it is, with no update of either scene (`LightScene::Take`, `Give`).
   - A scene's removal (ID 106333) doesn't undo them: the light's destructor does
-    (`ClearGeometryList`, ID 108285), when its last reference goes. The patched Community Shaders
-    holds the portal scene's lights until its next portal pass; a light let go was destroyed in
-    the middle of that pass, after its cull had built passes with it (a crash walking out of
-    Whiterun's gate). `LightScene::Clear` undoes them itself. A shape's light data takes a light
+    (`ClearGeometryList`, ID 108285), when its last reference goes. A reference kept past the
+    removal and dropped between a frame's cull and its draw takes the light out of passes already
+    built (`BSEffectShader::SetupGeometry`, ID 107527, SkyrimSE+155757A). The patched Community
+    Shaders did so with the merged scenes' lights, until it let go of them at the end of the frame:
+    a crash walking out of Whiterun's gate, the Bannered Mare, Battle-Born Farm (every time in a
+    fresh game). `LightScene::Clear` undoes the pairs itself. A shape's light data takes a light
     out (ID 107778) only while its +0x18 is -1; otherwise +0x18 is a partition index: ID 107777
     inserts there and moves it on, and the removal returns without removing.
   - Reparenting a shape's cell out of a scene and into another undoes its pairs; hung into a
@@ -1014,8 +1047,13 @@ the end. These were expensive to find. Add new ones in the same change that need
   the sun's shadow map). Seen with a merged interior hung in another interior's room (culled as a
   plain subtree), and with Fort Greymoor's prison merged into the world: in the frames after the
   merge the main view's jobs and the shadow cascades' process (ID 414842) reached its shared nodes,
-  ignoring multibounds (by which path wasn't found). `MergedCull`'s per-object hook lets a merged
+  ignoring multibounds (likely by the node's place, next). `MergedCull`'s per-object hook lets a merged
   cell's `BSPortalSharedNode` be culled only from its room.
+- **That node is left out by its place** (the first child of slot 6), not by what it is. In a cell
+  read into memory before its attach, references can have taken the place (Skybound Watch: the node
+  was fifth): with the player inside it was culled both ways, and a water plane's freed pass crashed
+  the first frame (`BSWaterShader::SetupGeometry`, ID 107365, SkyrimSE+154E1F0).
+  `RemoteCell::SharedGeometryFirst` puts it first.
 - **The main view's cull** (ID 36643) doesn't walk the scene. It hands each loaded cell's 3D to
   jobs slot by slot, leaving out:
   - slots 0, 1 and 4;
@@ -1093,6 +1131,20 @@ the end. These were expensive to find. Add new ones in the same change that need
 
 - **Distant LOD survives indoors:** Tamriel's terrain manager stays active with its LOD loaded.
   Its land, object and tree nodes are only culled (`SetAppCulled`).
+- **Trees with instances and grass** (`BSMultiStreamInstanceTriShape`) are culled per instance group
+  by a box in outdoor coordinates (`OnVisible`, ID 76330, SE 74602). A group has one `isVisible`
+  (+0x50), written by whichever cull ran last: outdoors no light culls grass, hung in an interior
+  the sun's and the lamps' culls overwrote the main view's answer.
+- **Grass** (`BGSGrassManager`): hangs under `grassNode` (+0x68), `enableGrass` (+0x88) is off
+  indoors (ID 15378, SE 15210).
+  - Added per cell by a queued job (ID 13277, SE 13137), taken off by ID 15375 (SE 15207);
+    `ExtraCellGrassData` stays behind, empty. Going indoors takes it all off (`SetCurrentCell` +
+    0x347), arriving outdoors takes it off and queues it again (ID 40744 + 0x1B4).
+  - Each cell's fades in from 0, at most 0.1 a frame (ID 19180, SE 18694, writes
+    `BSGrassShaderProperty::fadeAlphas`, +0x160): a cell never handled starts on the first frame
+    outside.
+  - No Grass In Objects waits for `refsFullyLoaded` of the cell and all its neighbours in the grid.
+- **Below the sky's dome** the picture is filled with `Sky::skyColor[kFogFar]`.
 - **The sky stays in the world scene**, but drawn only in an interior that shows the sky: there
   `Sky::mode` is 2 (dome only; the Bannered Mare), elsewhere 1 (interior, the sky's nodes culled;
   Understone Keep in the base game). `Sky::SetMode` (ID 26222, SE 25679; `(Sky*, mode)`) sets the

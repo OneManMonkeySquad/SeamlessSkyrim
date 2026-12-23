@@ -10,6 +10,14 @@
   walking off the other way (Fort Greymoor's prison door).
 - No missing ground outside after loading a save while in a house you had walked into: people out
   there fell or stood frozen, for the rest of the session.
+- **Trees and grass outside are there when you look out from inside**, near and far, in the right
+  light and with their shadows.
+- **No crash or freeze on the first step into some interiors** (Skybound Watch).
+- **No crash on walking out of a house** near smoke, fire or other effects (Battle-Born Farm).
+- No freeze on walking out of Labyrinthian.
+- Doors you couldn't get through although they stood open now let you through (High Hrothgar's
+  courtyard, ship cabins).
+- No crash at modded doors just outside a city's worldspace (Winterhold Restored's mead hall).
 - An open door seen from afar no longer has a black doorway for good when its picture was taken in
   third person.
 

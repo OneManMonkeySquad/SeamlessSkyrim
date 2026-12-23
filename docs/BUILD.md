@@ -158,6 +158,9 @@ fork's `package/Shaders`, copy it over the game's file:
 cp package/Shaders/Utility.hlsl "/e/SteamLibrary/steamapps/common/Skyrim Special Edition/Data/Shaders/"
 ```
 
+  For a `.hlsl` nothing includes, on 1.9.1, `tools/skyrim-mcp/shader_edit.py <file>` instead: copies
+  it, deletes only its own cached shaders and tells the cache the new sources, so the rest isn't
+  compiled again.
 - Stock Community Shaders 1.9.1 and 2.0.7 only notice a change to a shader's own file. Their
   patch drops the whole disk cache at startup when any `.hlsl` or `.hlsli` under `Data\Shaders`
   differs (`ShaderSourcesDigest`, COMMUNITY-SHADERS-PATCH.md): under 1.9.1 every copied shader
@@ -324,6 +327,8 @@ Door sweep (`tools/skyrim-mcp/sweep.py`, usage at its top; not the suite):
   sweep's order) under another `--name`.
 - A wrong view passes (Red Eagle Redoubt's): look at `--sheets`. "Dark doorway" is also said of rooms
   that are dark (Northwatch Keep).
+- Multithreaded Physics NG 1.1.3 with its default `SolverBufferMB=4` hangs or crashes the game on
+  arrival at Falkreath's doors, portals off too (KNOWN-ISSUES.md).
 - Detection is off, so no fights: enemies through doorways aren't tested.
 - `door_go {ref}` puts the player in front of any load door of the game, facing it.
 
@@ -443,6 +448,8 @@ Diagnostics:
     parent, and each node's physics body (flags, motion type, where the physics has it, its
     constraints);
   - `find_nodes {name}`: nodes by name in the world's and the portal's scene;
+  - `lod_shapes {list?}`: the distant land, objects and trees: how many are hidden, taken for the
+    street's, drawn; `shadow_lamps`: the lamps that cast shadows, and what their shadows are of;
   - `ref_3d` also gives each shape's space for the doorway mask (`room 0..3`, `-1` the player's,
     `unmasked`); `ref_node_cull {ref, name, culled}` hides a reference's nodes by name, to find
     the shape that draws something (a doorway covered black: the far door's unlit box);

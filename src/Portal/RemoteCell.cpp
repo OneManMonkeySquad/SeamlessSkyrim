@@ -32,6 +32,10 @@ namespace
 		detachingRemote = true;
 		detach(a_cell, a_arg);
 		detachingRemote = false;
+		// The engine takes a cell's grass off as the grid moves on, and this one isn't in the grid.
+		if (a_cell->IsExteriorCell()) {
+			RE::BGSGrassManager::GetSingleton()->RemoveCellGrass(a_cell);
+		}
 	}
 
 	// The grid's edge cells left for after a walk out (RemoteCell::deferGridEdge). ring: how far
@@ -82,13 +86,18 @@ namespace
 	{
 		auto* land = a_cell && a_cell->IsExteriorCell() ? a_cell->GetRuntimeData().cellLand : nullptr;
 		auto* data = land ? land->loadedData : nullptr;
+		// Set on every land built while the player is indoors: the engine asks whether the player's
+		// worldspace has distant land to blend into (ID 18791). Drawn with it, the street's ground was
+		// black from inside.
+		const bool blends = data && a_cell->GetRuntimeData().worldSpace->GetTerrainManager();
 		for (int quad = 0; data && quad < 4; ++quad) {
 			if (!data->mesh[quad]) {
 				continue;
 			}
-			RE::BSVisit::TraverseScenegraphGeometries(data->mesh[quad], [](RE::BSGeometry* a_shape) {
+			RE::BSVisit::TraverseScenegraphGeometries(data->mesh[quad], [blends](RE::BSGeometry* a_shape) {
 				if (auto* property = netimmerse_cast<RE::BSLightingShaderProperty*>(a_shape->GetGeometryRuntimeData().shaderProperty.get())) {
 					property->unk108 = 1.0f;
+					property->SetFlags(RE::BSShaderProperty::EShaderPropertyFlag8::kNoLODLandBlend, !blends);
 				}
 				return RE::BSVisit::BSVisitControl::kContinue;
 			});
@@ -98,6 +107,11 @@ namespace
 	void BuildLand(RE::TESObjectCELL* a_cell)
 	{
 		a_cell->GetRuntimeData().cellLand->LoadVertices(true, true);
+		// The engine puts a cell's land collision into the Havok world as it attaches the cell (IDs
+		// 18976, 19063), when this land wasn't built yet. Left out, no ground was found under the
+		// street, which was never simulated: its people stood in their bind pose.
+		static REL::Relocation<void (*)(RE::TESObjectCELL*)> addLandCollision{ REL::RelocationID(18537, 18996) };
+		addLandCollision(a_cell);
 		ShowLand(a_cell);
 	}
 
@@ -615,7 +629,7 @@ namespace Portal
 		auto* land = a_cell->IsExteriorCell() ? a_cell->GetRuntimeData().cellLand : nullptr;
 		if (land && land->data.flags.any(RE::OBJ_LAND::Flag::kVertexNormals_HeightMap, RE::OBJ_LAND::Flag::kVertexColors, RE::OBJ_LAND::Flag::kLayers, RE::OBJ_LAND::Flag::kMPCD)) {
 			if (land->loadedData) {
-				land->LoadVertices(true, true);
+				BuildLand(a_cell);
 			} else {
 				landPending.push_back(a_cell);
 			}
@@ -1051,6 +1065,32 @@ namespace Portal
 			RE::NiUpdateData update;
 			(*holder)->Update(update);
 			logger::info("portal: {} always-drawn object(s) of {} hung into its 3D", hung, Probe::DescribeCell(a_cell));
+		}
+	}
+
+	void RemoteCell::SharedGeometryFirst(RE::TESObjectCELL* a_cell)
+	{
+		auto* loaded = a_cell->GetRuntimeData().loadedData;
+		auto* graph = loaded ? loaded->portalGraph.get() : nullptr;
+		if (!graph) {
+			return;
+		}
+		for (const auto& room : graph->rooms) {
+			for (auto* portal : room->portalList) {
+				auto* shared = portal ? portal->portalSharedNode.get() : nullptr;
+				auto* holder = shared ? shared->parent : nullptr;
+				if (!holder || !holder->parent || holder->parentIndex == 0) {
+					continue;
+				}
+				auto&      siblings = holder->parent->GetChildren();
+				const auto from = holder->parentIndex;
+				std::swap(siblings[0], siblings[static_cast<std::uint16_t>(from)]);
+				holder->parentIndex = 0;
+				if (auto* other = siblings[static_cast<std::uint16_t>(from)].get()) {
+					other->parentIndex = from;
+				}
+				logger::info("portal: what straddles the portals of {} moved from place {} of its node to the first", Probe::DescribeCell(a_cell), from);
+			}
 		}
 	}
 
@@ -1513,6 +1553,7 @@ namespace Portal
 			if (cell == checked || loading) {
 				if (cell->IsInteriorCell() && cell != RE::PlayerCharacter::GetSingleton()->GetParentCell()) {
 					HangAlwaysRender(cell);
+					SharedGeometryFirst(cell);
 				}
 				if (auto* cell3D = Cell3D(cell)) {
 					ShowFadedIn(cell3D);
@@ -3081,6 +3122,8 @@ namespace Portal
 			// meanwhile) and nothing else has attached it.
 			if (!InGrid(next.cell)) {
 				DropDeferred(next);
+				// Back where the engine unloads it from, in case it was kept (KeepHeld).
+				buffer(RE::TES::GetSingleton(), next.cell);
 				continue;
 			}
 			SEAMLESS_ASSERT(next.cell->GetRuntimeData().loadedData);
@@ -3141,6 +3184,14 @@ namespace Portal
 		{
 			if (detachingRemote && a_cell == RE::PlayerCharacter::GetSingleton()->GetParentCell()) {
 				logger::info("portal: {} kept loaded, not unloaded by the engine (the player is in it)", Probe::DescribeCell(a_cell));
+				return true;
+			}
+			// A grid cell waiting for its attach (GridAttachHook): the engine buffers those behind the
+			// attached ones, and on a second visit to a place the cells attached now pushed the last off
+			// the end while the grid held it. Whatever read the grid next crashed (ID 13408, 18889, 25946).
+			// Its attach buffers it again.
+			if (Deferred(a_cell)) {
+				logger::info("portal: {} kept loaded, not unloaded by the engine (waits for its attach)", Probe::DescribeCell(a_cell));
 				return true;
 			}
 			if (!RemoteCell::Holds(a_cell)) {

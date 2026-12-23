@@ -121,6 +121,54 @@ namespace Portal::MergedCull
 			return false;
 		}
 
+		// With a street merged into an interior, each casts shadows only in its own light:
+		// - The sun's shadow maps are for the street alone (the interior's shapes are drawn without them).
+		//   The interior, larger than its house, laid a shadow over the street far beyond the house's own,
+		//   which went in one frame on walking out. Its people still cast, as from the house's doorstep.
+		// - The interior's lamps stand outside its windows, behind the walls of the house in the street:
+		//   those shut out the patch of light a window throws on the floor.
+		// Written by Set, read by the cull's jobs, like mergedCellRoots.
+		struct Host
+		{
+			std::vector<const RE::NiAVObject*> above;   // from the node the street hangs in up to the interior's 3D
+			std::vector<const RE::NiAVObject*> street;  // what of the street hangs there
+			const RE::NiAVObject*              actors = nullptr;
+			std::vector<const RE::NiCamera*>   streetLights;  // the shadow maps' cameras, the sun's too
+			std::vector<const RE::NiCamera*>   roomLights;
+		} host;
+
+		template <class T>
+		bool In(const std::vector<const T*>& a_list, const T* a_item)
+		{
+			return std::ranges::find(a_list, a_item) != a_list.end();
+		}
+
+		bool OtherSpacesLight(const RE::BSCullingProcess* a_process, const RE::NiAVObject* a_object)
+		{
+			if (host.above.empty()) {
+				return false;
+			}
+			const RE::NiCamera* camera = a_process->camera;
+			if (In(host.roomLights, camera)) {
+				// A lamp's cull is handed the shapes it lights one by one (sceneAccumArray).
+				for (const auto* up = a_object; up; up = up->parent) {
+					if (In(host.street, up)) {
+						return true;
+					}
+				}
+				return false;
+			}
+			if (!In(host.streetLights, camera)) {
+				return false;
+			}
+			// The sun's cull starts at a cell's 3D, at one of its nodes or at what hangs directly in one.
+			const auto* top = a_object;
+			if (top->parent && !In<RE::NiAVObject>(host.above, top->parent) && !In(host.above, top)) {
+				top = top->parent;
+			}
+			return top->parent && In<RE::NiAVObject>(host.above, top->parent) && !In(host.above, top) && !In(host.street, top) && top != host.actors;
+		}
+
 		// The occlusion planes and boxes of the player's space (the cliffs and walls around a door)
 		// know nothing of doorways, and a merged room lies behind them. The per-object cull (ID 76553,
 		// BSCullingProcess's Process) tests each object against the process's compound frustum,
@@ -136,6 +184,9 @@ namespace Portal::MergedCull
 			static void Thunk(RE::BSCullingProcess* a_process, RE::NiAVObject* a_object, std::int32_t a_alphaGroupIndex)
 			{
 				using Type = RE::BSCullingProcess::BSCPCullingType;
+				if (OtherSpacesLight(a_process, a_object)) {
+					return;
+				}
 				// What straddles a merged room's portals is the room's to cull (RoomCullHook), in the
 				// modes it does that in. The walk down the cell reached the same BSPortalSharedNode in
 				// some views too (the frames right after Fort Greymoor's prison was merged), and
@@ -204,6 +255,55 @@ namespace Portal::MergedCull
 					}
 				}
 				process.cullMode = mode;
+			}
+			static inline REL::Relocation<decltype(Thunk)> func;
+		};
+
+		// Grass and distant trees are drawn in groups (BSMultiStreamInstanceTriShape), each culled by a
+		// box of its own. The engine makes that box from the shape's local position alone (AddGroup, ID
+		// 76323), in world coordinates only while nothing above the shape is moved: of a street moved
+		// into an interior, every group was culled against where it lies outdoors, and no tree or
+		// blade of grass was seen. The box is moved as it is tested rather than once at the merge: the
+		// engine makes and frees groups all the time, on its LOD job's thread too.
+		thread_local const RE::NiTransform* groupsMovedBy = nullptr;
+
+		struct GroupBoxHook
+		{
+			static bool Thunk(const RE::BSMultiBoundAABB* a_box, const RE::NiFrustumPlanes& a_planes)
+			{
+				if (!groupsMovedBy) {
+					return func(a_box, a_planes);
+				}
+				// A copy: another cull may be testing the same group.
+				alignas(RE::BSMultiBoundAABB) std::byte copy[sizeof(RE::BSMultiBoundAABB)];
+				std::memcpy(copy, a_box, sizeof(copy));
+				auto*       box = reinterpret_cast<RE::BSMultiBoundAABB*>(copy);
+				const auto& r = groupsMovedBy->rotate;
+				const auto  size = a_box->size * groupsMovedBy->scale;
+				box->center = *groupsMovedBy * a_box->center;
+				for (int k = 0; k < 3; ++k) {
+					box->size[k] = std::abs(r.entry[k][0]) * size.x + std::abs(r.entry[k][1]) * size.y + std::abs(r.entry[k][2]) * size.z;
+				}
+				return func(box, a_planes);
+			}
+			static inline REL::Relocation<decltype(Thunk)> func;
+		};
+
+		struct GroupsCullHook
+		{
+			static void Thunk(RE::BSMultiStreamInstanceTriShape* a_shape, RE::NiCullingProcess& a_process, std::int32_t a_alphaGroupIndex)
+			{
+				const auto* parent = a_shape->parent;
+				groupsMovedBy = parent && parent->world != RE::NiTransform{} ? &parent->world : nullptr;
+				// Outdoors no light culls them for its shadows. Hung in an interior, the lamps' and the sun's
+				// culls reach them, after the main view's: a group has one flag for being seen, and the
+				// grass was drawn where a lamp of the room looked instead of where the player did.
+				if (groupsMovedBy && a_process.camera != RE::Main::WorldRootCamera()) {
+					groupsMovedBy = nullptr;
+					return;
+				}
+				func(a_shape, a_process, a_alphaGroupIndex);
+				groupsMovedBy = nullptr;
 			}
 			static inline REL::Relocation<decltype(Thunk)> func;
 		};
@@ -754,6 +854,11 @@ namespace Portal::MergedCull
 		REL::Relocation<std::uintptr_t> vtable{ REL::RelocationID(287733, 238170) };
 		Hooks::RequireVfunc(vtable.address(), 0x34, REL::RelocationID(74147, 75886), "portal: BSMultiBoundRoom's OnVisible (ID 75886)");
 		RoomCullHook::func = vtable.write_vfunc(0x34, RoomCullHook::Thunk);
+		REL::Relocation<std::uintptr_t> groupsVtable{ REL::RelocationID(287975, 238363) }, boxVtable{ REL::RelocationID(232112, 188239) };
+		Hooks::RequireVfunc(groupsVtable.address(), 0x34, REL::RelocationID(74602, 76330), "portal: grass and distant trees' OnVisible (ID 76330)");
+		Hooks::RequireVfunc(boxVtable.address(), 0x29, REL::RelocationID(74179, 75915), "portal: a group's box against the view (ID 75915)");
+		GroupsCullHook::func = groupsVtable.write_vfunc(0x34, GroupsCullHook::Thunk);
+		GroupBoxHook::func = boxVtable.write_vfunc(0x29, GroupBoxHook::Thunk);
 		// BSCullingProcess's and BSGeometryListCullingProcess's (the main view's, ID 415022) share it.
 		for (const auto vtableId : { REL::RelocationID(288074, 238422), REL::RelocationID(242858, 196460) }) {
 			REL::Relocation<std::uintptr_t> processVtable{ vtableId };
@@ -782,6 +887,49 @@ namespace Portal::MergedCull
 					for (const auto& node : graph->rooms) {
 						found.push_back(node.get());
 					}
+				}
+			}
+		}
+		host = {};
+		for (const auto& room : rooms) {
+			const auto& lights = RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0]->GetRuntimeData();
+			auto*       sun = lights.sunShadowDirLight;
+			// The player just walked out: the interior is no longer around the street.
+			if (!room.street || !here->IsInteriorCell() || !sun) {
+				continue;
+			}
+			auto* here3D = here->GetRuntimeData().loadedData->cell3D.get();
+			for (auto* cell : room.cells) {
+				if (auto* loaded = cell->GetRuntimeData().loadedData; loaded && loaded->cell3D) {
+					host.street.push_back(loaded->cell3D.get());
+				}
+			}
+			for (const auto& root : room.roots) {
+				host.street.push_back(root.get());
+			}
+			for (const auto* up = host.street.empty() ? nullptr : host.street.front()->parent; up; up = up->parent) {
+				host.above.push_back(up);
+				if (up == here3D) {
+					break;
+				}
+			}
+			// Not hung in the interior (yet).
+			if (host.above.empty() || host.above.back() != here3D) {
+				host = {};
+				continue;
+			}
+			host.actors = here3D->AsNode()->GetChildren()[0].get();
+			host.streetLights.push_back(sun->GetShadowDirectionalLightRuntimeData().fullFrustumCamera.get());
+			for (const auto& light : lights.activeShadowLights) {
+				if (light.get() == sun) {
+					continue;
+				}
+				bool ofStreet = false;
+				for (const auto* up = light->light ? light->light->parent : nullptr; up && !ofStreet; up = up->parent) {
+					ofStreet = In<RE::NiAVObject>(host.street, up);
+				}
+				for (const auto& map : light->GetRuntimeData().shadowmapDescriptors) {
+					(ofStreet ? host.streetLights : host.roomLights).push_back(map.camera.get());
 				}
 			}
 		}

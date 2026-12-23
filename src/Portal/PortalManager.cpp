@@ -26,6 +26,7 @@
 #include "Portal/Ranged.h"
 #include "Portal/ShotTravel.h"
 #include "Portal/Sight.h"
+#include "Portal/StreetGrass.h"
 #include "Portal/StreetLOD.h"
 #include "Portal/StreetWeather.h"
 #include "Portal/WaterReflections.h"
@@ -489,6 +490,23 @@ namespace
 		return a_cell->IsInteriorCell() ? a_cell->GetFormID() : a_cell->GetRuntimeData().worldSpace->GetFormID();
 	}
 
+	// The cell of the space behind a door, a_linked its far side; null: an outdoor one not loaded yet.
+	RE::TESObjectCELL* FarCell(RE::TESObjectREFR* a_linked)
+	{
+		auto* cell = a_linked->GetParentCell();
+		// The engine files some persistent references of a city's worldspace under a runtime cell that
+		// lies elsewhere (ENGINE.md, Attaching). Taken for the street, that cell alone was shown behind
+		// the door, and walking out into it crashed.
+		if (cell && !cell->IsInteriorCell()) {
+			const auto  pos = a_linked->GetPosition();
+			const auto* at = cell->GetCoordinates();
+			if (!at || at->cellX != static_cast<std::int32_t>(std::floor(pos.x / 4096.0f)) || at->cellY != static_cast<std::int32_t>(std::floor(pos.y / 4096.0f))) {
+				return nullptr;
+			}
+		}
+		return cell;
+	}
+
 	// The portal door to show, within ActivateRadius; also sets warmTargets, sparse and the reaches
 	// that follow from it.
 	std::optional<Candidate> NearestPortalDoor(RE::PlayerCharacter* a_player)
@@ -517,7 +535,7 @@ namespace
 			if (Portal::Doors::PortalOff(a_ref->GetFormID()) || Portal::Doors::PortalOff(linked->GetFormID())) {
 				return RE::BSContainer::ForEachResult::kContinue;
 			}
-			found.push_back({ a_ref, linked, linked->GetParentCell(), origin.GetDistance(a_ref->GetPosition()), Reach(origin, a_ref, linked.get()), Rank(origin, a_ref, linked.get()) });
+			found.push_back({ a_ref, linked, FarCell(linked.get()), origin.GetDistance(a_ref->GetPosition()), Reach(origin, a_ref, linked.get()), Rank(origin, a_ref, linked.get()) });
 			return RE::BSContainer::ForEachResult::kContinue;
 		});
 		{
@@ -1587,6 +1605,22 @@ namespace
 		skyModeChange.reset();
 	}
 
+	// Below its dome the engine fills the sky with the far colour of the fog (Sky::skyColor[kFogFar]),
+	// indoors the interior's: from Sarethi Farm a black strip stood between the trees along the
+	// horizon. With the street merged in, the sky takes the street's; the fog itself, which the same
+	// update fills in from that colour, keeps the interior's.
+	struct SkyBelowDomeHook
+	{
+		static void Thunk(RE::Atmosphere* a_atmosphere, RE::Sky* a_sky, float a_delta)
+		{
+			func(a_atmosphere, a_sky, a_delta);
+			if (const auto fog = mergedLOD ? Portal::Render::MergedFog() : std::nullopt) {
+				a_sky->skyColor[RE::TESWeather::ColorTypes::kFogFar] = { (*fog)[7], (*fog)[8], (*fog)[9] };
+			}
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+
 	// Where a space merged into the interior the player is in hangs: its statics branch (the one
 	// holding the most shapes), so that it is culled into the main view with the interior's own
 	// contents. Left under the world scene, only the sky was drawn through the doorway.
@@ -1668,6 +1702,11 @@ namespace
 				}
 			}
 			state.branch.reset(branch);
+			// Not in a room: drawn in the same instanced shapes as the distant trees, it could hang the
+			// game as they did there (above).
+			if (!netimmerse_cast<RE::BSMultiBoundRoom*>(branch)) {
+				Portal::StreetGrass::Show(remote.Cells(), a_toSource, branch);
+			}
 		}
 		state.toSource = a_toSource;
 		logger::info("portal: distant LOD shown in the interior{}", branch ? std::format(", it and the street hung into the interior's {} of {} objects", netimmerse_cast<RE::BSMultiBoundRoom*>(branch) ? "room at the door" : "branch", most) : std::string());
@@ -1682,6 +1721,7 @@ namespace
 	{
 		const Perf::Scope scope("unmerge LOD");
 		Portal::StreetLOD::Hide();
+		Portal::StreetGrass::Hide();
 		RestoreSkyMode();
 		if (!mergedLOD) {
 			return;
@@ -1870,12 +1910,15 @@ namespace
 		if (!world || !a_player->GetCharController()) {
 			return;
 		}
-		// Waist and knee height across the doorway, from just in front of it to a room's depth.
-		const float floor = a_center.z - a_halfHeight;
-		for (const float height : { 70.0f, 30.0f }) {
+		// Waist and knee height across the doorway, and just above the player's head, from just in
+		// front of it to a room's depth. Doors that were never meant to be walked through can hang
+		// their lintel into the player's way: a ship's cabin door stopped them 14 units short.
+		constexpr float kHead = 145.0f;
+		const float     floor = a_center.z - a_halfHeight;
+		for (const float height : { floor + 70.0f, floor + 30.0f, a_player->GetPositionZ() + kHead }) {
 			auto from = a_center - a_inward * a_front;
 			auto to = a_center + a_inward * a_behind;
-			from.z = to.z = floor + height;
+			from.z = to.z = height;
 			for (int attempt = 0; attempt < 8; ++attempt) {
 				float fraction = 1.0f;
 				auto* blocker = Blocker(world, from, to, fraction);
@@ -3231,6 +3274,10 @@ namespace Portal::Manager
 		Portal::Ranged::Install();
 		Portal::ShotTravel::Install();
 		Portal::StreetLOD::Install();
+		Portal::StreetGrass::Install();
+		REL::Relocation<std::uintptr_t> atmosphere{ RE::VTABLE_Atmosphere[0] };
+		Hooks::RequireVfunc(atmosphere.address(), 3, REL::RelocationID(25604, 26143), "portal: the atmosphere's update");
+		SkyBelowDomeHook::func = atmosphere.write_vfunc(3, SkyBelowDomeHook::Thunk);
 		Portal::WaterReflections::Install();
 		Portal::WeatherSounds::Install();
 		Portal::StreetWeather::Load();
@@ -3648,6 +3695,7 @@ namespace Portal::Manager
 		approachLimit.reset();
 		Portal::Doors::UpdatePrompt();
 		ExpireLetGo(a_delta);
+		Portal::StreetGrass::Update();
 		if (pendingUse) {
 			FinishPendingUse();
 		}
@@ -4251,6 +4299,20 @@ namespace Portal::Manager
 		return remote.Placed().toSource;
 	}
 
+	std::optional<RE::NiTransform> StreetNodePlacement(const RE::NiAVObject* a_object)
+	{
+		if (mergedLOD) {
+			for (auto* up = a_object; up; up = up->parent) {
+				for (const auto& moved : mergedLOD->persistent) {
+					if (moved.node.get() == up) {
+						return up->world * moved.local.Invert();
+					}
+				}
+			}
+		}
+		return std::nullopt;
+	}
+
 	namespace
 	{
 		bool streetEye = true;  // diagnostics: false = rooms seen from the street drawn as from inside
@@ -4558,6 +4620,15 @@ namespace Portal::Manager
 		void SendInteriorSun(bool a_on)
 		{
 			::Render::Backend::SetInteriorSun(a_on);
+			// Its shadows reach as far as outdoors: at the interior's distance (3000 units instead of 8000
+			// by default) the trees further out stood unshaded until the player walked out.
+			// Not with the engine's own function (ID 105631), which it calls when the player changes between
+			// inside and outside: that also says the player is outdoors, and the shapes of the room then
+			// get other passes, without the sunlight its windows throw on the floor.
+			static REL::Relocation<float*> outdoors{ REL::RelocationID(513793, 391845) }, indoors{ REL::RelocationID(513755, 391724) };
+			static REL::Relocation<float*> distance{ REL::RelocationID(528314, 415263) }, distanceSquared{ REL::RelocationID(528316, 415264) };
+			*distance = !a_on && RE::TES::GetSingleton()->interiorCell ? *indoors : *outdoors;
+			*distanceSquared = *distance * *distance;
 		}
 
 		// And its sky and distance through the doorway as outdoors (Community Shaders' Physical Sky):
@@ -6092,15 +6163,6 @@ namespace Portal::Manager
 			 }() },
 		};
 	}
-}
-
-// Asked by the patched Community Shaders for every shape it draws while a space is merged in.
-// (A marker bit in the shape's flags was tried first: bit 30 is in use on many exterior statics.)
-// Diagnostics (dump_world): how often the patched Community Shaders asks, and how often the answer is yes.
-
-extern "C" __declspec(dllexport) bool SeamlessPortal_IsMergedShape(RE::BSGeometry* a_shape)
-{
-	return Portal::Manager::IsMergedShape(a_shape);
 }
 
 // Asked by the patched Community Shaders for every shape it draws: what the shape is to the merged

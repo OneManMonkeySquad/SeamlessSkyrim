@@ -326,6 +326,13 @@ namespace Portal
 		static inline RE::NiPointer<RE::NiNode>            handedWorldMapClouds;  // see Release
 		void                                               Prewarm();
 
+		// What straddles an interior's portals hangs in one node, which the main view leaves out of the
+		// player's cell because the portals cull it. It goes by the node's place, the first (ID 36643).
+		// In a cell read into memory before its attach, references can have taken that place: once the
+		// player was inside, the node was culled both ways, and the game crashed drawing a pass listed
+		// twice (the water of Skybound Watch).
+		void SharedGeometryFirst(RE::TESObjectCELL* a_cell);
+
 		// An interior's "always render" objects (BSPortalGraph::alwaysRenderChildren: Mistveil Keep's
 		// steps up to the jarl's dais) hang nowhere: the engine culls them one by one from its portal
 		// graph, which a remote cell's scene doesn't have. They are hung under a node of their cell's

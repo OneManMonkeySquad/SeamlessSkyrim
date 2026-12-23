@@ -136,6 +136,9 @@ namespace Portal::Manager
 	[[nodiscard]] bool StreetMerged();
 	// Main thread, while StreetMerged: the street's coordinates to the interior's, as it is drawn.
 	[[nodiscard]] const RE::NiTransform& StreetPlacement();
+	// Main thread: the same for a_object when it hangs in a node of the worldspace merged beside the
+	// street's cells (persistent references, a worldspace's own rooms).
+	[[nodiscard]] std::optional<RE::NiTransform> StreetNodePlacement(const RE::NiAVObject* a_object);
 	// Render: how bright a room's own lights and ambient are drawn right now, merged behind a_door
 	// and seen from the street: as an eye used to the street sees it (its brightness against the
 	// street's, Portal::Snapshot), as from inside within a few steps of the doorway.

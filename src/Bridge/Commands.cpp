@@ -7,6 +7,7 @@
 #include "Bridge/Perf.h"
 #include "Bridge/ReverseEngineering.h"
 #include "Bridge/Sampler.h"
+#include "Portal/StreetGrass.h"
 #include "Portal/DoorPair.h"
 #include "Portal/DoorUse.h"
 #include "Portal/WeatherSounds.h"
@@ -26,7 +27,7 @@
 #include "Probe.h"
 #include "Tune.h"
 
-// Defined next to SeamlessPortal_IsMergedShape (PortalManager.cpp).
+#include <DirectXPackedVector.h>
 
 namespace
 {
@@ -718,6 +719,25 @@ namespace
 			result["sky"]["sunlight"] = Rgb(sky->skyColor[Color::kSunlight]);
 			result["sky"]["ambient"] = Rgb(sky->skyColor[Color::kAmbient]);
 			result["sky"]["skyUpper"] = Rgb(sky->skyColor[Color::kSkyUpper]);
+			// What the sky is drawn of: kind (BSSkyShaderProperty::SkyObject), own colour, hidden or not.
+			json parts = json::array();
+			RE::BSVisit::TraverseScenegraphGeometries(sky->root.get(), [&](RE::BSGeometry* a_shape) {
+				bool hidden = false;
+				for (RE::NiAVObject* up = a_shape; up != sky->root.get(); up = up->parent) {
+					hidden |= up->GetAppCulled();
+				}
+				const auto* property = netimmerse_cast<RE::BSSkyShaderProperty*>(a_shape->GetGeometryRuntimeData().shaderProperty.get());
+				const auto  color = property ? property->kBlendColor : RE::NiColorA{};
+				parts.push_back(std::format("{} '{}' kind {}{} ({:.2f} {:.2f} {:.2f} {:.2f}) at ({:.0f} {:.0f} {:.0f}) scale {:.2f}", a_shape->parent->name.c_str(), a_shape->name.c_str(),
+					property ? static_cast<int>(property->uiSkyObjectType.underlying()) : -1, hidden ? " hidden" : "", color.red, color.green, color.blue, color.alpha,
+					a_shape->world.translate.x, a_shape->world.translate.y, a_shape->world.translate.z, a_shape->world.scale));
+				return RE::BSVisit::BSVisitControl::kContinue;
+			});
+			result["sky"]["parts"] = parts;
+			result["sky"]["skyLower"] = Rgb(sky->skyColor[Color::kSkyLower]);
+			result["sky"]["horizon"] = Rgb(sky->skyColor[Color::kHorizon]);
+			result["sky"]["fogFar"] = Rgb(sky->skyColor[Color::kFogFar]);
+			result["sky"]["fogNear"] = Rgb(sky->skyColor[Color::kFogNear]);
 			json dalc = json::array();
 			for (auto& axis : sky->directionalAmbientColors) {
 				dalc.push_back({ Rgb(axis[0]), Rgb(axis[1]) });
@@ -2005,6 +2025,109 @@ namespace Bridge
 			 } } },
 			// Where nodes whose name contains {name} hang, in the world's scene and the portal's:
 			// a piece of a room missing from one of them.
+			// Diagnostics: the distant land, objects and trees: how many shapes each has, are hidden (or
+			// hang under something hidden), are taken for the merged street's, and have render passes;
+			// and the first few of them.
+			{ "lod_shapes", { [](const json& a) {
+				 const int  shown = a.value("list", 2);
+				 const auto report = [&](RE::NiNode* a_root) {
+					 int  count = 0, hidden = 0, merged = 0, drawn = 0;
+					 json list = json::array();
+					 RE::BSVisit::TraverseScenegraphGeometries(a_root, [&](RE::BSGeometry* a_shape) {
+						 bool culled = false;
+						 for (RE::NiAVObject* up = a_shape; up; up = up->parent) {
+							 culled |= up->GetAppCulled();
+						 }
+						 auto*      shader = a_shape->GetGeometryRuntimeData().shaderProperty.get();
+						 const bool passes = shader && shader->renderPassList.head;
+						 ++count;
+						 hidden += culled;
+						 merged += Portal::Manager::IsMergedShape(a_shape);
+						 drawn += passes;
+						 if (auto* groups = static_cast<int>(list.size()) < shown ? netimmerse_cast<RE::BSMultiStreamInstanceTriShape*>(a_shape) : nullptr) {
+							 int   all = 0, seen = 0, blades = 0;
+							 float nearest = 1e9f;
+							 const auto eye = RE::Main::WorldRootCamera()->world.translate;
+							 for (auto* group : groups->GetMultiStreamTrishapeRuntimeData().instanceGroups) {
+								 if (group) {
+									 ++all;
+									 seen += group->isVisible;
+									 blades += group->isVisible ? group->instanceCount : 0;
+									 nearest = (std::min)(nearest, eye.GetDistance(a_shape->parent->world * group->center));
+								 }
+							 }
+							 const auto& w = a_shape->world;
+							 list.push_back(std::format("'{}' groups {} seen {} blades {} nearest {:.0f} render distance {:.0f} world ({:.0f} {:.0f} {:.0f}) z of rotation {:.2f} passes {}", a_shape->name.c_str(), all, seen, blades, nearest,
+								 groups->GetMultiStreamTrishapeRuntimeData().renderDistance, w.translate.x, w.translate.y, w.translate.z, w.rotate.entry[0][0], passes));
+							 return RE::BSVisit::BSVisitControl::kContinue;
+						 }
+						 if (!culled && static_cast<int>(list.size()) < shown) {
+							 const auto& b = a_shape->worldBound;
+							 list.push_back(std::format("{} '{}' flags {:X} shader {} {:X} bound ({:.0f} {:.0f} {:.0f}) r{:.0f}", a_shape->GetRTTI()->name, a_shape->name.c_str(),
+								 a_shape->GetFlags().underlying(), shader ? shader->GetRTTI()->name : "none", shader ? shader->flags.underlying() : 0, b.center.x, b.center.y, b.center.z, b.radius));
+						 }
+						 return RE::BSVisit::BSVisitControl::kContinue;
+					 });
+					 std::string chain;
+					 for (RE::NiAVObject* up = a_root; up; up = up->parent) {
+						 chain += std::format("'{}' {:X} r{:.0f} < ", up->name.c_str(), up->GetFlags().underlying(), up->worldBound.radius);
+					 }
+					 return json{ { "shapes", count }, { "hidden", hidden }, { "merged", merged }, { "withPasses", drawn }, { "chain", chain }, { "list", list } };
+				 };
+				 // Trees are hidden one by one inside their shapes: counted by how many cells away from {x, y}.
+				 json        rings = json::object();
+				 std::map<int, std::array<int, 3>> byRing;
+				 std::map<std::uint32_t, int>      techniques;
+				 auto*       manager = RE::TESForm::LookupByID<RE::TESWorldSpace>(a.value("world", 0x3Cu))->GetTerrainManager();
+				 const int   cx = a.value("x", 0), cy = a.value("y", 0);
+				 std::function<void(RE::BGSTerrainNode*)> visit = [&](RE::BGSTerrainNode* a_node) {
+					 if (auto* block = a_node->trees ? a_node->trees->block : nullptr; block && block->attached) {
+						 for (auto* group : block->treeGroups) {
+							 for (const auto& tree : group->instances) {
+								 const int x = a_node->baseCellX + static_cast<int>(DirectX::PackedVector::XMConvertHalfToFloat(tree.x) / 4096.0f);
+								 const int y = a_node->baseCellY + static_cast<int>(DirectX::PackedVector::XMConvertHalfToFloat(tree.y) / 4096.0f);
+								 auto&     ring = byRing[(std::min)((std::max)(std::abs(x - cx), std::abs(y - cy)), 12)];
+								 ++ring[tree.hidden ? 1 : 0];
+								 ring[2] += group->shaderPropertyUpToDate;
+							 }
+							 auto* shader = group->geometry ? group->geometry->GetGeometryRuntimeData().shaderProperty.get() : nullptr;
+							 for (auto* pass = shader ? shader->renderPassList.head : nullptr; pass; pass = pass->next) {
+								 ++techniques[pass->passEnum];
+							 }
+						 }
+					 }
+					 for (int k = 0; a_node->children && k < 4; ++k) {
+						 visit(&reinterpret_cast<RE::BGSTerrainNode*>(a_node->children)[k]);
+					 }
+				 };
+				 if (manager && manager->rootNode) {
+					 visit(manager->rootNode);
+				 }
+				 for (const auto& [ring, counts] : byRing) {
+					 rings[std::to_string(ring)] = std::format("shown {} hidden {} upToDate {}", counts[0], counts[1], counts[2]);
+				 }
+				 json passes = json::object();
+				 for (const auto& [technique, count] : techniques) {
+					 passes[std::format("{:X}", technique)] = count;
+				 }
+				 return json{ { "treeRings", rings }, { "treePasses", passes }, { "land", report(RE::BGSTerrainManager::GetLODLandRoot().get()) }, { "objects", report(RE::BGSTerrainManager::GetLODObjectRoot().get()) },
+					 { "trees", report(RE::BGSTerrainManager::GetTreeNode().get()) }, { "grassCells", Portal::StreetGrass::Describe() }, { "grass", report(RE::BGSGrassManager::GetSingleton()->grassNode.get()) } };
+			 } } },
+			// The world's lamps that cast shadows, in the engine's order.
+			{ "shadow_lamps", { [](const json&) {
+				 json list = json::array();
+				 for (const auto& lamp : RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0]->GetRuntimeData().activeShadowLights) {
+					 std::string chain;
+					 for (RE::NiAVObject* up = lamp->light.get(); up; up = up->parent) {
+						 chain += std::format("'{}' < ", up->name.c_str());
+					 }
+					 const auto& at = lamp->light->world.translate;
+					 const auto& data = lamp->GetRuntimeData();
+					 list.push_back(std::format("({:.0f} {:.0f} {:.0f}) fade {:.2f} dimmer {:.2f} out of view {:X} mask {} maps {} drawn as {}: {}", at.x, at.y, at.z, lamp->light->GetLightRuntimeData().fade,
+						 lamp->lodDimmer, lamp->frustrumCull, data.maskIndex, data.shadowmapDescriptors.size(), data.accumulatedIndex, chain));
+				 }
+				 return json{ { "lamps", list } };
+			 } } },
 			{ "find_nodes", { [](const json& a) {
 				 const auto needle = a.at("name").get<std::string>();
 				 json       found = json::array();
