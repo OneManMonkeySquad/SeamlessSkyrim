@@ -20,7 +20,7 @@ namespace OtherMods
 		if (!on || buffer >= 32 || version > REL::Version{ 1, 1, 3, 0 }) {
 			return;
 		}
-		logger::warn("Multithreaded Physics NG {} runs with SolverBufferMB={}: it can freeze or crash the game at some doors; 32 prevents it", version.string("."), buffer);
+		logger::warn("Multithreaded Physics NG {} runs with SolverBufferMB={}: it can freeze or crash the game at some doors; 1.2.2 doesn't", version.string("."), buffer);
 
 		// Remembered for good: a player who decides to leave it so isn't told at every start.
 		const auto ini = Paths::PluginDirectory() / "SeamlessSkyrim.ini";
@@ -30,6 +30,6 @@ namespace OtherMods
 		::WritePrivateProfileStringW(L"Shown", L"bPhysicsNGWarning", L"1", ini.c_str());
 		RE::DebugMessageBox(
 			"Multithreaded Physics NG can freeze or crash the game when you go through some doors, with or without Seamless Skyrim. "
-			"To prevent this, set SolverBufferMB=32 in Data\\SKSE\\Plugins\\MultithreadedPhysicsNG.ini and restart the game.");
+			"To prevent this, update Multithreaded Physics NG to 1.2.2 or newer.");
 	}
 }

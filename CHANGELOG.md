@@ -2,8 +2,8 @@
 
 ## Latest
 
-- A message, once, when Multithreaded Physics NG is set up in a way that can freeze or crash the game
-  at some doors, and what to change.
+- A message, once, when the installed Multithreaded Physics NG is an old version that can freeze or
+  crash the game at some doors: update it to 1.2.2 or newer.
 
 ## 0.16.0
 
