@@ -2,35 +2,38 @@
 
 ## Latest
 
-- **Patch for Open Shaders 2.29.0**, in place of the one for 2.23.1.
-- No crash when fast travel, a script or a quest takes you far away within seconds of using a door
-  or of walking through one.
-- **Enemies outside follow you in through the door** instead of standing in front of it with their
-  backs to it.
-- **Someone killed or knocked down on the other side of an open doorway falls to the floor**
-  instead of vanishing.
-- **People no longer fall through the ground and die** when you walk in or out of a building in a
-  city (Whiterun).
-- Archers and mages who can't see you through an open doorway come closer or through it instead of
-  walking off the other way (Fort Greymoor's prison door).
-- No missing ground outside after loading a save while in a house you had walked into: people out
-  there fell or stood frozen, for the rest of the session.
+## 0.16.0
+
 - **Trees and grass outside are there when you look out from inside**, near and far, in the right
   light and with their shadows.
-- **No crash or freeze on the first step into some interiors** (Skybound Watch).
-- **No crash on walking out of a house** near smoke, fire or other effects (Battle-Born Farm).
-- Shorter hitch on walking through a city gate: Whiterun's about 45 ms on the way out (was 85) and
-  75 on the way in (was 90).
-- **Fires and lamps keep their light when you walk in**: a hearth's glow no longer goes out on the
+- **Enemies outside follow you in through the door** instead of standing in front of it with their
+  backs to it.
+- **People no longer fall through the ground and die** when you walk in or out of a building in a
+  city (Whiterun).
+- Patch for Open Shaders 2.29.0, in place of the one for 2.23.1.
+- Someone killed or knocked down on the other side of an open doorway falls to the floor instead
+  of vanishing.
+- Archers and mages who can't see you through an open doorway come closer or through it instead of
+  walking off the other way (Fort Greymoor's prison door).
+- Fires and lamps keep their light when you walk in: a hearth's glow no longer goes out on the
   first step inside (the Bannered Mare), and none shines too bright through the doorway.
 - No sudden change of the light a moment after walking out of a house.
 - No shaded buildings turning black for a moment after walking out of a house (Open Shaders).
-- No freeze on walking out of Labyrinthian.
+- No missing ground outside after loading a save while in a house you had walked into: people out
+  there fell or stood frozen, for the rest of the session.
+- Shorter hitch on walking through a city gate: Whiterun's about 45 ms on the way out (was 85) and
+  75 on the way in (was 90).
 - Doors you couldn't get through although they stood open now let you through (High Hrothgar's
   courtyard, ship cabins).
-- No crash at modded doors just outside a city's worldspace (Winterhold Restored's mead hall).
 - An open door seen from afar no longer has a black doorway for good when its picture was taken in
   third person.
+- No crash or freeze on the first step into some interiors (Skybound Watch).
+- No crash on walking out of a house near smoke, fire or other effects (Battle-Born Farm).
+- No crash when fast travel, a script or a quest takes you far away within seconds of using a door
+  or of walking through one.
+- No crash right after loading a save made outdoors.
+- No crash at modded doors just outside a city's worldspace (Winterhold Restored's mead hall).
+- No freeze on walking out of Labyrinthian.
 - The in-game menu is tidier, with clearer explanations: settings by topic, a door's fine-tuning
   folded away, a note when a door's changes aren't saved, and a Debug page for what is best left alone.
 
