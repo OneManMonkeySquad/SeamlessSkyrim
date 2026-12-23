@@ -511,8 +511,8 @@ namespace
 			auto&               queue = data.lightQueueAdd;
 			// A light queued whose NiLight the scene has active already is only walked for again
 			// (ID 106335 + 0x10D), and the engine queues one for each light that changed scene with its
-			// space (RemoteCell's hand-overs): ~4 ms of a crossing for pairs the same update makes
-			// anyway, from the space's shapes as new geometry.
+			// space (RemoteCell's hand-overs): ~4 ms of a crossing. The hand-overs queue what has to
+			// walk themselves (LightScene::Refresh), each light once.
 			{
 				RE::BSTArray<RE::NiPointer<RE::BSLight>> fresh;
 				for (auto& light : queue) {

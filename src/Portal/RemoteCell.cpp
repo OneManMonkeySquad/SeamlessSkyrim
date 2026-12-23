@@ -2853,8 +2853,9 @@ namespace Portal
 	// TES::SetCurrentCell (ID 13316) + 0x66B: the cell walked into is attached under the engine's root
 	// (ID 18976). For a room handed over attached (Release), only what that does beyond the attach:
 	// the cell's 3D under the root, its Havok world active (18976 + 0xCE), its room graph in the
-	// world scene (+0x140); then its lights, which the scene's update, later in the teleport, pairs
-	// with the room's shapes as new geometry.
+	// world scene (+0x140); then its lights. Off its scene, the room's shapes lost their pairs with
+	// them, and hanging it in another makes none: the lights walk the scene again in its update
+	// later in the teleport. Without, the Bannered Mare's hearth lit nothing once walked in.
 	struct RoomAttachHook
 	{
 		static void Thunk(RE::TESObjectCELL* a_cell, RE::NiNode* a_parent)
@@ -2875,8 +2876,10 @@ namespace Portal
 			cell3D->parent->DetachChild(cell3D.get());
 			a_parent->AttachChild(cell3D.get(), true);
 			const auto held = RemoteCell::handedRoomLights.size();
+			auto       toWalk = RemoteCell::handedRoomLights;
 			const int  given = LightScene::Give(worldScene, RemoteCell::handedRoomLights, [](const RE::BSLight*) { return true; });
 			LightScene::Dispose(RemoteCell::handedRoomLights);
+			LightScene::Refresh(worldScene, toWalk, toWalk.size());
 			for (auto& light : RemoteCell::handedRoomShadowLights) {
 				worldScene->AddLight(light.get());
 			}

@@ -208,6 +208,19 @@ namespace Portal::MergedCull
 			static inline REL::Relocation<decltype(Thunk)> func;
 		};
 
+		// Lamps that shine all around are culled by a class with a Process of its own
+		// (BSParabolicCullingProcess): the street's walls and trees put out a room's hearth.
+		struct ParabolicProcessHook
+		{
+			static void Thunk(RE::BSCullingProcess* a_process, RE::NiAVObject* a_object, std::int32_t a_alphaGroupIndex)
+			{
+				if (!OtherSpacesLight(a_process, a_object)) {
+					func(a_process, a_object, a_alphaGroupIndex);
+				}
+			}
+			static inline REL::Relocation<decltype(Thunk)> func;
+		};
+
 		// An interior built of room bounds (Mistveil Keep) is culled through its portal graph, which
 		// the world's scene doesn't have. Merged, the main view (ID 36643) missed two parts of it:
 		// - A room's cull (ID 75886) walks into its children only when the culling process's graph
@@ -866,6 +879,9 @@ namespace Portal::MergedCull
 				std::format("portal: a culling process's Process (vtable ID {}, ID 76553)", vtableId.id()));
 			ProcessHook::func = processVtable.write_vfunc(0x16, ProcessHook::Thunk);
 		}
+		REL::Relocation<std::uintptr_t> parabolicVtable{ REL::RelocationID(305922, 255528) };
+		Hooks::RequireVfunc(parabolicVtable.address(), 0x16, REL::RelocationID(101597, 108600), "portal: a round lamp's culling process's Process (ID 108600)");
+		ParabolicProcessHook::func = parabolicVtable.write_vfunc(0x16, ParabolicProcessHook::Thunk);
 	}
 
 	void Set(std::vector<Room> a_rooms)

@@ -905,7 +905,9 @@ the end. These were expensive to find. Add new ones in the same change that need
   lighting shapes: with a street merged into an interior only the two distances are written.
 - **What casts in which light:** the sun's cull (ID 108492) starts at whole cells; a lamp's (ID
   107602 for spots, 108626 for the parabolic ones) is handed single shapes from the light's
-  `sceneAccumArray` (+0x528), so a test of whose space a shape is must climb all its parents. A
+  `sceneAccumArray` (+0x528), so a test of whose space a shape is must climb all its parents. The
+  parabolic ones use a class of their own, `BSParabolicCullingProcess` (vtable ID 255528), whose
+  `Process` (slot 0x16, ID 108600) is not `BSCullingProcess`'s: a hook on one misses the other. A
   street's own smaller house stands where the interior's room does and shut out the light of its
   window lamps: `OtherSpacesLight` (`MergedCull.cpp`).
 - **Vanilla specular has no N·L:** `pow(N·H, shininess)` times the light, so a surface lit at a
@@ -974,6 +976,11 @@ the end. These were expensive to find. Add new ones in the same change that need
 - **A cell's lights:** the attach puts them into the world light scene. They are moved into ours
   (`LightScene::Adopt`). On release, call `RemoveAllLights()` on ours, or walking into the cell
   registers every light twice.
+- **Lamps coloured by the weather (external emittance, XEMI)** get their colour from ID 18895, run
+  each frame by a job for the player's space only: the base's colour times the source region's
+  weather's `kEffectLighting`, times `Sky::currentWeatherPct` (such a lamp is black when a change of
+  weather starts). Any other cell's shine in the base's bare colour (`Emittance.cpp` does it for the
+  spaces behind doors). ID 18895 can't be called for them: it also sends the cell fully loaded event.
 - **Lights are culled and faded against the main camera only.** For another view set
   `BSLight::frustrumCull = 0` and `lodDimmer = 1` on each light before the cull.
 - **Directional ambient** is one global, set per frame by `Sky::SetDirectionalAmbientColors`
@@ -1002,9 +1009,12 @@ the end. These were expensive to find. Add new ones in the same change that need
     fresh game). `LightScene::Clear` undoes the pairs itself. A shape's light data takes a light
     out (ID 107778) only while its +0x18 is -1; otherwise +0x18 is a partition index: ID 107777
     inserts there and moves it on, and the removal returns without removing.
-  - Reparenting a shape's cell out of a scene and into another undoes its pairs; hung into a
-    scene again, the scene's update pairs the new geometry with its active lights (ID 106350-
-    106352). So a light must be in the active list before that update to cost nothing.
+  - Reparenting a shape's cell out of a scene and into another undoes its pairs, and hanging it in
+    a scene makes none: the scene's update pairs only the geometry registered with it (ID 106349,
+    as the engine's attach does; lists +0x1C8, +0x1E0). The lights have to walk the scene again
+    (+0x190, `LightScene::Refresh`): without, the Bannered Mare's had 80 pairs instead of 1558.
+  - The shadow-casting lights have no pairs (`geomList` stays empty): a shape gets them by the mask
+    their culls leave in its light data.
   - A reference that has its light already gets no new one on its cell's attach (ID 19678 looks at
     its `ExtraLight`); a cell's detach with the unload flag takes the lights away. The world scene
     gets a `BSLight` for a reference's `NiLight` when it has none, within the teleport out.

@@ -28,6 +28,7 @@
 #include "Tune.h"
 
 #include <DirectXPackedVector.h>
+#include <d3d11.h>
 
 namespace
 {
@@ -712,7 +713,8 @@ namespace
 		}
 		if (auto* sky = RE::Sky::GetSingleton()) {
 			result["sky"] = { { "mode", static_cast<int>(sky->mode.get()) }, { "root", NodeJson(sky->root.get()) },
-				{ "weather", sky->currentWeather ? Hex(sky->currentWeather->GetFormID()) : "" }, { "hour", sky->currentGameHour },
+				{ "weather", sky->currentWeather ? Hex(sky->currentWeather->GetFormID()) : "" }, { "lastWeather", sky->lastWeather ? Hex(sky->lastWeather->GetFormID()) : "" }, { "weatherPct", sky->currentWeatherPct },
+				{ "hour", sky->currentGameHour },
 				{ "calendarHour", RE::Calendar::GetSingleton() ? RE::Calendar::GetSingleton()->GetHour() : -1.0f } };
 			const auto Rgb = [](const RE::NiColor& a_color) { return json::array({ a_color.red, a_color.green, a_color.blue }); };
 			using Color = RE::TESWeather::ColorTypes;
@@ -2123,10 +2125,28 @@ namespace Bridge
 					 }
 					 const auto& at = lamp->light->world.translate;
 					 const auto& data = lamp->GetRuntimeData();
-					 list.push_back(std::format("({:.0f} {:.0f} {:.0f}) fade {:.2f} dimmer {:.2f} out of view {:X} mask {} maps {} drawn as {}: {}", at.x, at.y, at.z, lamp->light->GetLightRuntimeData().fade,
-						 lamp->lodDimmer, lamp->frustrumCull, data.maskIndex, data.shadowmapDescriptors.size(), data.accumulatedIndex, chain));
+					 std::string maps;
+					 for (const auto& map : data.shadowmapDescriptors) {
+						 maps += std::format(" [slice {} of {}{}{}]", map.shadowmapIndex, static_cast<int>(map.renderTarget),
+							 map.clearRenderTarget ? " cleared" : "", map.isEnabled ? "" : " off");
+					 }
+					 const auto& ni = lamp->light->GetLightRuntimeData();
+					 list.push_back(std::format("({:.0f} {:.0f} {:.0f}) colour {:.2f} {:.2f} {:.2f} flags {:X} radius {:.1f} {:.1f} strict {} fade {:.2f} dimmer {:.2f} out of view {:X} mask {} maps{} drawn as {}: {}", at.x, at.y, at.z,
+						 ni.diffuse.red, ni.diffuse.green, ni.diffuse.blue, std::bit_cast<std::uint32_t>(ni.ambient.red), ni.radius.x, ni.radius.y, lamp->portalStrict, ni.fade,
+						 lamp->lodDimmer, lamp->frustrumCull, data.maskIndex, maps, data.accumulatedIndex, chain));
 				 }
-				 return json{ { "lamps", list } };
+				 // A shape is lit by the lamps its passes were built with, picked by a mask of the lamps' indexes.
+				 std::map<std::string, int> shapes;
+				 if (auto* loaded = RE::PlayerCharacter::GetSingleton()->GetParentCell()->GetRuntimeData().loadedData) {
+					 RE::BSVisit::TraverseScenegraphGeometries(loaded->cell3D.get(), [&](RE::BSGeometry* a_geometry) {
+						 auto* property = a_geometry->GetGeometryRuntimeData().shaderProperty.get();
+						 if (const auto* pass = property && property->lightData ? property->renderPassList.head : nullptr) {
+							 ++shapes[std::format("mask {:X}, {} lamp(s) in its pass", property->lightData->activeLightMask, pass->numShadowLights)];
+						 }
+						 return RE::BSVisit::BSVisitControl::kContinue;
+					 });
+				 }
+				 return json{ { "lamps", list }, { "shapes", shapes } };
 			 } } },
 			{ "find_nodes", { [](const json& a) {
 				 const auto needle = a.at("name").get<std::string>();
@@ -2611,6 +2631,34 @@ namespace Bridge
 				 const auto file = a.at("file").get<std::string>();
 				 Portal::Travel::ProfileNext(std::filesystem::path(file), a.value("allThreads", false));
 				 return json{ { "file", file } };
+			 } } },
+			// One of the engine's render targets as the last frame left it, raw: a slice of a shadow map
+			// array ("depth", RENDER_TARGETS_DEPTHSTENCIL), the shadow mask ("target", RENDER_TARGETS).
+			{ "render_target_file", { [](const json& a) {
+				 auto* renderer = RE::BSGraphics::Renderer::GetSingleton();
+				 auto* source = reinterpret_cast<ID3D11Texture2D*>(a.contains("depth") ? renderer->GetDepthStencilData().depthStencils[a["depth"].get<int>()].texture :
+																							renderer->GetRuntimeData().renderTargets[a.at("target").get<int>()].texture);
+				 auto* context = reinterpret_cast<ID3D11DeviceContext*>(renderer->GetRuntimeData().context);
+				 D3D11_TEXTURE2D_DESC desc;
+				 source->GetDesc(&desc);
+				 const UINT slice = a.value("slice", 0u) * desc.MipLevels;
+				 const UINT slices = desc.ArraySize;
+				 desc.ArraySize = desc.MipLevels = 1;
+				 desc.Usage = D3D11_USAGE_STAGING;
+				 desc.BindFlags = desc.MiscFlags = 0;
+				 desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+				 ID3D11Device* device = nullptr;
+				 context->GetDevice(&device);
+				 ID3D11Texture2D* copy = nullptr;
+				 device->CreateTexture2D(&desc, nullptr, &copy);
+				 context->CopySubresourceRegion(copy, 0, 0, 0, 0, source, slice, nullptr);
+				 D3D11_MAPPED_SUBRESOURCE mapped;
+				 context->Map(copy, 0, D3D11_MAP_READ, 0, &mapped);
+				 std::ofstream(a.at("path").get<std::string>(), std::ios::binary).write(static_cast<const char*>(mapped.pData), std::size_t{ mapped.RowPitch } * desc.Height);
+				 context->Unmap(copy, 0);
+				 copy->Release();
+				 device->Release();
+				 return json{ { "width", desc.Width }, { "height", desc.Height }, { "rowPitch", mapped.RowPitch }, { "format", static_cast<int>(desc.Format) }, { "slices", slices } };
 			 } } },
 			// Waits for the next rendered frame, like screenshot.
 			{ "portal_render_file", { [](const json& a) { return Portal::Render::RenderToFile(a.at("path").get<std::string>()); }, false } },

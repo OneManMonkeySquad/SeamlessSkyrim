@@ -449,7 +449,10 @@ Diagnostics:
     constraints);
   - `find_nodes {name}`: nodes by name in the world's and the portal's scene;
   - `lod_shapes {list?}`: the distant land, objects and trees: how many are hidden, taken for the
-    street's, drawn; `shadow_lamps`: the lamps that cast shadows, and what their shadows are of;
+    street's, drawn; `shadow_lamps`: the lamps that cast shadows, their colour and maps,
+    and how many each shape's passes were built with; `render_target_file {depth|target, slice,
+    path}`: an engine render target, raw (depth 2 the sun's shadow maps, 4 the lamps', target 18 the
+    shadow mask, a channel per `mask` index of `shadow_lamps`);
   - `ref_3d` also gives each shape's space for the doorway mask (`room 0..3`, `-1` the player's,
     `unmasked`); `ref_node_cull {ref, name, culled}` hides a reference's nodes by name, to find
     the shape that draws something (a doorway covered black: the far door's unlit box);
@@ -582,6 +585,8 @@ Frame rate:
   outdoor IBL the street merged into an interior is lit with is taken on walking in: after a jump
   from 15:30 to 19:30 the street through the doorway was lit warm and bright. Compare lighting
   across a doorway after a fresh launch, or wait outdoors first.
+- Light tests indoors: no `fw <weather>` with the timescale at 0. The change of weather stands at 0 %
+  (`outdoors_probe`, `weatherPct`) and every lamp coloured by the weather stays black.
 - Exposure and lighting across a crossing: `run_route` with `capture` and a `{"frames": 50}` step
   before the walk out, then the mean colour of fixed screen regions in each frame (a few lines of Python with PIL)
   (`bannered-mare-walk-out-dusk`, `bannered-mare-walk-out-afternoon`). The first frame after the

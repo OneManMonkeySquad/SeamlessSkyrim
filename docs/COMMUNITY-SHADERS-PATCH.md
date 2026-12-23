@@ -29,6 +29,7 @@ features` in the fork lists them):
 - `Data/Shaders/Skylighting/UpdateProbesCS.hlsl`
 - `Data/Shaders/DeferredCompositeCS.hlsl`
 - `Data/Shaders/IBL/IBL.hlsli`
+- `Data/Shaders/IBL/DiffuseIBLCS.hlsl`
 
 After changing an include (`Common/*.hlsli`) the shaders compile again for minutes: every base
 notices it now (1.9.1 and 2.0 through `ShaderSourcesDigest`, below). BUILD.md, "Community Shaders
@@ -376,6 +377,12 @@ Changes by file:
   the last outdoor sky. Without it the street seen from inside was darker and less blue than
   outside (with `DALCMode` 2 outdoors IBL adds the sky's light to the ambient), and changed in one
   frame on walking out.
+- `src/Features/IBL.cpp/.h`, `DiffuseIBLCS.hlsl`, `DeferredCompositeCS.hlsl` (1.9.1 only): when the hold
+  ends the light fades from the held IBL to the new one over 2 s (`seamlessFade`); it changed in
+  one frame. `BeginSeamlessFade` copies the held SH, or without one (loaded indoors) makes it from the
+  weather's ambient. The IBL textures are 4 texels wide: texel 3 of the held ones carries the weight, of
+  the environment's the share still lit without IBL, by which the composite fades the specular. The
+  textures hold mirrored SH (sampled along `-rayDir`), so the ambient's L1 band goes in negated.
 - `src/Features/DynamicCubemaps.cpp/.h`, `src/Deferred.cpp` (1.9.1): `reflectionsComputed`. Until
   the reflections variant of the environment cubemap has been worked out to its last mip once, the
   deferred composite (t7) and the BC6H binding (slot 30) take the environment cubemap. Its first

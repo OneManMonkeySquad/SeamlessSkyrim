@@ -13,6 +13,7 @@
 #include "Portal/DoorDriveApi.h"
 #include "Portal/DoorUse.h"
 #include "Portal/DoorwaySnapshot.h"
+#include "Portal/Emittance.h"
 #include "Portal/ItemTravel.h"
 #include "Portal/LightOcclusion.h"
 #include "Portal/LightScene.h"
@@ -5759,11 +5760,15 @@ namespace Portal::Manager
 	void BeforePlayerView()
 	{
 		Portal::Preload::BeforeView();
+		if (remote.Attached()) {
+			std::ranges::for_each(remote.Cells(), Portal::Emittance::Update);
+		}
 		for (auto& beside : besideRooms) {
 			auto* space = KeptSpace(beside.cell);
 			if (!space) {
 				continue;
 			}
+			std::ranges::for_each(space->Cells(), Portal::Emittance::Update);
 			// With the camera as this view has it: it moved after the update that paused rooms.
 			beside.seen = !pauseUnseen || DoorwaySeen(beside, *space);
 			if (beside.paused && beside.seen) {
