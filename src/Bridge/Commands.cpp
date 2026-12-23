@@ -27,6 +27,7 @@
 #include "Portal/Travel.h"
 #include "Probe.h"
 #include "Tune.h"
+#include "UI/Menu.h"
 
 #include <DirectXPackedVector.h>
 #include <d3d11.h>
@@ -1720,6 +1721,11 @@ namespace Bridge
 			// seen as never seen open again (an always-open door shut until its space is there).
 			{ "pictures_delete", { [](const json&) {
 				 return json{ { "deleted", Portal::Snapshot::DeleteAll() } };
+			 } } },
+			// {"show"}: the in-game menu's pages, for a screenshot.
+			{ "menu_preview", { [](const json& a) {
+				 const bool show = a.value("show", true);
+				 return json{ { "shown", UI::Menu::ShowPreview(show) && show } };
 			 } } },
 			{ "portal_switches", { [](const json& a) {
 				 auto s = Portal::Render::GetDebugSwitches();

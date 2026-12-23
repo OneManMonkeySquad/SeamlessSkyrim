@@ -13,7 +13,7 @@ namespace
 		std::string label;
 	};
 
-	// About fifty keys.
+	// About seventy keys.
 	std::vector<Entry> entries;
 
 	Entry& Find(std::string_view a_key)

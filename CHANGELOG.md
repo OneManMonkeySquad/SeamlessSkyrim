@@ -27,6 +27,8 @@
 - No crash at modded doors just outside a city's worldspace (Winterhold Restored's mead hall).
 - An open door seen from afar no longer has a black doorway for good when its picture was taken in
   third person.
+- The in-game menu is tidier, with clearer explanations: settings by topic, a door's fine-tuning
+  folded away, a note when a door's changes aren't saved, and a Debug page for what is best left alone.
 
 ## 0.15.0
 
