@@ -1287,6 +1287,20 @@ namespace Bridge
 				 return json{ { "id", Hex(placed->GetFormID()) }, { "base", std::format("{:08X} '{}'", base->GetFormID(), base->GetName()) }, { "cell", cell ? Hex(cell->GetFormID()) : "" },
 					 { "pos", Vec(placed->GetPosition()) } };
 			 } } },
+			// The height each person in high process is falling from, or last fell from, and whether
+			// they are in the air (`state` 2) (ENGINE.md, Fall damage).
+			{ "fall_heights", { [](const json&) {
+				 json list = json::array();
+				 for (auto& handle : RE::ProcessLists::GetSingleton()->highActorHandles) {
+					 auto  actor = handle.get();
+					 auto* controller = actor ? actor->GetCharController() : nullptr;
+					 if (controller) {
+						 list.push_back({ { "id", Hex(actor->GetFormID()) }, { "name", actor->GetDisplayFullName() }, { "z", actor->GetPositionZ() }, { "from", controller->fallStartHeight },
+							 { "state", static_cast<int>(controller->context.currentState) }, { "dead", actor->IsDead() }, { "health", actor->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth) } });
+					 }
+				 }
+				 return list;
+			 } } },
 			// Where the physics has someone's bones (`ref`) and where they are drawn: apart for a body
 			// left in a merged space's coordinates.
 			{ "bodies", { [](const json& a) {

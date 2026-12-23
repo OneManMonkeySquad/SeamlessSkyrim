@@ -50,12 +50,11 @@ namespace
 		static inline REL::Relocation<decltype(Thunk)> func;
 	};
 
-	// The engine measures a fall from the highest place since the controller was last put somewhere
-	// (never from the last landing), and forgets it for the player at a door, but not for an NPC:
-	// without the mod an NPC never goes through one with its controller. Out of a room at z 0 into
-	// Whiterun at -3500, the first small step down there was a fall of 3500 units, and killed. Here
-	// rather than in Update: the physics can land them before that, and it only knows the doors of
-	// the player's space.
+	// Someone in the air as they are moved to another space keeps the height they were falling from,
+	// in the old space's coordinates (ENGINE.md, Fall damage): from a room at z 68 into Whiterun at
+	// -3400, landing kills. The engine forgets it for the player at a door, not for an NPC, whom it
+	// never moves with both sides loaded. A safeguard: every NPC seen going through a door had its
+	// feet on the ground, where the height is taken anew before the next fall.
 	struct MoveHavokHook
 	{
 		static void Thunk(RE::Character* a_actor, bool a_forceRec)
