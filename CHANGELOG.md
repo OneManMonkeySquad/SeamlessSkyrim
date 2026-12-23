@@ -6,6 +6,8 @@
   or of walking through one.
 - **Enemies outside follow you in through the door** instead of standing in front of it with their
   backs to it.
+- **Someone killed or knocked down on the other side of an open doorway falls to the floor**
+  instead of vanishing.
 - Archers and mages who can't see you through an open doorway come closer or through it instead of
   walking off the other way (Fort Greymoor's prison door).
 - No missing ground outside after loading a save while in a house you had walked into: people out

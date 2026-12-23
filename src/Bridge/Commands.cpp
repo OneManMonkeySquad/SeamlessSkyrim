@@ -12,6 +12,7 @@
 #include "Portal/DoorUse.h"
 #include "Portal/WeatherSounds.h"
 #include "Portal/DoorwaySnapshot.h"
+#include "Portal/Havok.h"
 #include "Portal/ItemTravel.h"
 #include "Portal/LightScene.h"
 #include "Portal/MergedCull.h"
@@ -1284,6 +1285,31 @@ namespace Bridge
 				 auto* cell = placed->GetParentCell();
 				 return json{ { "id", Hex(placed->GetFormID()) }, { "base", std::format("{:08X} '{}'", base->GetFormID(), base->GetName()) }, { "cell", cell ? Hex(cell->GetFormID()) : "" },
 					 { "pos", Vec(placed->GetPosition()) } };
+			 } } },
+			// Where the physics has someone's bones (`ref`) and where they are drawn: apart for a body
+			// left in a merged space's coordinates.
+			{ "bodies", { [](const json& a) {
+				 auto* ref = RequireRef(a, "ref");
+				 auto* root = ref->Get3D();
+				 if (!root) {
+					 throw std::runtime_error("no 3D");
+				 }
+				 auto* cell = ref->GetParentCell();
+				 auto* world = cell->GetbhkWorld();
+				 json  bones = json::array();
+				 RE::BSVisit::TraverseScenegraphObjects(root, [&](RE::NiAVObject* a_object) {
+					 auto* collision = a_object->collisionObject ? netimmerse_cast<RE::bhkNiCollisionObject*>(a_object->collisionObject.get()) : nullptr;
+					 auto* body = collision && collision->body ? collision->body->AsBhkRigidBody() : nullptr;
+					 auto* rigid = body ? body->GetRigidBody() : nullptr;
+					 if (rigid) {
+						 bones.push_back({ { "name", a_object->name.c_str() }, { "node", Vec(a_object->world.translate) }, { "body", Vec(Portal::Havok::PoseOf(body).translate) },
+							 { "motion", static_cast<int>(rigid->motion.type.get()) }, { "flags", collision->flags.underlying() }, { "inCellsWorld", rigid->world && rigid->world == world->GetWorld1() },
+							 { "awake", rigid->simulationIsland && rigid->simulationIsland->activeMark } });
+					 }
+					 return RE::BSVisit::BSVisitControl::kContinue;
+				 });
+				 return json{ { "pos", Vec(ref->GetPosition()) }, { "cell", Hex(cell->GetFormID()) }, { "root", Vec(root->world.translate) }, { "rootLocal", Vec(root->local.translate) },
+					 { "bones", bones } };
 			 } } },
 			// What a test's outcome hangs on besides the test: the hour (at night an enemy notices
 			// far less), the weather (`weather`: a form ID, set at once; in fog nothing deep in a room

@@ -1132,6 +1132,8 @@ namespace Portal
 
 	void RemoteCell::Unmerge()
 	{
+		SettleLimp();
+		animated.clear();
 		auto* root = scene.get();
 		auto* here = RE::PlayerCharacter::GetSingleton()->GetParentCell();
 		// While the space still stands where its doorway shows it.
@@ -2035,6 +2037,7 @@ namespace Portal
 		// (Merge's a_parent), which another door may not be in: seen through another door, they move
 		// into that one's.
 		SEAMLESS_ASSERT(!hungIndoors || a_placement.sourceDoor == placed.sourceDoor || a_parent);
+		SettleLimp();
 		placed = a_placement;
 		const auto& a_toSource = a_placement.toSource;
 		RestoreBounds();
@@ -2405,6 +2408,75 @@ namespace Portal
 				playerStandIn.copy->RemoveFromCurrentWorld();
 			}
 			playerStandIn = body ? MakeStandIn(body, roomWorld, toRoom) : StandIn{};
+		}
+	}
+
+	// Animated, someone's bones' bodies are set from the bones: where they are drawn. Gone limp, it is
+	// the other way round, and the engine takes the bodies' place for the person's own (ENGINE.md,
+	// "Moving a cell's 3D"): in the space's coordinates, where its floor is. Left where they were
+	// drawn, they fell without end, unseen.
+	void RemoteCell::SettleLimp()
+	{
+		if (!merged) {
+			return;
+		}
+		const auto toSpace = placed.toSource.Invert();
+		for (const auto& handle : RE::ProcessLists::GetSingleton()->highActorHandles) {
+			const auto actor = handle.get();
+			auto*      root = actor ? actor->Get3D() : nullptr;
+			if (!root || actor->IsPlayerRef()) {
+				continue;
+			}
+			const auto here = [&] {
+				for (const RE::NiAVObject* node = root; node; node = node->parent) {
+					if (std::ranges::any_of(movedCells, [&](const RE::TESObjectCELL* a_cell) { return Cell3D(a_cell) == node; })) {
+						return true;
+					}
+				}
+				return false;
+			}();
+			if (!here) {
+				animated.erase(actor->GetFormID());
+				continue;
+			}
+			if (!actor->IsDead() && !actor->IsInRagdollState()) {
+				animated[actor->GetFormID()] = actor->GetPosition();
+				continue;
+			}
+			const auto known = animated.find(actor->GetFormID());
+			if (known == animated.end()) {
+				continue;
+			}
+			// Moved from the death on, not once the bones are let go of a frame later: in that frame the
+			// engine takes the person's place from the bodies, and a street's dead, put into a cell that
+			// isn't there, was unloaded. The weapon is let go of on its own, so each body is looked at:
+			// still drawn where the space is shown, or in it already, told by where the person was.
+			const auto last = known->second;
+			const auto type = [](const RE::bhkRigidBody* a_body) { return a_body->GetRigidBody()->motion.type.get(); };
+			const auto* bone = BoneBody(root);
+			if (!bone || (type(bone) != RE::hkpMotion::MotionType::kKeyframed && type(bone) != RE::hkpMotion::MotionType::kFixed)) {
+				animated.erase(known);
+				logger::info("portal: {:08X} '{}' went limp in a merged space", actor->GetFormID(), actor->GetDisplayFullName());
+			}
+			const auto asDrawn = [&](const RE::NiPoint3& a_at) { return (toSpace * a_at).GetDistance(last) < a_at.GetDistance(last); };
+			RE::BSVisit::TraverseScenegraphObjects(root, [&](RE::NiAVObject* a_object) {
+				auto* collision = a_object->collisionObject ? netimmerse_cast<RE::bhkNiCollisionObject*>(a_object->collisionObject.get()) : nullptr;
+				auto* body = collision && collision->body ? collision->body->AsBhkRigidBody() : nullptr;
+				if (!body || !body->GetRigidBody()) {
+					return RE::BSVisit::BSVisitControl::kContinue;
+				}
+				const auto pose = Havok::PoseOf(body);
+				if (asDrawn(pose.translate)) {
+					const auto& motion = body->GetRigidBody()->motion;
+					const auto  velocity = toSpace.rotate * Havok::ToGame(motion.linearVelocity);
+					const auto& s = motion.angularVelocity.quad.m128_f32;
+					const auto  spin = toSpace.rotate * RE::NiPoint3{ s[0], s[1], s[2] };
+					Havok::SetPose(body, toSpace * pose);
+					body->SetLinearVelocity(Havok::ToHavok(velocity));
+					body->SetAngularVelocity(RE::hkVector4(spin.x, spin.y, spin.z, 0.0f));
+				}
+				return RE::BSVisit::BSVisitControl::kContinue;
+			});
 		}
 	}
 

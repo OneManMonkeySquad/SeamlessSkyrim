@@ -3953,6 +3953,8 @@ namespace Portal::Manager
 		}
 		UpdateGateMask(here);
 		UpdateBeside(here, a_delta, culls);
+		remote.SettleLimp();
+		std::ranges::for_each(warm, &Portal::RemoteCell::SettleLimp);
 		{
 			std::vector<RE::TESObjectCELL*> unshown;
 			const auto                      add = [&](const Portal::RemoteCell& a_space) {

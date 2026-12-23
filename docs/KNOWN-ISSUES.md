@@ -6,7 +6,7 @@ goes into `issues/<name>.md`, linked from the line.
 - Enemies through doorways (`Sight`): twice in one evening of tests and not since, detection stopped in the whole game (a bandit beside the player doesn't notice them; bridge `sight`: `worked` stands still while `detectionOn` is true), minutes after bandits in a fight were disabled or moved by console
 - Enemies through doorways: an enemy outside rarely notices a player in a dark room. A user's bandits "running on the spot" at that door not reproduced
 - Enemies through doorways, not run: Fort Greymoor's main entrance from outside in (Pinewatch's was); a save made while a fighter is walked through (`HoldMovement`); archers and mages shooting into a room
-- Someone killed in a room seen through a doorway falls without end: the body goes limp where the room is drawn, in the room's own world (ENGINE.md "Moving a cell's 3D"). Every time with Pinewatch's barbarian downstairs (0010DE80) killed by console. The same bodies, left in the room's coordinates, are the likely cause of ~10-15 ms spikes after house crossings; keeping them where they are drawn was not tried (risk to stability)
+- Spikes of ~10-15 ms after house crossings. Bodies falling without end (fixed) were the suspected cause; not measured since
 - An NPC that wants out bumps a player standing idle in the doorway again and again; bumped past the door's plane, they are carried through (once, not back)
 - Users put back into the space left by an NPC walking out: fixed for a player within ~25 units of the door; not reproduced further in; not looked at: the player set down inside an NPC in the doorway (`issues/npc-pushes-player-back.md`)
 

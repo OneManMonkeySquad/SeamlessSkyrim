@@ -242,6 +242,9 @@ namespace Portal
 		// side's character controllers bump into. a_world: the player's.
 		void UpdateStandIns(const RE::NiTransform& a_toSource, RE::bhkWorld* a_world);
 		void ClearStandIns();
+		// Per frame while merged: the bodies of whoever has just gone limp here (killed, knocked down)
+		// go from where they are drawn to the space's own coordinates.
+		void SettleLimp();
 		struct StandIn
 		{
 			RE::NiPointer<RE::bhkRigidBody> copy;
@@ -386,6 +389,8 @@ namespace Portal
 		// The cells Merge moved itself; the others (the engine's, walked in from the street) move
 		// with the LOD root (Manager's MergeLOD).
 		std::vector<RE::TESObjectCELL*> movedCells;
+		// Who moves by animation in them, and where they last were, in the space's coordinates (SettleLimp).
+		std::unordered_map<RE::FormID, RE::NiPoint3> animated;
 		Placement                       placed;  // while merged
 		// Merged into an interior: the nodes holding the cells' portals' shared geometry, hidden (see Merge).
 		std::vector<RE::NiPointer<RE::NiNode>> sharedHolders;

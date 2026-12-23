@@ -5434,5 +5434,119 @@
         "wait": 2
       }
     ]
+  },
+  "pinewatch-killed-through-doorway": {
+    "note": "Someone killed in a merged space must fall to its floor: in Pinewatch's front room seen from the porch (z ~634), then in front of the house seen from the room (z ~2200). Where they lie: bridge `bodies` {ref: \"last\"}, after each kill. Were: fell without end, or (the street's) unloaded. The front room's floor ends at x -2050.",
+    "steps": [
+      {
+        "load": "SeamlessTestPinewatchDoor"
+      },
+      {
+        "bridge": {
+          "cmd": "doors",
+          "force": 1
+        }
+      },
+      {
+        "wait": 6
+      },
+      {
+        "console": "player.setav health 5000"
+      },
+      {
+        "bridge": {
+          "cmd": "spawn",
+          "at": "00015A2D",
+          "base": "0003DECC",
+          "entry": 0,
+          "headingDeg": 94,
+          "pos": [
+            -1700,
+            -420,
+            624
+          ]
+        }
+      },
+      {
+        "wait": 0.6
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "kill",
+          "ref": "last"
+        }
+      },
+      {
+        "wait": 3
+      },
+      {
+        "move": [
+          -9150,
+          -76581,
+          2225
+        ]
+      },
+      {
+        "wait": 0.7
+      },
+      {
+        "walk": {
+          "pos": [
+            -9400,
+            -76465
+          ],
+          "timeout_seconds": 4
+        }
+      },
+      {
+        "wait": 2
+      },
+      {
+        "bridge": {
+          "cmd": "doors",
+          "force": 1
+        }
+      },
+      {
+        "wait": 3
+      },
+      {
+        "bridge": {
+          "cmd": "spawn",
+          "at": "00015E65",
+          "base": "0003DECC",
+          "entry": 1,
+          "headingDeg": 94,
+          "pos": [
+            -8750,
+            -76650,
+            2215
+          ]
+        }
+      },
+      {
+        "wait": 0.6
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "kill",
+          "ref": "last"
+        }
+      },
+      {
+        "wait": 3
+      },
+      {
+        "check": {
+          "name": "both-went-limp",
+          "logPresent": [
+            "went limp in a merged space"
+          ],
+          "scene": false
+        }
+      }
+    ]
   }
 }

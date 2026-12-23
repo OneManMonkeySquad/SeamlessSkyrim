@@ -523,6 +523,8 @@ Frame rate:
 - `scene` (bridge and tool): the hour, the weather (0000081A is clear) and detection on or off,
   set or read. At night or in fog an enemy 600 units off notices nothing, and nothing deep in a
   room is seen through its doorway.
+- Bridge `bodies` {ref}: someone's position, and for each bone where it is drawn, where its physics
+  body is and whether that is keyframed (4) or falls (2, 3).
 - `trace_actor` (bridge `trace`): one actor every frame for some seconds, returned as the frames
   where something changed (cell, fight, target, movement node, walked through a door, hidden,
   a jump). The row where `walked` turns true is frame 0 of that crossing's `capture_events`

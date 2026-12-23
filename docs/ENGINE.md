@@ -537,6 +537,12 @@ the end. These were expensive to find. Add new ones in the same change that need
     the frame after the merge (ID 37371 / 41381 -> 70740 -> 70539 -> 78910): after walking into
     Belethor's the main thread waited ~15 ms for them at the end of that frame (ID 35409). Moved
     by the merge's own update instead (`moveBodies`), the crossing's frame was ~8 ms longer.
+  - Killed or knocked down, the bodies lead: each frame the engine writes their place into the
+    person's position, in the cell's coordinates, and hangs the 3D from there. In a merged cell the
+    bodies stood where it is drawn, so they fell through nothing. The bones turn from keyframed (4)
+    to dynamic (2, 3) a frame after the death, the weapon at once, and the position is taken from
+    them in that same frame: the bodies are moved before it (`RemoteCell::SettleLimp`). A position
+    outside the loaded cells unloads the person; one placed by script is deleted.
 - **An update with a loose item's collision active reads its place back from its body** (ID 70539
   → 78177 → 78382 → ID 19826). If the body is outside the item's cell (in an interior, below its
   floor), ID 19826 treats the item as fallen out and moves it to another cell (ID 19799), or
