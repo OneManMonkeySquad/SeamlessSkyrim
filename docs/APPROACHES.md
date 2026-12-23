@@ -246,8 +246,8 @@ The sixteen cells at the grid's edge are attached one a frame after the crossing
 
 Where the first frame drawn in the new space isn't right (ENGINE.md), the frame before the crossing
 is shown again in its place (`FrameHooks`): a workaround, the view held a frame longer instead of
-a flash. Through city gates always; at other doors with every shader mod but the Open Shaders
-2.29.0 fork, whose first frame is right (`Backend::FirstFrameRight`).
+a flash. With every shader mod but the Open Shaders 2.29.0 fork, whose first frame is right
+(`Backend::FirstFrameRight`).
 - **Dropped: the whole grid attached beforehand** (`Prewarm` leaving its sixteen cells and the sky
   cell attached in no scene, handed over with the street). Belethor's 108 -> 130 ms (more to
   release, hang and light in the crossing's frame than the engine's attach of cells still loaded

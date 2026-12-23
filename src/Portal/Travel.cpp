@@ -808,6 +808,13 @@ namespace
 				// camera is placed: otherwise the camera, behind the player in that doorway, collides
 				// with the building's shell and starts at the player's head for two frames.
 				Portal::Manager::EndHoldoff();
+				// The camera's limits are the doorway's in the space left. Not every arrival below sets
+				// them anew before the camera is placed: a city's two gates stand at nearly the same
+				// place, and the first-person camera was held in front of the outer one, from where
+				// nothing of the city was drawn for a frame.
+				Portal::CameraLimit::ClearPlane();
+				Portal::CameraLimit::ClearFirstPersonStop();
+				Portal::CameraLimit::ClearMergedRoom();
 				if (auto* cell = a_player->GetParentCell(); cell && !cell->IsInteriorCell()) {
 					if (leftExterior && gateKept) {
 						// The nine cells round the gate walked through stayed attached as they were
@@ -1108,12 +1115,6 @@ namespace Portal::Travel
 	bool CrossingPending()
 	{
 		return pendingSet.load();
-	}
-
-	bool GateCrossingPending()
-	{
-		std::scoped_lock guard(lock);
-		return pending && !pending->cell->IsInteriorCell() && !RE::PlayerCharacter::GetSingleton()->GetParentCell()->IsInteriorCell();
 	}
 
 	bool ConsumeArrivalFrame()

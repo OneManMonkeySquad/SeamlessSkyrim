@@ -579,8 +579,7 @@ namespace
 	// The first frame drawn in a new space is lit wrongly by the shader mods whose patch doesn't put it
 	// right (Backend::FirstFrameRight; ENGINE.md has the causes on Open Shaders 2.29.0). In its place
 	// the last frame drawn before the crossing is shown once more: the doorway seen from the space
-	// left, as the player was just looking at it. Through a city gate always: walking into Whiterun,
-	// the first frame has none of the city in it, only the distant land.
+	// left, as the player was just looking at it.
 	Microsoft::WRL::ComPtr<ID3D11Texture2D> lastBeforeCrossing;
 	bool                                    lastBeforeCrossingHeld = false;
 
@@ -588,7 +587,7 @@ namespace
 	{
 		const bool restore = a_arrival && std::exchange(lastBeforeCrossingHeld, false);
 		// Held for a crossing that didn't come (Begin found the door pair unusable): let go.
-		if (!restore && (!Portal::Travel::CrossingPending() || (Render::Backend::FirstFrameRight() && !Portal::Travel::GateCrossingPending()))) {
+		if (!restore && (!Portal::Travel::CrossingPending() || Render::Backend::FirstFrameRight())) {
 			return;
 		}
 		Microsoft::WRL::ComPtr<ID3D11Texture2D> backBuffer;

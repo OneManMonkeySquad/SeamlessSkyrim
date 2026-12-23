@@ -503,8 +503,10 @@ the end. These were expensive to find. Add new ones in the same change that need
   it sets the depth target to none (+0x1E8). If the render target is marked dirty by then, that
   dispatch's state flush binds the engine's current one again, the cascades just drawn, and Direct3D
   unbinds them wherever they are read.
-- **Walking into Whiterun by its gate, the first frame has none of the city in it**, only the distant
-  land and the trees of both; the second is whole. Cause not looked into.
+- **From in front of Whiterun's outer gate nothing of the city beyond its passage is drawn**, only the
+  distant land and the trees. The two gates stand at nearly the same place in their worldspaces, so
+  a first-person camera still held by the outer gate's stop after the crossing (62 units back) drew
+  such a first frame. `Travel` drops the camera's limits before the camera is placed.
 - **Each trip through Riften's south gate leaks about 2.5 GB of GPU textures** in the test load
   order (private bytes 15 GB after loading, 31 GB after ten trips; crashes after many trips came
   with the machine's memory nearly used up). Not SeamlessSkyrim's: the same with the engine's own
