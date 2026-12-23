@@ -9,6 +9,8 @@
   backs to it.
 - **Someone killed or knocked down on the other side of an open doorway falls to the floor**
   instead of vanishing.
+- **People no longer fall through the ground and die** when you walk in or out of a building in a
+  city (Whiterun).
 - Archers and mages who can't see you through an open doorway come closer or through it instead of
   walking off the other way (Fort Greymoor's prison door).
 - No missing ground outside after loading a save while in a house you had walked into: people out

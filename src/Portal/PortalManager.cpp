@@ -4023,6 +4023,7 @@ namespace Portal::Manager
 		} else {
 			NpcTravel::Reset();
 		}
+		NpcTravel::KeepOnGround(remote.Cells());
 		{
 			std::vector<ItemTravel::Doorway> doorways;
 			if (const auto portal = ReadyPortal(); portal && remote.merged) {

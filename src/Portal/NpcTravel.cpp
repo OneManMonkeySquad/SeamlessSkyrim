@@ -232,6 +232,32 @@ namespace
 		}
 	}
 
+	// Someone outdoors: where they last had ground under them, and whether they ever had.
+	struct Footing
+	{
+		RE::NiPoint3 place;
+		bool         found = false;
+		bool         held = false;
+	};
+	std::unordered_map<RE::FormID, Footing> footings;
+	std::uint32_t                           heldNow = 0, heldEver = 0;
+
+	// Far more than a step or a stair, far less than a fall that hurts (300).
+	constexpr float kFooting = 100.0f;
+
+	bool HasGround(RE::Actor* a_actor, RE::bhkWorld* a_world, const RE::NiPoint3& a_at)
+	{
+		const float     scale = RE::bhkWorld::GetWorldScale();
+		RE::bhkPickData pick;
+		pick.rayInput.from = RE::hkVector4(a_at.x * scale, a_at.y * scale, (a_at.z + 50.0f) * scale, 0.0f);
+		pick.rayInput.to = RE::hkVector4(a_at.x * scale, a_at.y * scale, (a_at.z - kFooting) * scale, 0.0f);
+		// Their own group, or the ray ends on their own body.
+		a_actor->GetCharController()->GetCollisionFilterInfo(pick.rayInput.filterInfo);
+		pick.rayInput.filterInfo.SetCollisionLayer(RE::COL_LAYER::kCharController);
+		RE::BSReadLockGuard lock(a_world->worldLock);
+		return a_world->PickObject(pick) && pick.rayOutput.HasHit();
+	}
+
 	void UpdateWalks()
 	{
 		std::erase_if(walks, [](Walk& a_walk) {
@@ -327,6 +353,48 @@ namespace Portal::NpcTravel
 
 	bool Walking(RE::Actor* a_actor) { return ::Walking(a_actor); }
 
+	// The street seen from indoors is nine cells, and its physics run with most of its people on
+	// ground (RemoteCell::GroundUnderStreet): the rest stood on something recorded in a cell beyond
+	// (Whiterun's upper district, 0002E1D7) and fell, to their death from 300 units up. Walked out,
+	// the wait for the grid to load is skipped, and people came in before their floor.
+	// Someone who had ground outdoors is left alone from then on, to jump or be thrown off a cliff.
+	// From indoors the floor ends where the nine cells do: looked at for as long as they are shown.
+	void KeepOnGround(const std::vector<RE::TESObjectCELL*>& a_shown)
+	{
+		std::unordered_map<RE::FormID, Footing> now;
+		heldNow = 0;
+		for (auto& handle : RE::ProcessLists::GetSingleton()->highActorHandles) {
+			auto  actor = handle.get();
+			auto* cell = actor ? actor->GetParentCell() : nullptr;
+			if (!cell || cell->IsInteriorCell() || actor->IsPlayerRef() || !actor->Get3D() || !actor->GetCharController() || !cell->GetbhkWorld() ||
+				actor->IsDead() || actor->IsInRagdollState() || actor->IsOnMount() || actor->IsInWater() || actor->GetRace()->data.flags.any(RE::RACE_DATA::Flag::kFlies) ||
+				actor->AsActorState()->GetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal || ::Walking(actor.get())) {
+				continue;
+			}
+			const auto id = actor->GetFormID();
+			const auto known = footings.find(id);
+			auto&      footing = now[id];
+			footing = known != footings.end() ? known->second : Footing{ actor->GetPosition() };
+			const bool shown = std::ranges::find(a_shown, cell) != a_shown.end();
+			if (footing.found && !footing.held && !shown) {
+				continue;
+			}
+			const auto at = footing.held ? footing.place : actor->GetPosition();
+			if (HasGround(actor.get(), cell->GetbhkWorld(), at)) {
+				footing = { at, true, false };
+				continue;
+			}
+			if (!footing.held) {
+				footing.held = true;
+				++heldEver;
+				logger::info("portal: no ground under {:08X} '{}' at ({:.0f},{:.0f},{:.0f}) yet; kept there", id, actor->GetDisplayFullName(), footing.place.x, footing.place.y, footing.place.z);
+			}
+			++heldNow;
+			actor->SetPosition(footing.place, true);
+		}
+		footings = std::move(now);
+	}
+
 	void Reset()
 	{
 		UpdateWalks();
@@ -343,6 +411,7 @@ namespace Portal::NpcTravel
 	{
 		shownCells.clear();
 		walks.clear();
+		footings.clear();
 		arrivals.clear();
 		lastFrame.clear();
 		lastFrameDoors.clear();
@@ -544,6 +613,6 @@ namespace Portal::NpcTravel
 
 	json Status()
 	{
-		return { { "tracked", lastFrame.size() }, { "carried", carried }, { "last", lastCarried } };
+		return { { "tracked", lastFrame.size() }, { "carried", carried }, { "last", lastCarried }, { "withoutGround", heldNow }, { "keptOnGround", heldEver } };
 	}
 }

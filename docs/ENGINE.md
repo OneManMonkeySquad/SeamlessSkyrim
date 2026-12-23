@@ -610,6 +610,9 @@ the end. These were expensive to find. Add new ones in the same change that need
   controller in `MoveHavok` (vfunc 0x85, ID 37551) without. Left over it is harmless on the
   ground; in the air (state 2) with a room's height, a guard in Whiterun died on landing (252 to
   -12874 health). NPCs dropped 60 units mostly never leave the ground state. `MoveHavokHook`.
+- **A floor can belong to another cell than the people on it:** Whiterun's upper district stands
+  on 0002E1D7, recorded beyond the nine cells shown around Belethor's door. Without it a guard fell
+  260 units as the street was first stepped; a goat fell 600 and died (`KeepOnGround`).
 - **High process:** `Actor::MoveToHigh()` on a remote cell's actors is accepted, and they aren't
   demoted while the cell stays attached.
 - **An NPC's graph `Speed` is pulled, not set:** each graph update reads it from the actor's

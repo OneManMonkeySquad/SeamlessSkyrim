@@ -23,6 +23,10 @@ namespace Portal::NpcTravel
 	// merged beside it.
 	void Update(const std::vector<Doorway>& a_doorways);
 
+	// Main thread, every frame: whoever has no ground under them yet stays where they are instead of
+	// falling through the world. a_shown: the cells of the space shown behind the door.
+	void KeepOnGround(const std::vector<RE::TESObjectCELL*>& a_shown);
+
 	// No portal: forget what was tracked.
 	// Main thread: a_actor is being walked through a doorway now.
 	bool Walking(RE::Actor* a_actor);
