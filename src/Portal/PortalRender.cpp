@@ -3305,7 +3305,6 @@ namespace Portal::Render
 	void Install()
 	{
 		InstallTextureReleaseFix();
-		auto& trampoline = SKSE::GetTrampoline();
 		REL::Relocation<std::uintptr_t> renderWorld{ REL::RelocationID(35560, 36559), Hooks::Offset(0x831, 0x841, 0x841, 0x85E) };
 		REL::Relocation<std::uintptr_t> drawPass{ REL::RelocationID(100852, 107642), REL::Relocate(0x29E, 0x28F) };
 		REL::Relocation<std::uintptr_t> refraction{ REL::RelocationID(99938, 106583), REL::Relocate(0x3C5, 0x3B4) };
@@ -3314,32 +3313,32 @@ namespace Portal::Render
 		Hooks::RequireCall(drawPass.address(), REL::RelocationID(100854, 107644), "portal: SetupAndDrawPass");
 		Hooks::RequireCall(refraction.address(), REL::RelocationID(100861, 107655), "portal: refraction passes query");
 		Hooks::RequireCall(worldDepth.address(), REL::RelocationID(75650, 77457), "portal: world depth target");
-		RenderWorldHook::func = trampoline.write_call<5>(renderWorld.address(), RenderWorldHook::Thunk);
+		Hooks::RedirectCall(RenderWorldHook::func, renderWorld.address(), RenderWorldHook::Thunk);
 		REL::Relocation<std::uintptr_t> volumetricFree{ REL::RelocationID(100299, 107016), 0x28 };
 		Hooks::RequireCall(volumetricFree.address(), REL::RelocationID(100315, 107032), "portal: volumetric lighting's targets freed");
-		VolumetricTargetsHook::func = trampoline.write_call<5>(volumetricFree.address(), VolumetricTargetsHook::Thunk);
+		Hooks::RedirectCall(VolumetricTargetsHook::func, volumetricFree.address(), VolumetricTargetsHook::Thunk);
 		ActorCullHook::Install();
 		PrecipitationUpdateHook::Install();
 		REL::Relocation<std::uintptr_t> playerView{ REL::RelocationID(35559, 36558), REL::Relocate(0x11D, 0x11D) };
 		Hooks::RequireCall(playerView.address(), REL::RelocationID(35560, 36559), "portal: Main::RenderPlayerView");
-		RenderPlayerViewHook::func = trampoline.write_call<5>(playerView.address(), RenderPlayerViewHook::Thunk);
-		DrawPassHook::func = trampoline.write_call<5>(drawPass.address(), DrawPassHook::Thunk);
+		Hooks::RedirectCall(RenderPlayerViewHook::func, playerView.address(), RenderPlayerViewHook::Thunk);
+		Hooks::RedirectCall(DrawPassHook::func, drawPass.address(), DrawPassHook::Thunk);
 		REL::Relocation<std::uintptr_t> blended{ REL::RelocationID(100424, 107142), REL::Relocate(0x2B4, 0x2DF) };
 		Hooks::RequireCall(blended.address(), REL::RelocationID(99791, 106438), "portal: the world's blended shapes");
-		BlendedWorldHook::func = trampoline.write_call<5>(blended.address(), BlendedWorldHook::Thunk);
+		Hooks::RedirectCall(BlendedWorldHook::func, blended.address(), BlendedWorldHook::Thunk);
 		for (const auto& [caller, offset] : { std::pair{ REL::RelocationID(98849, 105486), 0x55 }, std::pair{ REL::RelocationID(98937, 105588), 0x87 } }) {
 			REL::Relocation<std::uintptr_t> site{ caller, offset };
 			Hooks::RequireCall(site.address(), REL::RelocationID(98850, 105487), std::format("portal: fade node level of detail in ID {}", caller.id()));
-			FadeLevelHook::func = trampoline.write_call<5>(site.address(), FadeLevelHook::Thunk);
+			Hooks::RedirectCall(FadeLevelHook::func, site.address(), FadeLevelHook::Thunk);
 		}
 		for (const auto& [caller, offset] : { std::pair{ REL::RelocationID(18463, 18894), 0x90 }, std::pair{ REL::RelocationID(18469, 18900), 0xA2 }, std::pair{ REL::RelocationID(18714, 19204), 0x96 } }) {
 			REL::Relocation<std::uintptr_t> site{ caller, offset };
 			Hooks::RequireCall(site.address(), REL::RelocationID(18972, 19384), std::format("portal: reference fade update in ID {}", caller.id()));
 			// All three call the same function; the thunk's func is that function either way.
-			RefFadeHook::func = trampoline.write_call<5>(site.address(), RefFadeHook::Thunk);
+			Hooks::RedirectCall(RefFadeHook::func, site.address(), RefFadeHook::Thunk);
 		}
-		RefractionPassesHook::func = trampoline.write_call<5>(refraction.address(), RefractionPassesHook::Thunk);
-		WorldDepthTargetHook::func = trampoline.write_call<5>(worldDepth.address(), WorldDepthTargetHook::Thunk);
+		Hooks::RedirectCall(RefractionPassesHook::func, refraction.address(), RefractionPassesHook::Thunk);
+		Hooks::RedirectCall(WorldDepthTargetHook::func, worldDepth.address(), WorldDepthTargetHook::Thunk);
 		logger::info("portal: render hooks installed");
 	}
 

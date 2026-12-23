@@ -68,9 +68,9 @@ namespace Portal::WaterReflections
 		const REL::RelocationID         kAddWater(31388, 32179), kConstruct(31371, 32158);
 		REL::Relocation<std::uintptr_t> site{ kAddWater, REL::Relocate(0x66C, 0x770) };
 		Hooks::RequireCall(site.address(), kConstruct, "water reflections: the constructor");
-		ConstructHook::func = SKSE::GetTrampoline().write_call<5>(site.address(), ConstructHook::Thunk);
+		Hooks::RedirectCall(ConstructHook::func, site.address(), ConstructHook::Thunk);
 		REL::Relocation<std::uintptr_t> vtable{ RE::VTABLE_TESWaterReflections[0] };
-		DestroyHook::func = vtable.write_vfunc(0x0, DestroyHook::Thunk);
+		Hooks::RedirectVfunc(DestroyHook::func, vtable.address(), 0x0, DestroyHook::Thunk);
 		logger::info("water reflections: installed");
 	}
 }

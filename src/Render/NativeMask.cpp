@@ -984,8 +984,8 @@ namespace
 	void HookShader(REL::VariantID a_vtable)
 	{
 		REL::Relocation<std::uintptr_t> vtable{ a_vtable };
-		SetupGeometryHook<Shader>::func = vtable.write_vfunc(0x6, SetupGeometryHook<Shader>::Thunk);
-		RestoreGeometryHook<Shader>::func = vtable.write_vfunc(0x7, RestoreGeometryHook<Shader>::Thunk);
+		Hooks::RedirectVfunc(SetupGeometryHook<Shader>::func, vtable.address(), 0x6, SetupGeometryHook<Shader>::Thunk);
+		Hooks::RedirectVfunc(RestoreGeometryHook<Shader>::func, vtable.address(), 0x7, RestoreGeometryHook<Shader>::Thunk);
 	}
 
 }

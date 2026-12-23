@@ -402,13 +402,13 @@ namespace Portal::ShotTravel
 		static constexpr std::array<std::uint8_t, 6> kAE{ 0x48, 0x8B, 0xC4, 0x55, 0x41, 0x56 };
 		static constexpr std::array<std::uint8_t, 7> kSE{ 0x48, 0x8B, 0xC4, 0x55, 0x57, 0x41, 0x54 };
 		const auto entry = REL::Module::IsAE() ? std::span<const std::uint8_t>(kAE) : std::span<const std::uint8_t>(kSE);
-		moveOriginal = Hooks::AtEntry(REL::RelocationID(43008, 44199), entry, MoveThunk, "shots: a shot's move");
+		Hooks::AtEntry(moveOriginal, REL::RelocationID(43008, 44199), entry, MoveThunk, "shots: a shot's move");
 		REL::Relocation<std::uintptr_t> vtable{ RE::VTABLE_BeamProjectile[0] };
 		Hooks::RequireVfunc(vtable.address(), 0xB7, REL::RelocationID(42982, 44165), "shots: a beam's target pick");
-		BeamPickHook::func = vtable.write_vfunc(0xB7, BeamPickHook::Thunk);
+		Hooks::RedirectVfunc(BeamPickHook::func, vtable.address(), 0xB7, BeamPickHook::Thunk);
 		REL::Relocation<std::uintptr_t> worldSite{ REL::RelocationID(42982, 44165), Hooks::Offset(0x70C, 0x7FE, 0x7FE, 0x810) };
 		Hooks::RequireCall(worldSite.address(), REL::RelocationID(18536, 18995), "shots: the world a target pick is cast in");
-		PickWorldHook::func = SKSE::GetTrampoline().write_call<5>(worldSite.address(), PickWorldHook::Thunk);
+		Hooks::RedirectCall(PickWorldHook::func, worldSite.address(), PickWorldHook::Thunk);
 	}
 
 	void Update(const std::vector<ItemTravel::Doorway>& a_doorways)

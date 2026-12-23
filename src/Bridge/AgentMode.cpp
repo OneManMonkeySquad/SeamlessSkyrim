@@ -1,5 +1,7 @@
 #include "Bridge/AgentMode.h"
 
+#include "Hooks.h"
+
 #include <Windows.h>
 #include <deque>
 
@@ -197,9 +199,9 @@ namespace AgentMode
 		// walked the player into doors and paused test runs. Only read input while the game window
 		// really is in front (the MCP server focuses it for its own key presses).
 		REL::Relocation<std::uintptr_t> keyboard{ RE::VTABLE_BSWin32KeyboardDevice[0] };
-		PollHook<RE::BSWin32KeyboardDevice>::func = keyboard.write_vfunc(0x2, PollHook<RE::BSWin32KeyboardDevice>::Thunk);
+		Hooks::RedirectVfunc(PollHook<RE::BSWin32KeyboardDevice>::func, keyboard.address(), 0x2, PollHook<RE::BSWin32KeyboardDevice>::Thunk);
 		REL::Relocation<std::uintptr_t> mouse{ RE::VTABLE_BSWin32MouseDevice[0] };
-		PollHook<RE::BSWin32MouseDevice>::func = mouse.write_vfunc(0x2, PollHook<RE::BSWin32MouseDevice>::Thunk);
+		Hooks::RedirectVfunc(PollHook<RE::BSWin32MouseDevice>::func, mouse.address(), 0x2, PollHook<RE::BSWin32MouseDevice>::Thunk);
 		logger::info("agent mode: bridge keys injected{}", Background() ? "; other input only while focused" : "");
 	}
 
@@ -297,7 +299,7 @@ namespace AgentMode
 		}
 		muted = EnvFlag("SEAMLESS_AGENT_MUTE");
 		REL::Relocation<std::uintptr_t> vtable{ RE::VTABLE_BSXAudio2Audio[0] };
-		AudioInitHook::func = vtable.write_vfunc(0x1, AudioInitHook::Thunk);
+		Hooks::RedirectVfunc(AudioInitHook::func, vtable.address(), 0x1, AudioInitHook::Thunk);
 	}
 
 	void SetMuted(bool a_muted)

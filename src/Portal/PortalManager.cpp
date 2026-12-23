@@ -3308,7 +3308,7 @@ namespace Portal::Manager
 		Portal::StreetGrass::Install();
 		REL::Relocation<std::uintptr_t> atmosphere{ RE::VTABLE_Atmosphere[0] };
 		Hooks::RequireVfunc(atmosphere.address(), 3, REL::RelocationID(25604, 26143), "portal: the atmosphere's update");
-		SkyBelowDomeHook::func = atmosphere.write_vfunc(3, SkyBelowDomeHook::Thunk);
+		Hooks::RedirectVfunc(SkyBelowDomeHook::func, atmosphere.address(), 3, SkyBelowDomeHook::Thunk);
 		Portal::WaterReflections::Install();
 		Portal::WeatherSounds::Install();
 		Portal::StreetWeather::Load();
@@ -3317,24 +3317,24 @@ namespace Portal::Manager
 		RE::ScriptEventSourceHolder::GetSingleton()->AddEventSink<RE::TESActivateEvent>(&activateSink);
 		{
 			REL::Relocation<std::uintptr_t> vtable{ RE::VTABLE_TESObjectDOOR[0] };
-			DoorActivateHook::func = vtable.write_vfunc(0x37, DoorActivateHook::Thunk);
+			Hooks::RedirectVfunc(DoorActivateHook::func, vtable.address(), 0x37, DoorActivateHook::Thunk);
 			REL::Relocation<std::uintptr_t> soundSite{ REL::RelocationID(17521, 17922), REL::Relocate(0x47F, 0x491) };
 			Hooks::RequireCall(soundSite.address(), REL::RelocationID(66404, 67666), "portal: an NPC's door sound");
-			DoorUseSoundHook::func = SKSE::GetTrampoline().write_call<5>(soundSite.address(), DoorUseSoundHook::Thunk);
+			Hooks::RedirectCall(DoorUseSoundHook::func, soundSite.address(), DoorUseSoundHook::Thunk);
 		}
 		{
 			REL::Relocation<std::uintptr_t> pickSite{ REL::RelocationID(39534, 40620), Hooks::Offset(0x214, 0x1D5, 0x1D5, 0x1E7) };
 			Hooks::RequireCall(pickSite.address(), REL::RelocationID(25591, 26127), "portal: crosshair pick");
-			CrosshairPickHook::func = SKSE::GetTrampoline().write_call<5>(pickSite.address(), CrosshairPickHook::Thunk);
+			Hooks::RedirectCall(CrosshairPickHook::func, pickSite.address(), CrosshairPickHook::Thunk);
 			REL::Relocation<std::uintptr_t> useSite{ REL::RelocationID(39471, 40548), REL::Relocate(0x135, 0x10D) };
 			Hooks::RequireCall(useSite.address(), REL::RelocationID(19369, 19796), "portal: use of the picked reference");
-			UseHook::func = SKSE::GetTrampoline().write_call<5>(useSite.address(), UseHook::Thunk);
+			Hooks::RedirectCall(UseHook::func, useSite.address(), UseHook::Thunk);
 			REL::Relocation<std::uintptr_t> hangSite{ REL::RelocationID(36970, 37995), REL::Relocate(0x298, 0x279) };
 			Hooks::RequireCall(hangSite.address(), REL::RelocationID(18683, 19165), "portal: actor hung into its cell");
-			ActorHangHook::func = SKSE::GetTrampoline().write_call<5>(hangSite.address(), ActorHangHook::Thunk);
+			Hooks::RedirectCall(ActorHangHook::func, hangSite.address(), ActorHangHook::Thunk);
 			REL::Relocation<std::uintptr_t> autoDoorSite{ REL::RelocationID(17532, 17934), 0xE4 };
 			Hooks::RequireCall(autoDoorSite.address(), REL::RelocationID(39141, 40200), "portal: automatic door's distance callback");
-			AutoDoorHook::func = SKSE::GetTrampoline().write_call<5>(autoDoorSite.address(), AutoDoorHook::Thunk);
+			Hooks::RedirectCall(AutoDoorHook::func, autoDoorSite.address(), AutoDoorHook::Thunk);
 		}
 		ResetGameHook::Install();
 		// Not CommonLib's AsBGSActorCellEventSource: it says +0x2D8 for every AE before 1.7.99, but

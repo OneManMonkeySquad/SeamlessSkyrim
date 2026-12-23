@@ -1,5 +1,6 @@
 #include "Portal/DoorPair.h"
 
+#include "Hooks.h"
 #include "Paths.h"
 #include "Portal/Pristine.h"
 
@@ -1813,7 +1814,7 @@ namespace Portal::Doors
 	{
 		ActivateTextHook::nameDoor = a_nameDoor;
 		REL::Relocation<std::uintptr_t> vtable{ RE::VTABLE_TESObjectDOOR[0] };
-		ActivateTextHook::func = vtable.write_vfunc(0x4C, ActivateTextHook::Thunk);
+		Hooks::RedirectVfunc(ActivateTextHook::func, vtable.address(), 0x4C, ActivateTextHook::Thunk);
 	}
 
 	void Open(RE::TESObjectREFR* a_door, OpenState& a_state, bool a_hide, bool a_passable, bool a_solid)

@@ -1041,31 +1041,31 @@ namespace Portal::Travel
 		SEAMLESS_ASSERT(reinterpret_cast<std::uintptr_t>(&player->GetPlayerRuntimeData().queuedTargetLoc.isValid) - reinterpret_cast<std::uintptr_t>(player) == Hooks::Offset<std::uintptr_t>(0x682, 0x682, 0x68A, 0x692));
 		REL::Relocation<std::uintptr_t> site{ REL::RelocationID(35565, 36564), REL::Relocate(0x53, 0x6E) };
 		Hooks::RequireCall(site.address(), REL::RelocationID(39366, 40438), "travel: teleport");
-		ProcessTeleportHook::func = SKSE::GetTrampoline().write_call<5>(site.address(), ProcessTeleportHook::Thunk);
+		Hooks::RedirectCall(ProcessTeleportHook::func, site.address(), ProcessTeleportHook::Thunk);
 		REL::Relocation<std::uintptr_t> centerOnCell{ REL::RelocationID(39365, 40437), Hooks::Offset(0x26A, 0x26A, 0x26A, 0x270) };
 		Hooks::RequireCall(centerOnCell.address(), REL::RelocationID(39366, 40438), "travel: teleport of coc");
-		CenterOnCellTeleportHook::func = SKSE::GetTrampoline().write_call<5>(centerOnCell.address(), CenterOnCellTeleportHook::Thunk);
+		Hooks::RedirectCall(CenterOnCellTeleportHook::func, centerOnCell.address(), CenterOnCellTeleportHook::Thunk);
 		static LoadingScreenSink loadingScreen;
 		RE::UI::GetSingleton()->AddEventSink<RE::MenuOpenCloseEvent>(&loadingScreen);
 		REL::Relocation<std::uintptr_t> autosave{ REL::RelocationID(39366, 40438), REL::Relocate(0x897, 0x927) };
 		Hooks::RequireCall(autosave.address(), REL::RelocationID(34859, 35769), "travel: autosave");
-		TravelAutosaveHook::func = SKSE::GetTrampoline().write_call<5>(autosave.address(), TravelAutosaveHook::Thunk);
+		Hooks::RedirectCall(TravelAutosaveHook::func, autosave.address(), TravelAutosaveHook::Thunk);
 		const REL::RelocationID         kWaitForLoads(73972, 75708);
 		REL::Relocation<std::uintptr_t> waitForLoads{ REL::RelocationID(39366, 40438), REL::Relocate(0x822, 0x8B2) };
 		REL::Relocation<std::uintptr_t> closeLoadScreen{ REL::RelocationID(39366, 40438), REL::Relocate(0x8C3, 0x952) };
 		const auto                      requireCall = [](std::uintptr_t a_site, REL::RelocationID a_id) { Hooks::RequireCall(a_site, a_id, std::format("travel: call to ID {}", a_id.id())); };
 		requireCall(waitForLoads.address(), kWaitForLoads);
-		WaitForLoadsHook::func = SKSE::GetTrampoline().write_call<5>(waitForLoads.address(), WaitForLoadsHook::Thunk);
+		Hooks::RedirectCall(WaitForLoadsHook::func, waitForLoads.address(), WaitForLoadsHook::Thunk);
 		{
 			const REL::RelocationID         kWaitForPathing(29619, 30451);
 			REL::Relocation<std::uintptr_t> inSite{ REL::RelocationID(13171, 13316), REL::Relocate(0x64F, 0x7E5) };
 			requireCall(inSite.address(), kWaitForPathing);
-			PathingWaitHook::func = SKSE::GetTrampoline().write_call<5>(inSite.address(), PathingWaitHook::Thunk);
+			Hooks::RedirectCall(PathingWaitHook::func, inSite.address(), PathingWaitHook::Thunk);
 			// On SE the walk out ends with a jump to it, not a call.
 			REL::Relocation<std::uintptr_t> outSite{ REL::RelocationID(13172, 13317), REL::Relocate(0x5FF, 0x781) };
 			if (REL::Module::IsAE()) {
 				requireCall(outSite.address(), kWaitForPathing);
-				PathingWaitHook::func = SKSE::GetTrampoline().write_call<5>(outSite.address(), PathingWaitHook::Thunk);
+				Hooks::RedirectCall(PathingWaitHook::func, outSite.address(), PathingWaitHook::Thunk);
 			} else {
 				const auto* code = reinterpret_cast<const std::uint8_t*>(outSite.address());
 				Hooks::Require(code[0] == 0xE9 && outSite.address() + 5 + *reinterpret_cast<const std::int32_t*>(code + 1) == kWaitForPathing.address(),
@@ -1076,30 +1076,30 @@ namespace Portal::Travel
 		for (const auto offset : REL::Relocate(std::array{ 0x544, 0x579 }, std::array{ 0x6CB, 0x700 })) {
 			REL::Relocation<std::uintptr_t> interiorWait{ REL::RelocationID(13171, 13316), offset };
 			requireCall(interiorWait.address(), kWaitForLoads);
-			InteriorLoadWaitHook::func = SKSE::GetTrampoline().write_call<5>(interiorWait.address(), InteriorLoadWaitHook::Thunk);
+			Hooks::RedirectCall(InteriorLoadWaitHook::func, interiorWait.address(), InteriorLoadWaitHook::Thunk);
 		}
 		for (const auto offset : REL::Relocate(std::array{ 0x402, 0x437 }, std::array{ 0x4A0, 0x4D5 })) {
 			REL::Relocation<std::uintptr_t> gridWait{ REL::RelocationID(13172, 13317), offset };
 			requireCall(gridWait.address(), kWaitForLoads);
-			GridLoadWaitHook::func = SKSE::GetTrampoline().write_call<5>(gridWait.address(), GridLoadWaitHook::Thunk);
+			Hooks::RedirectCall(GridLoadWaitHook::func, gridWait.address(), GridLoadWaitHook::Thunk);
 		}
 		REL::Relocation<std::uintptr_t> collector{ RE::GarbageCollector::VTABLE[0] };
-		DeletionsHook::func = collector.write_vfunc(0x1, DeletionsHook::Thunk);
+		Hooks::RedirectVfunc(DeletionsHook::func, collector.address(), 0x1, DeletionsHook::Thunk);
 		requireCall(closeLoadScreen.address(), REL::RelocationID(13214, 13363));
-		CloseLoadScreenHook::func = SKSE::GetTrampoline().write_call<5>(closeLoadScreen.address(), CloseLoadScreenHook::Thunk);
+		Hooks::RedirectCall(CloseLoadScreenHook::func, closeLoadScreen.address(), CloseLoadScreenHook::Thunk);
 		REL::Relocation<std::uintptr_t> endOfFrame{ REL::RelocationID(35565, 36564), Hooks::Offset(0x5E8, 0xAA8, 0xAAD, 0xABF) };
 		requireCall(endOfFrame.address(), REL::RelocationID(34554, 35409));
-		EndOfFrameHook::func = SKSE::GetTrampoline().write_call<5>(endOfFrame.address(), EndOfFrameHook::Thunk);
+		Hooks::RedirectCall(EndOfFrameHook::func, endOfFrame.address(), EndOfFrameHook::Thunk);
 		const REL::RelocationID         kUpdateLights(99701, 106335);
 		REL::Relocation<std::uintptr_t> teleportLights{ REL::RelocationID(39657, 40744), REL::Relocate(0x3DC, 0x3D2) };
 		REL::Relocation<std::uintptr_t> frameLights{ REL::RelocationID(99703, 106337), REL::Relocate(0x2B, 0x2B) };
 		requireCall(teleportLights.address(), kUpdateLights);
 		requireCall(frameLights.address(), kUpdateLights);
-		TeleportLightsHook::func = SKSE::GetTrampoline().write_call<5>(teleportLights.address(), TeleportLightsHook::Thunk);
-		FrameLightsHook::func = SKSE::GetTrampoline().write_call<5>(frameLights.address(), FrameLightsHook::Thunk);
+		Hooks::RedirectCall(TeleportLightsHook::func, teleportLights.address(), TeleportLightsHook::Thunk);
+		Hooks::RedirectCall(FrameLightsHook::func, frameLights.address(), FrameLightsHook::Thunk);
 		REL::Relocation<std::uintptr_t> extraFrame{ REL::RelocationID(13171, 13316), REL::Relocate(0x24C, 0x273) };
 		requireCall(extraFrame.address(), REL::RelocationID(35556, 36555));
-		ExtraFrameHook::func = SKSE::GetTrampoline().write_call<5>(extraFrame.address(), ExtraFrameHook::Thunk);
+		Hooks::RedirectCall(ExtraFrameHook::func, extraFrame.address(), ExtraFrameHook::Thunk);
 	}
 
 	bool Crossing()

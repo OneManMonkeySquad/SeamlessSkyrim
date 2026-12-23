@@ -294,8 +294,8 @@ namespace Portal::StreetLOD
 		const std::array<std::uint8_t, 8> kTesWorldCode{ 0x48, 0x8B, 0x81, std::uint8_t(tes1130 ? 0x48 : 0x40), 0x01, 0x00, 0x00, 0xC3 };
 		Hooks::Require(std::memcmp(reinterpret_cast<const void*>(tesWorld.address()), kTesWorldCode.data(), kTesWorldCode.size()) == 0, "street LOD: TES's worldspace getter");
 		auto& trampoline = SKSE::GetTrampoline();
-		WorldspaceHook::func = trampoline.write_call<5>(worldSite.address(), WorldspaceHook::Thunk);
-		UpdateHook::func = trampoline.write_call<5>(updateSite.address(), UpdateHook::Thunk);
+		Hooks::RedirectCall(WorldspaceHook::func, worldSite.address(), WorldspaceHook::Thunk);
+		Hooks::RedirectCall(UpdateHook::func, updateSite.address(), UpdateHook::Thunk);
 		{
 			// Its callers may count on every register but rax staying as it was (the original
 			// touches no other), so the C++ replacement is called through a stub keeping them.
@@ -315,11 +315,11 @@ namespace Portal::StreetLOD
 			trampoline.write_branch<5>(tesWorld.address(), reinterpret_cast<std::uintptr_t>(code));
 		}
 		for (const auto& site : allSites) {
-			PlaceAroundAllHook::func = trampoline.write_call<5>(site.address(), PlaceAroundAllHook::Thunk);
+			Hooks::RedirectCall(PlaceAroundAllHook::func, site.address(), PlaceAroundAllHook::Thunk);
 		}
 		for (const auto& site : placeSites) {
 			// The engine's function at each site (checked above), whichever write returns it.
-			PlaceAroundHook::func = trampoline.write_call<5>(site.address(), PlaceAroundHook::Thunk);
+			Hooks::RedirectCall(PlaceAroundHook::func, site.address(), PlaceAroundHook::Thunk);
 		}
 		logger::info("street LOD: installed");
 	}

@@ -340,16 +340,16 @@ namespace Portal::CameraLimit
 	void Install()
 	{
 		REL::Relocation<std::uintptr_t> thirdPerson{ RE::VTABLE_ThirdPersonState[0] };
-		UpdateHook<0>::func = thirdPerson.write_vfunc(0x3, UpdateHook<0>::Thunk);
+		Hooks::RedirectVfunc(UpdateHook<0>::func, thirdPerson.address(), 0x3, UpdateHook<0>::Thunk);
 		REL::Relocation<std::uintptr_t> horse{ RE::VTABLE_HorseCameraState[0] };
-		UpdateHook<1>::func = horse.write_vfunc(0x3, UpdateHook<1>::Thunk);
+		Hooks::RedirectVfunc(UpdateHook<1>::func, horse.address(), 0x3, UpdateHook<1>::Thunk);
 		REL::Relocation<std::uintptr_t> dragon{ RE::VTABLE_DragonCameraState[0] };
-		UpdateHook<2>::func = dragon.write_vfunc(0x3, UpdateHook<2>::Thunk);
+		Hooks::RedirectVfunc(UpdateHook<2>::func, dragon.address(), 0x3, UpdateHook<2>::Thunk);
 		REL::Relocation<std::uintptr_t> firstPerson{ RE::VTABLE_FirstPersonState[0] };
-		FirstPersonHook::func = firstPerson.write_vfunc(0x3, FirstPersonHook::Thunk);
+		Hooks::RedirectVfunc(FirstPersonHook::func, firstPerson.address(), 0x3, FirstPersonHook::Thunk);
 		REL::Relocation<std::uintptr_t> castSite{ REL::RelocationID(32270, 33007), REL::Relocate(0x1CB, 0x1CF) };
 		Hooks::RequireCall(castSite.address(), REL::RelocationID(60554, 61402), "camera: the third-person camera's collision cast");
-		CameraCastHook::func = SKSE::GetTrampoline().write_call<5>(castSite.address(), CameraCastHook::Thunk);
+		Hooks::RedirectCall(CameraCastHook::func, castSite.address(), CameraCastHook::Thunk);
 	}
 
 	void SetMergedRoom(const RE::NiPoint3& a_center, const RE::NiPoint3& a_inward, float a_halfWidth, float a_halfHeight, const std::vector<RE::TESObjectCELL*>& a_cells,

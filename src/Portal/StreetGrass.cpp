@@ -110,14 +110,17 @@ namespace Portal::StreetGrass
 	{
 		REL::Relocation<std::uintptr_t> site{ REL::RelocationID(13171, 13316), REL::Relocate(0x269, 0x347) };
 		Hooks::RequireCall(site.address(), REL::RelocationID(13191, 15375), "portal: grass taken off on walking in");
-		GrassOffHook::func = REL::Module::IsAE() ? SKSE::GetTrampoline().write_call<5>(site.address(), GrassOffHook::Cell) :
-		                                           SKSE::GetTrampoline().write_call<5>(site.address(), GrassOffHook::Grid);
+		if (REL::Module::IsAE()) {
+			Hooks::RedirectCall(GrassOffHook::func, site.address(), GrassOffHook::Cell);
+		} else {
+			Hooks::RedirectCall(GrassOffHook::func, site.address(), GrassOffHook::Grid);
+		}
 		REL::Relocation<std::uintptr_t> off{ REL::RelocationID(39657, 40744), REL::Relocate(0x1B7, 0x1B4) };
 		REL::Relocation<std::uintptr_t> grow{ REL::RelocationID(13190, 13335), 0xD0 };
 		Hooks::RequireCall(off.address(), REL::RelocationID(13191, 13336), "portal: grass taken off on arriving outdoors");
 		Hooks::RequireCall(grow.address(), REL::RelocationID(13137, 13277), "portal: grass grown on arriving outdoors");
-		RegrowHook::off = SKSE::GetTrampoline().write_call<5>(off.address(), RegrowHook::Off);
-		RegrowHook::grow = SKSE::GetTrampoline().write_call<5>(grow.address(), RegrowHook::Grow);
+		Hooks::RedirectCall(RegrowHook::off, off.address(), RegrowHook::Off);
+		Hooks::RedirectCall(RegrowHook::grow, grow.address(), RegrowHook::Grow);
 		// TES::Update, for a cell come into the grid's range: the street's too, when the grid was still
 		// where the player was last outdoors.
 		REL::Relocation<std::uintptr_t> inRange{ REL::RelocationID(13148, 13288), Hooks::Offset(0x90F, 0xB66, 0xB66, 0x9FA) };

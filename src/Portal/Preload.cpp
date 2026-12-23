@@ -147,7 +147,7 @@ namespace Portal::Preload
 	{
 		const REL::Relocation<std::uintptr_t> site{ REL::RelocationID(43539, 44765), 0x5A };
 		Hooks::RequireCall(site.address(), REL::RelocationID(29844, 30660), "portal: a fight's search for doors");
-		SearchDoorsHook::func = SKSE::GetTrampoline().write_call<5>(site.address(), SearchDoorsHook::Thunk);
+		Hooks::RedirectCall(SearchDoorsHook::func, site.address(), SearchDoorsHook::Thunk);
 	}
 
 	bool Reading(const RE::TESObjectCELL* a_cell)

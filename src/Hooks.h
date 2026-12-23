@@ -135,11 +135,41 @@ namespace Hooks
 		RequireTarget(reinterpret_cast<const std::uintptr_t*>(a_vtable)[a_index], a_function, a_what);
 	}
 
+	// Redirects a call or a vtable slot to a_thunk, with what it led to stored in a_original first.
+	// CommonLib's write_call and write_vfunc return that instead, for the caller to store once the
+	// thunk is live: the hooks go in while the main menu is loading and the game's other threads run,
+	// and one that came through in between called a null original (a crash at startup).
+	template <class Original>
+	void StoreOriginal(Original& a_original, std::uintptr_t a_target)
+	{
+		if constexpr (std::is_pointer_v<Original>) {
+			a_original = reinterpret_cast<Original>(a_target);
+		} else {
+			a_original = a_target;
+		}
+	}
+
+	// The call at a_site checked before (RequireCall).
+	template <class Original, class F>
+	void RedirectCall(Original& a_original, std::uintptr_t a_site, F a_thunk)
+	{
+		StoreOriginal(a_original, a_site + 5 + *reinterpret_cast<const std::int32_t*>(a_site + 1));
+		SKSE::GetTrampoline().write_call<5>(a_site, a_thunk);
+	}
+
+	template <class Original, class F>
+	void RedirectVfunc(Original& a_original, std::uintptr_t a_vtable, std::size_t a_index, F a_thunk)
+	{
+		StoreOriginal(a_original, reinterpret_cast<const std::uintptr_t*>(a_vtable)[a_index]);
+		REL::Relocation<std::uintptr_t>(a_vtable).write_vfunc(a_index, a_thunk);
+	}
+
 	// A function taken over at its entry: a_entry, its first instructions (whole ones, at least five
 	// bytes, none relative to where it stands), run from a stub that continues behind them. The stub
-	// is what the hook calls for the function itself.
+	// is what the hook calls for the function itself, stored in a_original before the hook is live
+	// (as in RedirectCall).
 	template <class F>
-	F* AtEntry(REL::RelocationID a_function, std::span<const std::uint8_t> a_entry, F* a_thunk, std::string_view a_what)
+	void AtEntry(F*& a_original, REL::RelocationID a_function, std::span<const std::uint8_t> a_entry, std::type_identity_t<F>* a_thunk, std::string_view a_what)
 	{
 		const REL::Relocation<std::uintptr_t> target{ a_function };
 		Hooks::Require(std::memcmp(reinterpret_cast<const void*>(target.address()), a_entry.data(), a_entry.size()) == 0, a_what);
@@ -150,7 +180,7 @@ namespace Hooks
 		std::memcpy(stub + a_entry.size(), jump, sizeof(jump));
 		const std::uintptr_t resume = target.address() + a_entry.size();
 		std::memcpy(stub + a_entry.size() + sizeof(jump), &resume, sizeof(resume));
+		a_original = reinterpret_cast<F*>(stub);
 		trampoline.write_branch<5>(target.address(), a_thunk);
-		return reinterpret_cast<F*>(stub);
 	}
 }

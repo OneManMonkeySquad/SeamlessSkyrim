@@ -230,7 +230,7 @@ namespace
 		Hooks::RequireCall(firstCall, getWorldSpace, "native backend: street sun (1)");
 		Hooks::RequireCall(secondCall, getWorldSpace, "native backend: street sun (2)");
 		auto& trampoline = SKSE::GetTrampoline();
-		SunWorldSpaceHook::func = trampoline.write_call<5>(firstCall, SunWorldSpaceHook::Thunk);
+		Hooks::RedirectCall(SunWorldSpaceHook::func, firstCall, SunWorldSpaceHook::Thunk);
 		trampoline.write_call<5>(secondCall, SunWorldSpaceHook::Thunk);
 		REL::safe_fill(interiorJump, REL::NOP, 2);
 		streetSunHooked = true;
@@ -463,10 +463,10 @@ namespace Render::Native
 		InstallStreetSunHooks();
 		REL::Relocation<std::uintptr_t> site{ REL::RelocationID(100520, 107245), REL::Relocate(0xC37, 0xD26) };
 		Hooks::RequireCall(site.address(), REL::RelocationID(98984, 105637), "native backend: SSAO composite's fog");
-		CompositeFogHook::func = SKSE::GetTrampoline().write_call<5>(site.address(), CompositeFogHook::Thunk);
+		Hooks::RedirectCall(CompositeFogHook::func, site.address(), CompositeFogHook::Thunk);
 		REL::Relocation<std::uintptr_t> snowSite{ REL::RelocationID(100424, 107142), REL::Relocate(0x1F0, 0x21D) };
 		Hooks::RequireCall(snowSite.address(), REL::RelocationID(100537, 107267), "native backend: snow's subsurface scattering");
-		SnowSSSHook::func = SKSE::GetTrampoline().write_call<5>(snowSite.address(), SnowSSSHook::Thunk);
+		Hooks::RedirectCall(SnowSSSHook::func, snowSite.address(), SnowSSSHook::Thunk);
 	}
 
 	void SetMergedFog(const float* a_fog)

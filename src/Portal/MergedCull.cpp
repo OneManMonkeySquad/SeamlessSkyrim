@@ -866,22 +866,22 @@ namespace Portal::MergedCull
 	{
 		REL::Relocation<std::uintptr_t> vtable{ REL::RelocationID(287733, 238170) };
 		Hooks::RequireVfunc(vtable.address(), 0x34, REL::RelocationID(74147, 75886), "portal: BSMultiBoundRoom's OnVisible (ID 75886)");
-		RoomCullHook::func = vtable.write_vfunc(0x34, RoomCullHook::Thunk);
+		Hooks::RedirectVfunc(RoomCullHook::func, vtable.address(), 0x34, RoomCullHook::Thunk);
 		REL::Relocation<std::uintptr_t> groupsVtable{ REL::RelocationID(287975, 238363) }, boxVtable{ REL::RelocationID(232112, 188239) };
 		Hooks::RequireVfunc(groupsVtable.address(), 0x34, REL::RelocationID(74602, 76330), "portal: grass and distant trees' OnVisible (ID 76330)");
 		Hooks::RequireVfunc(boxVtable.address(), 0x29, REL::RelocationID(74179, 75915), "portal: a group's box against the view (ID 75915)");
-		GroupsCullHook::func = groupsVtable.write_vfunc(0x34, GroupsCullHook::Thunk);
-		GroupBoxHook::func = boxVtable.write_vfunc(0x29, GroupBoxHook::Thunk);
+		Hooks::RedirectVfunc(GroupsCullHook::func, groupsVtable.address(), 0x34, GroupsCullHook::Thunk);
+		Hooks::RedirectVfunc(GroupBoxHook::func, boxVtable.address(), 0x29, GroupBoxHook::Thunk);
 		// BSCullingProcess's and BSGeometryListCullingProcess's (the main view's, ID 415022) share it.
 		for (const auto vtableId : { REL::RelocationID(288074, 238422), REL::RelocationID(242858, 196460) }) {
 			REL::Relocation<std::uintptr_t> processVtable{ vtableId };
 			Hooks::RequireVfunc(processVtable.address(), 0x16, REL::RelocationID(74804, 76553),
 				std::format("portal: a culling process's Process (vtable ID {}, ID 76553)", vtableId.id()));
-			ProcessHook::func = processVtable.write_vfunc(0x16, ProcessHook::Thunk);
+			Hooks::RedirectVfunc(ProcessHook::func, processVtable.address(), 0x16, ProcessHook::Thunk);
 		}
 		REL::Relocation<std::uintptr_t> parabolicVtable{ REL::RelocationID(305922, 255528) };
 		Hooks::RequireVfunc(parabolicVtable.address(), 0x16, REL::RelocationID(101597, 108600), "portal: a round lamp's culling process's Process (ID 108600)");
-		ParabolicProcessHook::func = parabolicVtable.write_vfunc(0x16, ParabolicProcessHook::Thunk);
+		Hooks::RedirectVfunc(ParabolicProcessHook::func, parabolicVtable.address(), 0x16, ParabolicProcessHook::Thunk);
 	}
 
 	void Set(std::vector<Room> a_rooms)

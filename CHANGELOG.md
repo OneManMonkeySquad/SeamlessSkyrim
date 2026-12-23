@@ -15,6 +15,7 @@
 - No picture standing still for a moment as you walk through a door or a city gate (Open Shaders).
 - No river water standing in basements and other low rooms (Alvor's house in Riverwood; without
   Community Shaders).
+- No rare crash while the game is starting, just before the main menu.
 
 ## 0.16.0
 

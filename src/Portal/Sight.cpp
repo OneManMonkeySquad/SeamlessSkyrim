@@ -529,7 +529,7 @@ namespace
 			return original(a_from, a_to, a_disabledToo, a_anySpace);
 		}
 
-		static void Install() { original = Hooks::AtEntry(REL::RelocationID(19397, 19824), kEntry, Thunk, "sight: the distance between two references"); }
+		static void Install() { Hooks::AtEntry(original, REL::RelocationID(19397, 19824), kEntry, Thunk, "sight: the distance between two references"); }
 		static inline float (*original)(RE::TESObjectREFR*, RE::TESObjectREFR*, bool, bool) = nullptr;
 	};
 
@@ -558,7 +558,7 @@ namespace
 			return a_out;
 		}
 
-		static void Install() { original = Hooks::AtEntry(REL::RelocationID(19357, 19784), kEntry, Thunk, "sight: where a reference is"); }
+		static void Install() { Hooks::AtEntry(original, REL::RelocationID(19357, 19784), kEntry, Thunk, "sight: where a reference is"); }
 		static inline RE::BGSWorldLocation* (*original)(RE::TESObjectREFR*, RE::BGSWorldLocation*) = nullptr;
 	};
 
@@ -586,7 +586,7 @@ namespace
 			return &doorway;
 		}
 
-		static void Install() { original = Hooks::AtEntry(REL::RelocationID(43542, 44768), kEntry, Thunk, "sight: where a fight searches"); }
+		static void Install() { Hooks::AtEntry(original, REL::RelocationID(43542, 44768), kEntry, Thunk, "sight: where a fight searches"); }
 		static inline RE::CombatSearchLocation* (*original)(RE::CombatGroup*, RE::Actor*, std::uint32_t, float) = nullptr;
 	};
 
@@ -598,7 +598,7 @@ namespace
 
 		static bool Thunk(void* a_search, RE::Actor* a_fighter) { return !chase && original(a_search, a_fighter); }
 
-		static void Install() { original = Hooks::AtEntry(REL::RelocationID(48535, 49519), kEntry, Thunk, "sight: whether a place is searched"); }
+		static void Install() { Hooks::AtEntry(original, REL::RelocationID(48535, 49519), kEntry, Thunk, "sight: whether a place is searched"); }
 		static inline bool (*original)(void*, RE::Actor*) = nullptr;
 	};
 
@@ -683,19 +683,19 @@ namespace Portal::Sight
 			Hooks::RequireCall(at.address(), a_callee, a_what);
 			return at.address();
 		};
-		DetectionHook::func = trampoline.write_call<5>(site(requests, 0x526, 0x67B, detection, "sight: detection"), DetectionHook::Thunk);
+		Hooks::RedirectCall(DetectionHook::func, site(requests, 0x526, 0x67B, detection, "sight: detection"), DetectionHook::Thunk);
 		// One hook for both calls: they lead to the same function.
 		const auto distance = REL::RelocationID(18132, 18517);
-		FarHook::func = trampoline.write_call<5>(site(requests, 0x3B4, 0x4FD, distance, "sight: an observer far from the player"), FarHook::Thunk);
+		Hooks::RedirectCall(FarHook::func, site(requests, 0x3B4, 0x4FD, distance, "sight: an observer far from the player"), FarHook::Thunk);
 		trampoline.write_call<5>(site(requests, 0x3D7, 0x520, distance, "sight: an observer far from its target"), FarHook::Thunk);
 		DistanceHook::Install();
 		WhereHook::Install();
 		SearchHook::Install();
 		SearchedHook::Install();
-		AngleHook::func = trampoline.write_call<5>(site(detection, 0x217, Hooks::Offset(0, 0x217, 0x217, 0x220), REL::RelocationID(36757, 37773), "sight: a target's angle"), AngleHook::Thunk);
+		Hooks::RedirectCall(AngleHook::func, site(detection, 0x217, Hooks::Offset(0, 0x217, 0x217, 0x220), REL::RelocationID(36757, 37773), "sight: a target's angle"), AngleHook::Thunk);
 		const auto boundary = REL::RelocationID(46067, 47331);
 		const auto fight = [&](REL::RelocationID a_function, std::ptrdiff_t a_se, std::ptrdiff_t a_ae) {
-			BoundaryHook::func = trampoline.write_call<5>(site(a_function, a_se, a_ae, boundary, "sight: a combat boundary"), BoundaryHook::Thunk);
+			Hooks::RedirectCall(BoundaryHook::func, site(a_function, a_se, a_ae, boundary, "sight: a combat boundary"), BoundaryHook::Thunk);
 		};
 		fight(REL::RelocationID(32471, 33218), 0x149, 0x121);
 		fight(REL::RelocationID(45922, 47195), 0x616, 0x557);
@@ -705,7 +705,7 @@ namespace Portal::Sight
 			// Its copy of ID 47196, inlined.
 			fight(REL::RelocationID(45922, 47195), 0x2F6, 0);
 		}
-		SightHook::func = trampoline.write_call<5>(site(detection, 0x29C, Hooks::Offset(0, 0x297, 0x297, 0x2A0), REL::RelocationID(36752, 37768), "sight: line of sight"), SightHook::Thunk);
+		Hooks::RedirectCall(SightHook::func, site(detection, 0x29C, Hooks::Offset(0, 0x297, 0x297, 0x2A0), REL::RelocationID(36752, 37768), "sight: line of sight"), SightHook::Thunk);
 	}
 
 	void Update(const std::vector<Doorway>& a_doorways)

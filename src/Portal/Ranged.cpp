@@ -421,24 +421,24 @@ namespace Portal::Ranged
 			return at.address();
 		};
 		const auto updateCombat = REL::RelocationID(37612, 38565);
-		UpdateHook<0>::func = trampoline.write_call<5>(site(updateCombat, REL::Relocate(0x1CD, 0x1D2), REL::RelocationID(32470, 33217), "ranged: a fight's update"), UpdateHook<0>::Thunk);
-		UpdateHook<1>::func = trampoline.write_call<5>(site(updateCombat, REL::Relocate(0x1D4, 0x1D9), REL::RelocationID(32471, 33218), "ranged: a fight's update without aim"), UpdateHook<1>::Thunk);
+		Hooks::RedirectCall(UpdateHook<0>::func, site(updateCombat, REL::Relocate(0x1CD, 0x1D2), REL::RelocationID(32470, 33217), "ranged: a fight's update"), UpdateHook<0>::Thunk);
+		Hooks::RedirectCall(UpdateHook<1>::func, site(updateCombat, REL::Relocate(0x1D4, 0x1D9), REL::RelocationID(32471, 33218), "ranged: a fight's update without aim"), UpdateHook<1>::Thunk);
 
-		AimPointHook::original = Hooks::AtEntry(REL::RelocationID(46021, 47282), AimPointHook::kEntry, AimPointHook::Thunk, "ranged: the point aimed at");
-		PredictHook::original = Hooks::AtEntry(REL::RelocationID(46045, 47309), PredictHook::kEntry, PredictHook::Thunk, "ranged: a predicted position");
+		Hooks::AtEntry(AimPointHook::original, REL::RelocationID(46021, 47282), AimPointHook::kEntry, AimPointHook::Thunk, "ranged: the point aimed at");
+		Hooks::AtEntry(PredictHook::original, REL::RelocationID(46045, 47309), PredictHook::kEntry, PredictHook::Thunk, "ranged: a predicted position");
 		const auto predict = REL::RelocationID(46045, 47309);
 		const auto solve = REL::RelocationID(43174, 44396);
-		LeadHook::func = trampoline.write_call<5>(site(solve, REL::Relocate(0x3CF, 0x381), predict, "ranged: the aim's lead"), LeadHook::Thunk);
-		SolveHook::func = trampoline.write_call<5>(site(REL::RelocationID(43162, 44384), REL::Relocate(0x103, 0x97), solve, "ranged: the aim solution"), SolveHook::Thunk);
-		LaunchOffsetHook::func = trampoline.write_call<5>(site(REL::RelocationID(43175, 44397), Hooks::Offset(0x3B, 0x2C, 0x2C, 0x3B), REL::RelocationID(43176, 44398), "ranged: the aim's launch point"), LaunchOffsetHook::Thunk);
+		Hooks::RedirectCall(LeadHook::func, site(solve, REL::Relocate(0x3CF, 0x381), predict, "ranged: the aim's lead"), LeadHook::Thunk);
+		Hooks::RedirectCall(SolveHook::func, site(REL::RelocationID(43162, 44384), REL::Relocate(0x103, 0x97), solve, "ranged: the aim solution"), SolveHook::Thunk);
+		Hooks::RedirectCall(LaunchOffsetHook::func, site(REL::RelocationID(43175, 44397), Hooks::Offset(0x3B, 0x2C, 0x2C, 0x3B), REL::RelocationID(43176, 44398), "ranged: the aim's launch point"), LaunchOffsetHook::Thunk);
 		const auto clearToFire = REL::RelocationID(43167, 44389);
-		ClearHook<0>::func = trampoline.write_call<5>(site(REL::RelocationID(43164, 44386), REL::Relocate(0x236, 0x1A9), clearToFire, "ranged: clear to let go"), ClearHook<0>::Thunk);
-		ClearHook<1>::func = trampoline.write_call<5>(site(REL::RelocationID(43166, 44388), Hooks::Offset(0x274, 0x1E6, 0x1E6, 0x1F5), clearToFire, "ranged: clear to draw"), ClearHook<1>::Thunk);
-		RangeHook::func = trampoline.write_call<5>(site(REL::RelocationID(48472, 49464), REL::Relocate(0x26E, 0x20D), REL::RelocationID(32513, 33262), "ranged: the range kept"), RangeHook::Thunk);
-		RangeWalkHook::func = trampoline.write_call<5>(site(REL::RelocationID(48473, 49465), REL::Relocate(0x1A5, 0x181), REL::RelocationID(46075, 47339), "ranged: the walk to the range kept"), RangeWalkHook::Thunk);
+		Hooks::RedirectCall(ClearHook<0>::func, site(REL::RelocationID(43164, 44386), REL::Relocate(0x236, 0x1A9), clearToFire, "ranged: clear to let go"), ClearHook<0>::Thunk);
+		Hooks::RedirectCall(ClearHook<1>::func, site(REL::RelocationID(43166, 44388), Hooks::Offset(0x274, 0x1E6, 0x1E6, 0x1F5), clearToFire, "ranged: clear to draw"), ClearHook<1>::Thunk);
+		Hooks::RedirectCall(RangeHook::func, site(REL::RelocationID(48472, 49464), REL::Relocate(0x26E, 0x20D), REL::RelocationID(32513, 33262), "ranged: the range kept"), RangeHook::Thunk);
+		Hooks::RedirectCall(RangeWalkHook::func, site(REL::RelocationID(48473, 49465), REL::Relocate(0x1A5, 0x181), REL::RelocationID(46075, 47339), "ranged: the walk to the range kept"), RangeWalkHook::Thunk);
 
 		REL::Relocation<std::uintptr_t> cover{ RE::VTABLE_CombatBehaviorTreeCreateContextNode_CombatBehaviorContextCover_[0] };
-		CoverHook::func = cover.write_vfunc(0x2, CoverHook::Thunk);
+		Hooks::RedirectVfunc(CoverHook::func, cover.address(), 0x2, CoverHook::Thunk);
 
 		// call qword ptr [rax+0x500], made a call to ArrowHook and a nop.
 		{
@@ -448,11 +448,11 @@ namespace Portal::Ranged
 			(void)trampoline.write_call<5>(at.address(), ArrowHook::Thunk);
 			REL::safe_write(at.address() + 5, std::uint8_t{ 0x90 });
 		}
-		SpellHook::func = trampoline.write_call<5>(site(REL::RelocationID(33632, 34410), Hooks::Offset(0x158, 0x160, 0x160, 0x16E), REL::RelocationID(33667, 34447), "ranged: where a spell finds its targets"), SpellHook::Thunk);
+		Hooks::RedirectCall(SpellHook::func, site(REL::RelocationID(33632, 34410), Hooks::Offset(0x158, 0x160, 0x160, 0x16E), REL::RelocationID(33667, 34447), "ranged: where a spell finds its targets"), SpellHook::Thunk);
 
 		const auto launch = REL::RelocationID(33670, 34450);
-		CastHook<0>::func = trampoline.write_call<5>(site(REL::RelocationID(33622, 34400), REL::Relocate(0x85, 0x85), launch, "ranged: a spell's launch in its caster's update"), CastHook<0>::Thunk);
-		CastHook<1>::func = trampoline.write_call<5>(site(REL::RelocationID(33632, 34410), Hooks::Offset(0x115, 0x11D, 0x11D, 0x11E), launch, "ranged: a spell's launch on finding its targets"), CastHook<1>::Thunk);
+		Hooks::RedirectCall(CastHook<0>::func, site(REL::RelocationID(33622, 34400), REL::Relocate(0x85, 0x85), launch, "ranged: a spell's launch in its caster's update"), CastHook<0>::Thunk);
+		Hooks::RedirectCall(CastHook<1>::func, site(REL::RelocationID(33632, 34410), Hooks::Offset(0x115, 0x11D, 0x11D, 0x11E), launch, "ranged: a spell's launch on finding its targets"), CastHook<1>::Thunk);
 		// call qword ptr [rax+0x8B8], made a call to OriginHook and a nop.
 		{
 			static constexpr std::array<std::uint8_t, 6> kCall{ 0xFF, 0x90, 0xB8, 0x08, 0x00, 0x00 };
@@ -461,7 +461,7 @@ namespace Portal::Ranged
 			(void)trampoline.write_call<5>(at.address(), OriginHook::Thunk);
 			REL::safe_write(at.address() + 5, std::uint8_t{ 0x90 });
 		}
-		LaunchHook::func = trampoline.write_call<5>(site(REL::RelocationID(33672, 34452), Hooks::Offset(0x377, 0x354, 0x354, 0x354), REL::RelocationID(42928, 44108), "ranged: a spell's projectile launched"), LaunchHook::Thunk);
+		Hooks::RedirectCall(LaunchHook::func, site(REL::RelocationID(33672, 34452), Hooks::Offset(0x377, 0x354, 0x354, 0x354), REL::RelocationID(42928, 44108), "ranged: a spell's projectile launched"), LaunchHook::Thunk);
 	}
 
 	bool Shoots(RE::Actor* a_actor)

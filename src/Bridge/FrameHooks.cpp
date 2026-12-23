@@ -1,6 +1,7 @@
 #include "Bridge/ActorTrace.h"
 #include "Bridge/FrameHooks.h"
 
+#include "Hooks.h"
 #include "Paths.h"
 
 #include "Bridge/AgentMode.h"
@@ -679,7 +680,7 @@ namespace FrameHooks
 			return;
 		}
 		REL::Relocation<std::uintptr_t> vtable{ RE::VTABLE_PlayerCharacter[0] };
-		PlayerUpdateHook::func = vtable.write_vfunc(0xAD, PlayerUpdateHook::Thunk);
+		Hooks::RedirectVfunc(PlayerUpdateHook::func, vtable.address(), 0xAD, PlayerUpdateHook::Thunk);
 		// Only when something needs it (agent screenshots, portal compositing): installed during
 		// normal play, the Present hook sat next to CS's frame-generation proxy and the image came
 		// out blurred/doubled even with portals off.
