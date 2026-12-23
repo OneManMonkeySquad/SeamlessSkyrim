@@ -2,6 +2,8 @@
 
 ## Latest
 
+## 0.17.0
+
 - **Enemies follow you through a door from farther away**, also when you go on inside without waiting
   for them, archers and mages included (Fort Greymoor).
 - Archers outside keep shooting after you have gone in and come out again, instead of standing there
