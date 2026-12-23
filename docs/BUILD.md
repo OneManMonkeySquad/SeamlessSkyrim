@@ -418,7 +418,7 @@ Diagnostics:
   and attached again, as before; `{keepGate: false}`: through a city gate the side left is detached
   and purged, as before (also `[Portals] bKeepStreetOnEntry=0`, `bKeepGateSide=0` in the ini, not
   listed in the shipped one); for timing both ways in one session (two launches differ by more
-  than the change does). `{moveLights: false}`: lights are made anew at each crossing. `{keepInterior: false}`: the
+  than the change does). `{deferDeletions: false}`: through a city gate the people left are deleted in the crossing's frame. `{moveLights: false}`: lights are made anew at each crossing. `{keepInterior: false}`: the
   interior is detached and attached again at each crossing. `{moveBodies: true}`: the move of a
   street or room updates its people's bone bodies as before. `{skipAttached: false}`: on the first
   walk out after a load the grid attaches the street's cells a second time, as before.

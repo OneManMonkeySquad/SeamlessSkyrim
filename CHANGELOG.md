@@ -14,6 +14,8 @@
   light and with their shadows.
 - **No crash or freeze on the first step into some interiors** (Skybound Watch).
 - **No crash on walking out of a house** near smoke, fire or other effects (Battle-Born Farm).
+- Shorter hitch on walking through a city gate: Whiterun's about 45 ms on the way out (was 85) and
+  75 on the way in (was 90).
 - No freeze on walking out of Labyrinthian.
 - Doors you couldn't get through although they stood open now let you through (High Hrothgar's
   courtyard, ship cabins).

@@ -429,6 +429,37 @@ namespace
 		static inline REL::Relocation<decltype(Thunk)> func;
 	};
 
+	// After the change of space the teleport tells of it (PositionPlayerEvent, kPost), and the engine
+	// deletes everything queued for deletion at once: through a city gate the people of the worldspace
+	// left, 9 to 17 ms on top of the change's own ~70. A frame later instead, at the same point of the
+	// frame (nothing else runs), so the two don't make one long frame. No longer than that: the view
+	// back through the gate reads those people from the files again, under the same form IDs, so it
+	// isn't attached before they are gone (EndOfFrameHook).
+	bool deferDeletions = true;
+	bool deletionsHeld = false;
+
+	struct DeletionsHook
+	{
+		static RE::BSEventNotifyControl Thunk(RE::GarbageCollector* a_collector, const RE::PositionPlayerEvent* a_event, RE::BSTEventSource<RE::PositionPlayerEvent>* a_source)
+		{
+			if (seamlessTeleport && deferDeletions && Portal::RemoteCell::keepGateSide && a_event->type.get() == RE::PositionPlayerEvent::EVENT_TYPE::kPost) {
+				deletionsHeld = true;
+				return RE::BSEventNotifyControl::kContinue;
+			}
+			return func(a_collector, a_event, a_source);
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+
+	void RunHeldDeletions()
+	{
+		const Perf::Scope scope("held deletions");
+		deletionsHeld = false;
+		RE::PositionPlayerEvent event;
+		event.type = RE::PositionPlayerEvent::EVENT_TYPE::kPost;
+		DeletionsHook::func(RE::GarbageCollector::GetSingleton(), &event, nullptr);
+	}
+
 	// ID 40438 + 0x952: closes the loading screen (ID 13363 with "show" false), which ends with
 	// two Sleep(30) calls, 60 ms of every trip. With the loading screen never shown (ID 400337
 	// makes the "show" call return straight away) there is nothing to close.
@@ -720,6 +751,9 @@ namespace
 				gateKept = Portal::RemoteCell::keepGateSide && Portal::RemoteCell::GridKept();
 				Portal::RemoteCell::keepGridOnEntry = false;
 				Portal::RemoteCell::keepGateSide = nullptr;
+				if (seamlessTeleport && deletionsHeld && !gateKept) {
+					RunHeldDeletions();  // that side is purged from memory instead, which deletes too
+				}
 				Portal::RemoteCell::keepInteriorOnExit = false;
 				Portal::RemoteCell::ReturnHandedRoom();
 				// The gate's side kept takes its lights along to the view back (RemoteCell::AttachOne).
@@ -895,7 +929,9 @@ namespace
 				// long frame. Unless the street is merged into the room: the street's houses stand
 				// around the room then and shade it, and the frames before were lit without them.
 				// (Through a city gate the view back waits for the purge, Update.)
-				if (!purgeDeadline) {
+				if (deletionsHeld) {
+					Portal::Manager::EndHoldoff(3.0f);  // until they are done (EndOfFrameHook)
+				} else if (!purgeDeadline) {
 					auto* cell = a_player->GetParentCell();
 					Portal::Manager::EndHoldoff(cell && cell->IsInteriorCell() && !Portal::Manager::MergeEnabled() ? 0.15f : 0.0f);
 				}
@@ -921,6 +957,7 @@ namespace
 		std::scoped_lock guard(lock);
 		Portal::RemoteCell::ForgetDeferredGrid();
 		Portal::RemoteCell::ForgetScriptsToTell();
+		deletionsHeld = false;  // a trip with a loading screen, or a load, deletes them itself
 		SetArrivalDoorOpen(false);
 		arrival.reset();
 		pending.reset();
@@ -947,6 +984,10 @@ namespace
 		static void Thunk()
 		{
 			func();
+			if (deletionsHeld) {
+				RunHeldDeletions();
+				Portal::Manager::EndHoldoff();
+			}
 			Portal::RemoteCell::StepAtEndOfFrame();
 			std::unique_lock guard(lock);
 			if (pending) {
@@ -1035,6 +1076,8 @@ namespace Portal::Travel
 			requireCall(gridWait.address(), kWaitForLoads);
 			GridLoadWaitHook::func = SKSE::GetTrampoline().write_call<5>(gridWait.address(), GridLoadWaitHook::Thunk);
 		}
+		REL::Relocation<std::uintptr_t> collector{ RE::GarbageCollector::VTABLE[0] };
+		DeletionsHook::func = collector.write_vfunc(0x1, DeletionsHook::Thunk);
 		requireCall(closeLoadScreen.address(), REL::RelocationID(13214, 13363));
 		CloseLoadScreenHook::func = SKSE::GetTrampoline().write_call<5>(closeLoadScreen.address(), CloseLoadScreenHook::Thunk);
 		REL::Relocation<std::uintptr_t> endOfFrame{ REL::RelocationID(35565, 36564), Hooks::Offset(0x5E8, 0xAA8, 0xAAD, 0xABF) };
@@ -1084,6 +1127,7 @@ namespace Portal::Travel
 		skipLoadScreenClose = a_options.value("skipLoadScreenClose", skipLoadScreenClose);
 		skipExtraFrame = a_options.value("skipExtraFrame", skipExtraFrame);
 		spreadLights = a_options.value("spreadLights", spreadLights);
+		deferDeletions = a_options.value("deferDeletions", deferDeletions);
 		keepStreet = a_options.value("keepStreet", keepStreet);
 		keepGate = a_options.value("keepGate", keepGate);
 		Portal::RemoteCell::keepInterior = a_options.value("keepInterior", Portal::RemoteCell::keepInterior);
@@ -1094,7 +1138,7 @@ namespace Portal::Travel
 		Portal::RemoteCell::deferGrid = a_options.value("deferGrid", Portal::RemoteCell::deferGrid);
 		Portal::RemoteCell::moveLights = moveLights;
 		return { { "skipLoadWait", skipLoadWait }, { "skipLoadScreenClose", skipLoadScreenClose }, { "skipExtraFrame", skipExtraFrame },
-			{ "spreadLights", spreadLights }, { "keepStreet", keepStreet }, { "keepGate", keepGate }, { "moveLights", moveLights }, { "keepInterior", Portal::RemoteCell::keepInterior }, { "moveBodies", Portal::moveBodies },
+			{ "spreadLights", spreadLights }, { "deferDeletions", deferDeletions }, { "keepStreet", keepStreet }, { "keepGate", keepGate }, { "moveLights", moveLights }, { "keepInterior", Portal::RemoteCell::keepInterior }, { "moveBodies", Portal::moveBodies },
 			{ "skipAttached", Portal::skipAttached }, { "fastCulling", Portal::CullingProcess::Fast() }, { "deferGrid", Portal::RemoteCell::deferGrid } };
 	}
 

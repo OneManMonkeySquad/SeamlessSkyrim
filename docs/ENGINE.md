@@ -290,6 +290,12 @@ the end. These were expensive to find. Add new ones in the same change that need
 - **The teleport's cost** (ID 40438, loading screen and waits skipped): 15-40 ms into an interior,
   25-60 ms out to a street seen before, ~57 ms out of Belethor's the first time after a load
   (170 ms before `RemoteCell::Prewarm`).
+- **What the engine queued for deletion goes in the teleport** (`GarbageCollector`, ID 400329): its
+  sink deletes the whole queue (ID 36470) on `PositionPlayerEvent` kPost (ID 40438 + 0x895), all at
+  once. Otherwise only temporary effects go each frame (ID 36469); the rest waits for the
+  next trip or for memory to run short (ID 36093). Through a city gate it is the persistent
+  people of the worldspace left (ID 18237 + 0x2F0), 5 to 22 ms, done a frame later (`DeletionsHook`)
+  but before the view back reads them again; through a house's door nothing.
 - **A teleport with its loading screen** (`moveto`, `coc`, fast travel, a door taken the engine's
   way) runs inside ID 40438 on the main thread, which waits there for the task pool; the loading
   screen's frames are presented from another thread meanwhile. A lock held through the teleport
