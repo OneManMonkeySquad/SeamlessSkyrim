@@ -388,7 +388,9 @@ the end. These were expensive to find. Add new ones in the same change that need
   graph**: ID 13317 + 0x78 takes the interior's out, and the next engine attach of a cell would
   install the worldspace's (ID 20513, `TESWorldSpace` + 0x130; a cell's own if it has one, ID
   18976 + 0xFE). The first frame's actor cull then read a null graph (a crash; see Light scenes).
-  `GridReadyHook` installs it, before the cells' lights are queued (+0x590).
+  `WorldLightsClearedHook` (+0x34C) installs it, before the street's lights are handed over. Later is
+  too late even when an edge cell is attached at the end of the frame (`AttachDeferredGrid`): the
+  change of graph dropped all the street's lights again, after the crossing.
 - **Where a persistent reference's 3D hangs follows the cells' attach state.** With the street's
   cells detached on going indoors, it ends up in one node of the persistent cell's, off the
   scene. Kept attached, each stays under the cell it hangs in, which isn't always the cell it
@@ -489,16 +491,20 @@ the end. These were expensive to find. Add new ones in the same change that need
   crossing, holding back a frame drawn almost white on the first walk outdoors of a session. That
   frame no longer came (two fresh launches walking out of Belethor's, brightness logged, 2026-11-30)
   and the guard is gone: 35 ms over the 10 frames after walking in, 18 ms after walking out.
-- **The first frame drawn in the new space is lit wrongly**, the next one right: walking out of
-  Belethor's the street had no sun shadows and was flat and bright (dark with the upscaler's
-  history blended in), walking in the room was darker and stood in the street's haze. Seen on
-  screen as well (recorded). In that frame the camera, its projection, the sun and directional
-  ambient, the sun shadow light's cascades, the lights and the shapes' doorway tags are the new
-  space's. Not the cause: Faster Shadows, the upscaler's history (reset in the fork for a test),
-  the lights' spread, the player's 3D and camera update at arrival. The sun shadow light's
-  `sunVector` still points the old space's way in it (the engine takes it from its light in its
-  next update); set at arrival, nothing changed. `FrameHooks` shows the frame before again in its
-  place.
+- **The first frame drawn in the new space was lit wrongly**, the next one right (Belethor's, Open
+  Shaders 2.29.0). What was stale in it, each put right (COMMUNITY-SHADERS-PATCH.md, "The first
+  frame"): the sun over twice too bright walking out (divided by the room's sunlight scale); no light
+  but the reflections walking in (a skylighting capture in the middle of the world's opaque pass);
+  the old space's sun shadows and none of the new one's shadow casting lights (the shadow pass skips
+  the frame after a `RemoveAllLights`); no sun through the windows. Not causes: Faster Shadows, the
+  upscaler's history, the lights' spread, `sunVector`, fog, the sky's order after the image space.
+- **The first volumetric lighting of a session drops the sun's shadow map from the shaders.** ID
+  107023 makes its texture on its first run outdoors (+0x5D, cleared by ID 107235's dispatch) before
+  it sets the depth target to none (+0x1E8). If the render target is marked dirty by then, that
+  dispatch's state flush binds the engine's current one again, the cascades just drawn, and Direct3D
+  unbinds them wherever they are read.
+- **Walking into Whiterun by its gate, the first frame has none of the city in it**, only the distant
+  land and the trees of both; the second is whole. Cause not looked into.
 - **Each trip through Riften's south gate leaks about 2.5 GB of GPU textures** in the test load
   order (private bytes 15 GB after loading, 31 GB after ten trips; crashes after many trips came
   with the machine's memory nearly used up). Not SeamlessSkyrim's: the same with the engine's own

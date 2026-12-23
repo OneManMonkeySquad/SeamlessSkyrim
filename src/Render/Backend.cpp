@@ -35,6 +35,7 @@ namespace
 		void (*settleSkylighting)() = nullptr;
 		void (*cameraCut)() = nullptr;
 		void (*spaceChanged)() = nullptr;
+		bool (*firstFrameRight)() = nullptr;
 		void (*setPortalShadows)(RE::BSShadowDirectionalLight*, void*, void*) = nullptr;
 		void (*setPortalWorldspace)(RE::TESWorldSpace*) = nullptr;
 		void (*setPortalCamera)(float, float) = nullptr;
@@ -64,6 +65,7 @@ namespace
 		Find(a_module, "SeamlessPortal_SettleSkylighting", fork.settleSkylighting);
 		Find(a_module, "SeamlessPortal_CameraCut", fork.cameraCut);
 		Find(a_module, "SeamlessPortal_SpaceChanged", fork.spaceChanged);
+		Find(a_module, "SeamlessPortal_FirstFrameRight", fork.firstFrameRight);
 		Find(a_module, "SeamlessPortal_SetPortalShadows", fork.setPortalShadows);
 		Find(a_module, "SeamlessPortal_SetPortalWorldspace", fork.setPortalWorldspace);
 		Find(a_module, "SeamlessPortal_SetPortalCamera", fork.setPortalCamera);
@@ -576,6 +578,11 @@ namespace Render::Backend
 		if (kind == Kind::kCommunityShaders && fork.spaceChanged) {
 			fork.spaceChanged();
 		}
+	}
+
+	bool FirstFrameRight()
+	{
+		return kind == Kind::kCommunityShaders && fork.firstFrameRight && fork.firstFrameRight();
 	}
 
 	void SetPortalClip(const float* a_plane)

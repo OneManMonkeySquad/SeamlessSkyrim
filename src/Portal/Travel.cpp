@@ -1110,6 +1110,12 @@ namespace Portal::Travel
 		return pendingSet.load();
 	}
 
+	bool GateCrossingPending()
+	{
+		std::scoped_lock guard(lock);
+		return pending && !pending->cell->IsInteriorCell() && !RE::PlayerCharacter::GetSingleton()->GetParentCell()->IsInteriorCell();
+	}
+
 	bool ConsumeArrivalFrame()
 	{
 		return arrivalFrame.exchange(false);

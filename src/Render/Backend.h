@@ -103,6 +103,9 @@ namespace Render::Backend
 	// up over frames for the space they are in starts afresh (the fork's dynamic cubemaps), and IBL
 	// keeps the street's light from inside until it has the outdoors (the fork).
 	void SpaceChanged();
+	// Whether the first frame drawn in a new space is lit as the ones after it. Without, the frame
+	// before the crossing is shown again in its place (FrameHooks).
+	bool FirstFrameRight();
 
 	// Around the portal pass. a_sun: the light scene's sun, already carrying the other space's
 	// light. The clip plane (unit normal, offset; pixels with dot(P, n) < offset are cut) is set

@@ -8,6 +8,8 @@
   come near it (Temple of Kynareth).
 - No walking inside the wall, with sky and distant trees where it should be, when you go through a door
   along the edge of its frame.
+- No picture standing still for a moment as you walk through a door (Open Shaders; city gates still
+  have it).
 
 ## 0.16.0
 

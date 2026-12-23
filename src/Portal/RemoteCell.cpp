@@ -3045,10 +3045,24 @@ namespace Portal
 
 	// ID 13317 + 0x34C: walking out, the world scene's lights are removed (the interior's). Right
 	// after, the street's come in (GiveStreetLights), before anything registers its lights anew.
+	//
+	// The interior's room graph was just taken out of the scene (+ 0x78), and the next cell the engine
+	// attaches installs the worldspace's. With the cells handed over attached and the grid's edge left
+	// for later (AttachDeferredGrid) it attaches none in the teleport. With the whole grid handed over
+	// the graph stayed null and the first frame's actor cull read it (ID 106433 + 0x28, a crash); with
+	// an edge cell left, its attach at the end of the frame installed it, and a change of graph drops
+	// every light: the street's came in, went again, and the shaders that draw the shadow maps drew
+	// none in the first frame. So before the street's lights.
 	struct WorldLightsClearedHook
 	{
 		static void Thunk(RE::ShadowSceneNode* a_scene)
 		{
+			if (!RemoteCell::HandedOver().empty()) {
+				REL::Relocation<RE::BSPortalGraph* (*)(RE::TESWorldSpace*)> worldGraph{ REL::RelocationID(20070, 20513) };
+				auto* graph = worldGraph(RemoteCell::HandedOver().front()->GetRuntimeData().worldSpace);
+				SEAMLESS_ASSERT(graph);
+				a_scene->SetPortalGraph(graph);
+			}
 			func(a_scene);
 			RemoteCell::GiveStreetLights();
 		}
@@ -3086,16 +3100,6 @@ namespace Portal
 					++accepted;
 				}
 				logger::info("portal: grid ready with {} cell(s) handed over attached", accepted);
-				// The interior's room graph was just taken out of the world scene (ID 13317 + 0x78), and
-				// the next cell the engine attaches installs the worldspace's. With the whole grid handed
-				// over it attaches none: the scene's graph stayed null and the first frame's actor cull
-				// read it (ID 106433 + 0x28, a crash). Now, before the cells' lights are queued
-				// (+0x590): a change of graph empties the scene's light queues.
-				REL::Relocation<RE::BSPortalGraph* (*)(RE::TESWorldSpace*)> worldGraph{ REL::RelocationID(20070, 20513) };
-				auto* worldScene = RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0];
-				if (!worldScene->GetRuntimeData().portalGraph) {
-					worldScene->SetPortalGraph(worldGraph(RemoteCell::HandedOver().front()->GetRuntimeData().worldSpace));
-				}
 				return true;
 			}
 			static inline REL::Relocation<decltype(Thunk)> func;
