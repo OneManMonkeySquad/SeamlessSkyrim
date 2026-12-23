@@ -7,9 +7,9 @@ https://www.nexusmods.com/skyrimspecialedition/mods/199801
 
 With Community Shaders, Bottled Shaders or Open Shaders it needs a patched build of that mod,
 which the installer offers for Community Shaders 1.9.1 and 2.0.7, Bottled Shaders 2.0.19 and
-Open Shaders 2.23.1. Their source is at
+Open Shaders 2.29.0. Their source is at
 https://github.com/OneManMonkeySquad/CommunityShaders-Seamless, branches `seamless-portal`,
-`seamless-portal-2.0`, `seamless-portal-bs-2.0` and `seamless-portal-os-2.23`.
+`seamless-portal-2.0`, `seamless-portal-bs-2.0` and `seamless-portal-os-2.29`.
 
 Building: `docs/BUILD.md`.
 

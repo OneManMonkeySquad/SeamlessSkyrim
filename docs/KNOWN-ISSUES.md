@@ -42,6 +42,10 @@ goes into `issues/<name>.md`, linked from the line.
 - Labyrinthian's way out (00022794) shows sky and bare land instead of the rooms of LabyrinthianWorld04, whose references hang outside its cells (ENGINE.md, Doors)
 - The Falmer temple (020039AD) is drawn too high in its doorway, seen from under its floor; walked in, the player stands under it too. From inside: 'merge failed: door 02013E0B has no 3D'
 - Doorways shown but not walked through, or not shown (door sweep, not looked into): Highpoint Tower (040184FF, stops 23 units short), Nchardak (04026AD5), Soul Cairn to Boneyard (02002FE1) no portal; Sky Haven Temple's three doors side by side (00065FFD, 0006DA8D) show their neighbour's space; Soul Cairn (02006731) arrives 464 units above the far door
+- Community Shaders 2.0 and Bottled Shaders with Physical Sky: the street's sun seen from inside misses the air's dimming and reddening at low sun that it has outdoors (Open Shaders has it, `PhysSky::SampleSeamlessStreetTr`); not looked at in game
+- Open Shaders 2.29.0: walking into Whiterun through its gate, the shade is nearly black for one frame and lightens over the next 2-3 (`gif-whiterun-gate-walk-in` with capture, seen once); cause not looked at, not known whether 2.23.1 had it
+- Open Shaders 2.29.0 patch with Physical Sky and Linear Lighting on: compiled, not run in game
+- Community Shaders 1.9.1, 2.0 and Bottled Shaders: by chance, shaded buildings may go black for ~9 frames on walking out of a house (seen and fixed on Open Shaders 2.29.0: `SeamlessPortal_SettleSkylighting`, COMMUNITY-SHADERS-PATCH.md); the other forks have the same code, not run
 
 ## Crashes, freezes, memory
 

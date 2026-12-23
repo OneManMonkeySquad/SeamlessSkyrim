@@ -79,7 +79,7 @@ tools\deploy-vortex-mod.ps1 -Build   # -Build: both DLLs first
 - `Core/`, always installed: the plugin (Release, no PDB) and `package/`'s two ini, the in-game
   door tunings folded in first (commit them).
 - `CommunityShaders-1.9.1/`, `CommunityShaders-2.0/`, `BottledShaders-2.0.19/` and
-  `OpenShaders-2.23.1/`, one installer choice with "None of these": each fork's DLL and the files
+  `OpenShaders-2.29.0/`, one installer choice with "None of these": each fork's DLL and the files
   it changed against its base (`-CsBase`, `-CsBase20`, `-BsBase`, `-OsBase`). A patch fits one release only: over another, or without the
   mod it patches, its DLL runs without the shaders and data it expects, rendering breaks, and
   SeamlessSkyrim picks the fork backend instead of the native one. Told apart by feature files:
@@ -133,17 +133,18 @@ The Community Shaders 2.0 port (`seamless-portal-2.0`, COMMUNITY-SHADERS-PATCH.m
 worktree with its own build tree: `tools\build.ps1 -CommunityShaders -CsFork
 E:\projects\CommunityShaders-Seamless-2.0`; the Bottled Shaders port likewise
 (`seamless-portal-bs-2.0`, `E:\projects\BottledShaders-Seamless-2.0`), and the Open Shaders one
-(`seamless-portal-os-2.23`, `E:\projects\OpenShaders-Seamless-2.23`). A fresh tree is configured with `cmake --preset ALL`
+(`seamless-portal-os-2.29`, `E:\projects\OpenShaders-Seamless-2.29`). A fresh tree is configured with `cmake --preset ALL`
 from the worktree with `VCPKG_ROOT` set to Visual Studio's vcpkg (`C:\Program Files\Microsoft
-Visual Studio\18\Community\VC\vcpkg`), about 4 minutes.
+Visual Studio\18\Community\VC\vcpkg`), about 4 minutes. Fetch its submodules
+without `--reference`: CommonLibSSE-NG's clone here is shallow and git refuses it.
 
 In Vortex the 2.0 setup is the mod `Community Shaders 2.0 SeamlessSkyrim` (made when needed):
 the whole of Community Shaders 2.0 with the patch, from `cmake --install build/ALL --config
 Release --prefix <folder>`, in place of the 1.9.1 mod. The SeamlessSkyrim mod still carries the 1.9.1 fork's DLL
 and shaders, so the 2.0 mod has to load after it. With 2.0 deployed, a `-CommunityShaders` build
 without `-CsFork` writes the 1.9.1 fork into the game's hard link, that is into the 2.0 mod.
-Open Shaders: the mod `Open Shaders 2.23.1 SeamlessSkyrim`, `build/ALL/aio` of its worktree
-(`cmake --install build/ALL --config Release`, without `--prefix`) less `include` and `share`.
+Open Shaders 2.29.0: the patch is in the SeamlessSkyrim mod, over the stock Open Shaders mod
+(`deploy-vortex-mod.ps1 -CsFork E:\projects\OpenShaders-Seamless-2.29 -CsBase v2.29.0`).
 
 CMake's build of the fork doesn't copy anything into the game, so do it by hand as above, or run
 `tools/build.ps1 -CommunityShaders` or `tools/deploy-vortex-mod.ps1`. `cp` writes into the
@@ -166,8 +167,8 @@ cp package/Shaders/Utility.hlsl "/e/SteamLibrary/steamapps/common/Skyrim Special
   differs (`ShaderSourcesDigest`, COMMUNITY-SHADERS-PATCH.md): under 1.9.1 every copied shader
   then costs a full compile (hours); Community Shaders 2.0.7 compiles only what changed. Bottled Shaders 2.0.19 (upstream `dev`'s `ShaderDDC`, `ShaderCache\DDC\`) keys each compiled
   shader by a hash of its source and every include: it recompiles exactly the shaders an edited
-  include reaches, so delete nothing there. Open Shaders 2.23.1 compiles all of them (~3200)
-  before the main menu: 11-15 minutes after a change to a common include, so `game_launch` needs
+  include reaches, so delete nothing there. Open Shaders 2.29.0 compiles all of them (~3200)
+  before the main menu: 11-26 minutes after a change to a common include, so `game_launch` needs
   `timeout_seconds` 2400. It logs to `OpenShaders.log`, not `CommunityShaders.log`, and reads the
   settings file Community Shaders 1.9.1 left: with "Replace Original Shaders" Sky off there (the
   test game had it), its Reverse Z draws the vanilla sky over every interior, washed out. Turn
@@ -613,8 +614,9 @@ copied from the AE game's plugins folder, trainwreck, no Community Shaders). It 
 - The AE saves don't load in 1.5.97 (a crash after loading). `SeamlessTestSE-Riverwood` is a
   1.5.97 save (a new game in Riverwood, past the Survival Mode question); otherwise start from
   the main menu with `coc`/`place_go`. A place whose cell is `Wilderness`
-  (`understone-keep-front`) can't be reached that way: `coc Wilderness` picks some cell of that
-  name, here one without a worldspace, and crashed; use `cow MarkarthWorld -44 0` and `move_to`.
+  (`understone-keep-front`, `dragonsreach-porch-look-in`) can't be reached that way:
+  `coc Wilderness` picks some cell of that name, here one without a worldspace, and crashes the
+  engine (SkyrimSE.exe+2AEF06); go near it first (`player.moveto`) or use `cow MarkarthWorld -44 0` and `move_to`.
 - A new game asks about Survival Mode some seconds after the `coc` and the prompt holds the
   player: `message_box("No")`.
 - Doors start locked in a new game (the Smelter Overseer's House): a locked door gets no portal

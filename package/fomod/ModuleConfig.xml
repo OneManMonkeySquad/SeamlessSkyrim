@@ -128,10 +128,10 @@
 								</dependencyType>
 							</typeDescriptor>
 						</plugin>
-						<plugin name="Open Shaders 2.23.1">
-							<description>Installs a patch for Open Shaders 2.23.1 that draws the rooms behind doors with their own light. SeamlessSkyrim must win its file conflicts with Open Shaders. Not for any other version of Open Shaders, nor Community Shaders or Bottled Shaders: it replaces their DLL and shaders with Open Shaders 2.23.1's and breaks them.</description>
+						<plugin name="Open Shaders 2.29.0">
+							<description>Installs a patch for Open Shaders 2.29.0 that draws the rooms behind doors with their own light. SeamlessSkyrim must win its file conflicts with Open Shaders. Not for any other version of Open Shaders, nor Community Shaders or Bottled Shaders: it replaces their DLL and shaders with Open Shaders 2.29.0's and breaks them.</description>
 							<files>
-								<folder source="OpenShaders-2.23.1" destination="" />
+								<folder source="OpenShaders-2.29.0" destination="" />
 							</files>
 							<typeDescriptor>
 								<dependencyType>

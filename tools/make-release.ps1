@@ -15,7 +15,7 @@ The archive holds:
                                            and features\*\ since -CsBase
   CommunityShaders-2.0\...                 the same for the 2.0 port (-CsFork20, -CsBase20)
   BottledShaders-2.0.19\...                the same for the Bottled Shaders port (-BsFork, -BsBase)
-  OpenShaders-2.23.1\...                   the same for the Open Shaders port (-OsFork, -OsBase)
+  OpenShaders-2.29.0\...                   the same for the Open Shaders port (-OsFork, -OsBase)
   LICENSE, SOURCE.txt                      the GPL text and where the source of both parts is
   THIRD-PARTY-NOTICES.txt                  the licenses of the libraries built into both DLLs
 
@@ -45,9 +45,9 @@ param(
 	# Bottle-Compendium commit 2.0.19 was built from, which has no tag.
 	[string]$BsFork = 'E:\projects\BottledShaders-Seamless-2.0',
 	[string]$BsBase = '91f41a1ce',
-	# The port to Open Shaders 2.23.1 (a worktree of the same repository) and its base.
-	[string]$OsFork = 'E:\projects\OpenShaders-Seamless-2.23',
-	[string]$OsBase = 'v2.23.1',
+	# The port to Open Shaders 2.29.0 (a worktree of the same repository) and its base.
+	[string]$OsFork = 'E:\projects\OpenShaders-Seamless-2.29',
+	[string]$OsBase = 'v2.29.0',
 	# Build SeamlessSkyrim (Release) and each fork's CommunityShaders target first.
 	[switch]$Build,
 	# Written into the archive's SOURCE.txt.
@@ -65,7 +65,7 @@ $forks = @(
 	[pscustomobject]@{ Name = 'Community Shaders 1.9.1'; Folder = 'CommunityShaders-1.9.1'; Path = $CsFork; Base = $CsBase; Branch = 'seamless-portal'; Upstream = 'Community Shaders' }
 	[pscustomobject]@{ Name = 'Community Shaders 2.0'; Folder = 'CommunityShaders-2.0'; Path = $CsFork20; Base = $CsBase20; Branch = 'seamless-portal-2.0'; Upstream = 'Community Shaders' }
 	[pscustomobject]@{ Name = 'Bottled Shaders 2.0.19'; Folder = 'BottledShaders-2.0.19'; Path = $BsFork; Base = $BsBase; Branch = 'seamless-portal-bs-2.0'; Upstream = 'Bottled Shaders' }
-	[pscustomobject]@{ Name = 'Open Shaders 2.23.1'; Folder = 'OpenShaders-2.23.1'; Path = $OsFork; Base = $OsBase; Branch = 'seamless-portal-os-2.23'; Upstream = 'Open Shaders' }
+	[pscustomobject]@{ Name = 'Open Shaders 2.29.0'; Folder = 'OpenShaders-2.29.0'; Path = $OsFork; Base = $OsBase; Branch = 'seamless-portal-os-2.29'; Upstream = 'Open Shaders' }
 )
 
 function Invoke-Git([string]$Repo) {

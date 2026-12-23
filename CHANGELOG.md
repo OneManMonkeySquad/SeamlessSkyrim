@@ -2,6 +2,7 @@
 
 ## Latest
 
+- **Patch for Open Shaders 2.29.0**, in place of the one for 2.23.1.
 - No crash when fast travel, a script or a quest takes you far away within seconds of using a door
   or of walking through one.
 - **Enemies outside follow you in through the door** instead of standing in front of it with their
@@ -22,6 +23,7 @@
 - **Fires and lamps keep their light when you walk in**: a hearth's glow no longer goes out on the
   first step inside (the Bannered Mare), and none shines too bright through the doorway.
 - No sudden change of the light a moment after walking out of a house.
+- No shaded buildings turning black for a moment after walking out of a house (Open Shaders).
 - No freeze on walking out of Labyrinthian.
 - Doors you couldn't get through although they stood open now let you through (High Hrothgar's
   courtyard, ship cabins).

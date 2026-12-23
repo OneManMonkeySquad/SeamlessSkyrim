@@ -191,40 +191,48 @@ Community Shaders 2.0" holds; on top of it:
     standard depth (1 - depth) every distant pixel rounded to empty.
   - Their depth states stay standard; Reverse Z-Buffer turns them round itself.
 
-## On Open Shaders 2.23.1
+## On Open Shaders 2.29.0
 
-Branch `seamless-portal-os-2.23`, in the worktree `E:\projects\OpenShaders-Seamless-2.23` (same
-repository, remote `open` = `alandtse/open-shaders`), based on its tag `v2.23.1`: the commits of
-`seamless-portal-2.0` cherry-picked onto it. Open Shaders is a fork of Community Shaders `dev`
+Branch `seamless-portal-os-2.29`, in the worktree `E:\projects\OpenShaders-Seamless-2.29` (same
+repository, remote `open` = `alandtse/open-shaders`): `seamless-portal-os-2.23` (the commits of
+`seamless-portal-2.0` cherry-picked onto `v2.23.1`) with the tag `v2.29.0` merged in. The next
+release is merged the same way; `git diff v2.29.0` is our patch. Open Shaders is a fork of Community Shaders `dev`
 (merge base 2026-11-18) with ~3900 commits of its own, not Community Shaders 2.0 or Bottled
 Shaders. Where it differs from 2.0:
 
-- `ExtraShaderDescriptor`: Open Shaders keeps upstream's bits where upstream has them and puts
-  its own from bit 31 down; free are 7, 8, 14-18. The tag is bits 14-18.
+- `ExtraShaderDescriptor` has no five bits free: the tag is bits 26-30 of `ExtraFeatureDescriptor`,
+  as on Bottled Shaders.
 - `SharedDataCB` is in `State.h` (no `src/SharedData.h`), ours after `WindFieldPreviousTransientImpulses`.
-  Open Shaders keeps no copy of it: `UpdateSharedData` stores the world's in our
-  `State::sharedData`, a `unique_ptr` (over-aligned, as a member it padded `State`: C4324 is an error).
+  The world's copy, which a portal pass puts back, is Open Shaders' own `State::sharedData`.
 - `FrameBuffer::CameraViewProjInverse` and `CameraPosAdjust` are per-eye arrays: `[0]`.
 - Linear Lighting converts in the shaders (`Color::DirectionalLight`, `Color::Ambient`,
   `Color::Fog`), not on upload: the merged colours are uploaded as the game's (`working` is the
   identity) and go through the same functions as the engine's. Rain lit by the street:
-  `Color::GamutTransform` and `AdjustUtilityColor`, as `GetDirLightColor`. The engine's sun is the
-  game's colour (Sky Sync dims the weather's sunlight in place), so `SeamlessPortal_GameLightColor`
-  isn't needed and isn't there; SeamlessSkyrim uses the light's own colour.
-- No Physical Sky: `SeamlessPortal_SetStreetSky` isn't there.
+  `Color::GamutTransform` and `AdjustUtilityColor`, as `GetDirLightColor`. With Physical
+  Sky the engine's sun is in working colours (`isDirLightLinear`, which skips the shaders'
+  conversion): `SeamlessPortal_GameLightColor` and `_StreetSunlightScaled` turn it back into the
+  game's (`LinearLighting::LinearSunlightToGame`), and `isDirLightLinear` is off in a portal pass.
+- Physical Sky (since 2.29) and `SeamlessPortal_SetStreetSky`: as in 2.0. Its sunlight
+  transmittance is 1 in an interior, so the street merged into one takes it from
+  `PhysSky::SampleSeamlessStreetTr` (`PhysicalSky/Common.hlsli`), in `Lighting`, `RunGrass` and
+  `DistantTree`. The 2.0 and Bottled Shaders ports don't have it.
+- Interior Sun's window masks and opening depth are off while `seamlessSun` is on: the shadow maps
+  are the street's then.
 - Skylighting updates a few probe slices per capture (`EnableIncrementalProbeUpdates`):
   `SeamlessSettle` also forces every slice (`forcedFullUpdateFrames`), or most probes would not
   settle. Its CB field is `SkylightingCB::_pad4[0]` / `pad0.x`.
-- IBL has `DisableInInteriors`: `Prepass` returns early indoors, so t75 is bound before that
-  check. `GetIBLRatio` takes the DALC and IBL it compares; `GetStreetDiffuseIBL` returns gamma
+- IBL has `DisableInInteriors`: `Prepass` returns early indoors, so `outdoorIBLTexture` is
+  bound before that check, at t108 (`kOutdoorIBLSlot`; grass wind has t108 in the vertex and its own
+  compute shaders only). Texel 3 of IBL's textures is Open Shaders' cached ratio, ours is texel 4. `GetIBLRatio` takes the DALC and IBL it compares; `GetStreetDiffuseIBL` returns gamma
   space, as `GetDiffuseIBL`.
 - The deferred composite reconstructs the ambient only with Screen Space GI; there is no
   `ReplaceAmbient` and no Histogram Auto Exposure interior brightening, so Bottled Shaders'
   changes to those are not ported. Snow Cover is: `snowActive` is false for `SeamlessShapeRemote`.
+- Screen Space Shadows compiles in the background by itself; we only queue its variant indoors.
 - Volumetric Shadows reads the shadow maps from the renderer, not from PS t4: `Build` takes the
   real views; `RestoreWorld` builds from the engine's targets again. `UploadShadowLight` also
   binds the cascades at t99 (`LightLimitFix::GetDirectionalShadow`), the portal's own in a portal pass.
-- Terrain Shadows: `GetCommonBufferData` returns nothing when LOD Shadows replaces it. What LOD
+- Terrain Shadows' height map is `TerrainHeightMap`'s, as in 2.0. `GetCommonBufferData` returns nothing when LOD Shadows replaces it. What LOD
   Shadows does in a portal pass (behind a city gate) is not looked at.
 - Light Limit Fix: `ProcessLight(bsLight, niLight)`, then `SetPointLightTypeFlags` (spot or
   omni, which the shader reads); `eyePositionCached` is per eye. Only `LightFlags::Shadow` exists.
@@ -258,7 +266,7 @@ base, only the version below:
   `SeamlessPortal_ShapeTag(BSRenderPass*)` in `UpdateLightingShaderPermutation` (bit 0 a merged
   room's shape, 1 the player's, 2-3 which room, 4 drawn into a shadow map). A base names only
   where they start: `Permutation::ExtraFlags::SeamlessShift` and `State::kSeamlessTagShift`
-  (1.9.1: 7, 2.0: 15, Open Shaders: 14). Bottled Shaders has no five bits free there and keeps
+  (1.9.1: 7, 2.0: 15). Bottled Shaders and Open Shaders have no five bits free there and keep
   them in `ExtraFeatureDescriptor` (from 26), named by `SEAMLESS_TAG_DESCRIPTOR` and
   `SEAMLESS_TAG_SHIFT` before the include. The include's `SeamlessShape*` macros read them.
 
@@ -309,12 +317,12 @@ field of the shader data, set through `Render::Backend`.
 | `Backend::SetFrontFog(float[10])` | Rooms merged in, seen through their doorways: the fog of the camera's space (as `SetMergedFog`: the street's, or the interior's) for the air between the camera and their doorways, uploaded as `SeamlessFrontFogParam/Near/Far`; `nullptr` = none. `SharedData::SeamlessRoomFog` fogs a room's pixel with the room's fog beyond the doorway and this in front of it, combined (`Lighting.hlsl` forward, `ISSAOComposite.hlsl`); not the street merged into an interior, fogged as outdoors all the way, nor the world past a city gate's passage (`SetGatePassage`), fogged as the frame. Off in the portal pass. |
 | `Backend::SetMergedDaylight(room, float[3])` | The light of the player's space coming in through a merged space's doorway, as the opening's radiance (rgb), `SeamlessRoomDaylight[room]`: the street's into a room merged into it, a room's into another; `nullptr` = none. `Lighting.hlsl` adds it to the ambient of the merged space's shapes times the doorway's form factor from the pixel (`SharedData::SeamlessDoorwayView`, unoccluded), after IBL (which puts the sky's in place of the ambient). 0 in the portal pass. |
 | `Backend::SetHostDaylight(room, float[3])` | A space merged behind a door (a room, or the street merged into an interior): its light coming out through its doorway into the player's space, as the opening's radiance (rgb), `SharedData::SeamlessHostDaylight(room)`; `nullptr` = none. `Lighting.hlsl` adds to the ambient of every shape not merged (not `SeamlessShapeRemote`) the rooms' radiances averaged by their doorways' form factors, times the factors' sum, as `SeamlessRoomDaylight` for a merged room. 0 in the portal pass. |
-| `SeamlessPortal_SettleSkylighting()` | The player walked out of a doorway: for the next 16 probe updates, Skylighting takes each probe at full confidence from its first sample (`SkylightingSettings.SeamlessSettle`, `UpdateProbesCS.hlsl`), stored as confident so the usual accumulation carries on. Its probes are kept by position, the player jumps from the interior's coordinates to the street's, and the usual fade-in (a loading screen hides it) lit the street under roofs and porches as if open to the sky for a second or two. |
+| `SeamlessPortal_SettleSkylighting()` | The player walked out of a doorway: for the next 16 probe updates, Skylighting takes each probe at full confidence from its first sample (`SkylightingSettings.SeamlessSettle`, `UpdateProbesCS.hlsl`; on Open Shaders 2.29.0 for 32 updates, averaged onto the open sky counted as two samples: a sample is one random direction for a quarter of the grid, and a blocked first one alone turned that quarter's shade black for ~9 frames), stored as confident so the usual accumulation carries on. Its probes are kept by position, the player jumps from the interior's coordinates to the street's, and the usual fade-in (a loading screen hides it) lit the street under roofs and porches as if open to the sky for a second or two. |
 | `SeamlessPortal_CameraCut()` | The player was carried through a doorway this frame (SeamlessSkyrim's arrival frame). FSR frame generation starts afresh at this frame's present (`FidelityFX::seamlessCameraCut`: `needsReset` and the frame ID skipped, as the fork's HDR change does), so no frame is made between the last one before the crossing and the first one after. That frame was a smear of the two pictures, seen from neither place: the door pair turns the view (Belethor's: west to south), and frame generation's own flow between the pictures doesn't follow, even with the motion vectors zeroed for the frame. |
 | `SeamlessPortal_SpaceChanged()` | The player was carried into another space without a loading screen (called after the teleport, before the first frame there). What a loading screen's close resets is reset: Dynamic Cubemaps' capture (`resetCapture`, and at once `capturesSinceReset` and the capture under way, `nextTask`, as on a jump in game time: `IBL::Prepass` runs before the capture that resets the count, and with the indoor count it let go of the hold in its first frame; on the first walk out of a session the street then had no ambient at all for ~10 frames, IBL drawn from a reflections cubemap never drawn outdoors), IBL's reflection radiance faces. Walking out of an interior, IBL keeps the light the street had through the doorway (`IBL::seamlessHold`: `outdoorIBLTexture`, or IBL off after loading a game indoors, when there is none) until the environment cubemap has been captured outdoors twice (`DynamicCubemaps::capturesSinceReset`) and the reflections' six faces once, at most 60 frames, and doesn't copy into `outdoorIBLTexture` meanwhile. Community Shaders 2.0 and Bottled Shaders have no reflection radiance capture: only the environment cubemap is waited for. Community Shaders 1.9.1 keeps no `outdoorIBLTexture` (IBL's own textures still hold the last outdoor IBL on walking out): `Prepass` only binds them meanwhile. It has no radiance capture either: it waits for the engine's reflections cubemap to have drawn its six faces (`IBL::seamlessReflectionFaces`, from the `BSCubeMapCamera::RenderCubemap` hook), at most 300 frames. The engine starts them 13 to over 60 frames after the walk out, and IBL worked out before that had no sky term: the street under the porches black (Azurite's `DALCMode` 0). On 1.9.1, from outdoors to outdoors (a city's gate) the capture is kept (`DynamicCubemaps::capturedInterior`): reset, it held only the street ahead, and the city got darker over the next frames than it was through the gate. Both cubemaps held the interior for the first frames outdoors: the street and the weapon in the player's hand dark for ~5 frames, then blue. |
 | `bool SeamlessPortal_OutdoorSunDirection(float hour, const float[3] vanillaSunPosition, float[3] towardSun)` | The street merged into an interior: the direction toward the sun outdoors at `hour`, as Sky Sync turns it (`SkySync::OutdoorSunDirection`, which repeats `Update`'s windows, the alternate sun path and `ShadowFader`'s elevation clamp without the dusk heading lock). Indoors the sky updates no sun, so SeamlessSkyrim computes vanilla's sun position itself and asks this for the light outdoors would have (`OutdoorSunDirection` in `PortalRender.cpp`). False when Sky Sync is off or doesn't place the sun (night); SeamlessSkyrim then uses vanilla's light direction, which by day is about 13 degrees flatter than Sky Sync's. |
 | `bool SeamlessPortal_StreetSunlight(float altitude, float[3] sunlight)` | The street merged into an interior: the weather's sunlight in `sunlight` turned into what Sky Sync gives the street outdoors (`SkySync::SeamlessStreetSunlight`: the moon's night colour under the horizon, the horizon dim, the caster fade; no lightning). On 2.0 and Bottled Shaders, with Physical Sky's colours (`workingLightColors`), theirs as `ApplyLightColor` blends them, turned into the game's as `SeamlessPortal_GameLightColor` does; on 1.9.1 only the dim. `altitude`: the street's height above its water at the door, for Open Shaders' horizon dip (unused elsewhere). Sky Sync keeps running indoors while Interior Sun's `seamlessSun` is on (`seamlessStreet`), updating its fades without touching the sky, the sun or the room's light. Without it the street seen from a room at 19:30 had the weather's sunset orange (0.91, 0.47, 0.22) while outside the moon's (0.04, 0.04, 0.07) lit it. False when Sky Sync is off: the weather's colour stays. |
-| `bool SeamlessPortal_StreetSunlightScaled(float altitude, float sunlightScale, float[3] sunlight)` | 2.0 and Bottled Shaders only, taken by SeamlessSkyrim in place of the one above (which stays for an older plugin): `sunlightScale` is what the plugin multiplies the result by, the street's image space's. Physical Sky's colour is turned into the game's by dividing by it, and by Linear Lighting's pi for a legacy directional colour where the frame's has it (an interior, Physical Sky not forced there). Divided by the frame's image space's instead, the interior's, the street behind a doorway of a room of Helios (sunlight scale 0.0001) was 10000 times too bright, and the room's light through the doorway, measured off it, ran away to white. |
+| `bool SeamlessPortal_StreetSunlightScaled(float altitude, float sunlightScale, float[3] sunlight)` | Not on 1.9.1. Taken by SeamlessSkyrim in place of the one above (which stays for an older plugin): `sunlightScale` is what the plugin multiplies the result by, the street's image space's. Physical Sky's colour is turned into the game's by dividing by it, and by Linear Lighting's pi for a legacy directional colour where the frame's has it (an interior, Physical Sky not forced there). Divided by the frame's image space's instead, the interior's, the street behind a doorway of a room of Helios (sunlight scale 0.0001) was 10000 times too bright, and the room's light through the doorway, measured off it, ran away to white. |
 
 SeamlessSkyrim in turn exports functions the fork calls (if present):
 `SeamlessPortal_ShapeTag(BSRenderPass*)` (above),
