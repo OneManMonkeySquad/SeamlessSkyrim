@@ -23,8 +23,6 @@ namespace
 		Sight::Aim         aim;
 	};
 	thread_local const Fight* fight = nullptr;
-	// The fight on this thread is a pursuit through a doorway (Sight).
-	thread_local bool pursuing = false;
 
 	// Who can shoot has an aim of this kind for its bow or spell: those who fight hand to hand go on
 	// as the engine has them, coming to the doorway and through it (Sight).
@@ -54,6 +52,45 @@ namespace
 		return spell->GetAVEffect()->data.projectileBase != nullptr;
 	}
 
+	// In a pursuit there is nothing to shoot at: for the fighter's update its weapons reach no
+	// farther than its hands. The three ranges its combat inventory works out (ID 44899) are what its
+	// movement goes by. Above the two bodies' extents it moves as an archer, by the target's position
+	// in place (ID 49454); beyond 1024 it only ever picks "Fallback To Ranged", which moved nobody:
+	// bandit archers stood where they were, their backs to the door (ID 47894); and within them it
+	// has come near enough (ID 47891).
+	class ArmsLength
+	{
+	public:
+		explicit ArmsLength(RE::CombatController* a_controller) :
+			ranges_(reinterpret_cast<Ranges*>(reinterpret_cast<std::byte*>(a_controller->inventory) + 0x19C)),
+			kept_(*ranges_), set_{ ranges_->extents, ranges_->extents, ranges_->extents, ranges_->extents }
+		{
+			*ranges_ = set_;
+		}
+		~ArmsLength()
+		{
+			// Worked out anew during the update, they stay.
+			if (*ranges_ == set_) {
+				*ranges_ = kept_;
+			}
+		}
+		ArmsLength(const ArmsLength&) = delete;
+		ArmsLength& operator=(const ArmsLength&) = delete;
+
+	private:
+		struct Ranges
+		{
+			float farthest;
+			float optimal;
+			float longest;
+			float extents;
+			bool  operator==(const Ranges&) const = default;
+		};
+		Ranges* ranges_;
+		Ranges  kept_;
+		Ranges  set_;
+	};
+
 	// Two calls in Actor::UpdateCombat, to the controller's update with its aim (ID 33217) and to
 	// the one without (ID 33218). The behaviour tree runs in them.
 	template <int>
@@ -73,9 +110,11 @@ namespace
 				if (attacker && target) {
 					pursuit.emplace(attacker.get(), target.get(), shoots);
 				}
-				pursuing = target && Sight::Chased(target.get());
+				std::optional<ArmsLength> armsLength;
+				if (target && Sight::Chased(target.get())) {
+					armsLength.emplace(a_controller);
+				}
 				func(a_controller);
-				pursuing = false;
 				return;
 			}
 			const Fight now{ attacker.get(), target.get(), *aim };
@@ -275,18 +314,6 @@ namespace
 		static inline REL::Relocation<decltype(Thunk)> func;
 	};
 
-	// How far a fighter's weapons reach beyond a hand-to-hand range (ID 49454, of its combat
-	// inventory): above 0 it moves as an archer, keeping its range, strafing, looking for a place to
-	// shoot from, all by the target's position in place. In a pursuit there is nothing to shoot at:
-	// it moves as those who fight hand to hand, up to the doorway and through.
-	struct ReachHook
-	{
-		static constexpr std::array<std::uint8_t, 8> kEntry{ 0xF3, 0x0F, 0x10, 0x81, 0x9C, 0x01, 0x00, 0x00 };  // movss xmm0, [rcx+19Ch]
-
-		static float Thunk(const RE::CombatInventory* a_inventory) { return pursuing ? 0.0f : original(a_inventory); }
-		static inline float (*original)(const RE::CombatInventory*) = nullptr;
-	};
-
 	// The direction of a launch given by angles: X down, Z clockwise from north.
 	RE::NiPoint3 Direction(float a_x, float a_z)
 	{
@@ -399,7 +426,6 @@ namespace Portal::Ranged
 
 		AimPointHook::original = Hooks::AtEntry(REL::RelocationID(46021, 47282), AimPointHook::kEntry, AimPointHook::Thunk, "ranged: the point aimed at");
 		PredictHook::original = Hooks::AtEntry(REL::RelocationID(46045, 47309), PredictHook::kEntry, PredictHook::Thunk, "ranged: a predicted position");
-		ReachHook::original = Hooks::AtEntry(REL::RelocationID(48463, 49454), ReachHook::kEntry, ReachHook::Thunk, "ranged: how a fighter moves");
 		const auto predict = REL::RelocationID(46045, 47309);
 		const auto solve = REL::RelocationID(43174, 44396);
 		LeadHook::func = trampoline.write_call<5>(site(solve, REL::Relocate(0x3CF, 0x381), predict, "ranged: the aim's lead"), LeadHook::Thunk);
@@ -472,7 +498,13 @@ namespace Portal::Ranged
 			return form ? std::string(form->GetName()) : std::string();
 		};
 		json out{ { "target", target ? std::format("{:08X}", target->GetFormID()) : "none" }, { "shoots", ::Shoots(controller) }, { "holdsShooter", Shoots(a_attacker) },
-			{ "holds", { held(false), held(true) } }, { "mapped", aim.has_value() } };
+			{ "holds", { held(false), held(true) } }, { "mapped", aim.has_value() },
+			{ "attack", static_cast<int>(a_attacker->AsActorState()->GetAttackState()) }, { "weapon", static_cast<int>(a_attacker->AsActorState()->GetWeaponState()) } };
+		// What the release's own condition reads (GetWeaponAnimType), not what `holds` shows: without
+		// it an arrow drawn is never let go.
+		auto* current = a_attacker->GetActorRuntimeData().currentProcess->GetCurrentWeapon(false);
+		out["current"] = current ? current->object->GetName() : "";
+		out["ammo"] = a_attacker->GetCurrentAmmo() ? a_attacker->GetCurrentAmmo()->GetName() : "";
 		if (aim && target) {
 			const auto seen = aim->toAttacker * target->GetPosition();
 			out["across"] = aim->across;
@@ -481,7 +513,8 @@ namespace Portal::Ranged
 		}
 		if (controller->inventory) {
 			const auto* inventory = reinterpret_cast<const std::uint8_t*>(controller->inventory);
-			out["ranges"] = { *reinterpret_cast<const float*>(inventory + 0x1A0), *reinterpret_cast<const float*>(inventory + 0x1A4) };
+			const auto* ranges = reinterpret_cast<const float*>(inventory + 0x19C);  // as in ArmsLength
+			out["ranges"] = { ranges[0], ranges[1], ranges[2], ranges[3] };
 		}
 		static const REL::Relocation<std::uintptr_t> vtable{ RE::VTABLE_CombatProjectileAimController[0] };
 		json                                         aims = json::array();
@@ -494,7 +527,16 @@ namespace Portal::Ranged
 				 { "flags", projectile->flags.underlying() }, { "speed", projectile->projectileSpeed }, { "current", controller->GetRuntimeData().currentAimController == each } };
 			if (aim && aim->across && target) {
 				entry["clear"] = Sight::ClearAcross(a_attacker, projectile->basePosition, projectile->P, target.get());
+			} else if (target) {
+				const auto to = projectile->P + projectile->unk8C;
+				entry["clear"] = ClearHook<0>::func(projectile, a_attacker, target.get(), &projectile->basePosition, &to, &projectile->idealAimPosition);
 			}
+			// What else an arrow drawn waits for before it is let go ("Ranged Attack", ID 33145): the
+			// target detected (`combat`), within the weapon's reach (ID 44385), and in front.
+			const auto way = projectile->P - projectile->unk5C;
+			entry["off"] = std::remainder(std::atan2(way.x, way.y) - projectile->heading, 2.0f * std::numbers::pi_v<float>) * 180.0f / std::numbers::pi_v<float>;
+			static const REL::Relocation<bool (*)(RE::CombatProjectileAimController*)> inReach{ REL::RelocationID(43163, 44385) };
+			entry["inReach"] = inReach(projectile);
 			aims.push_back(std::move(entry));
 		}
 		out["aims"] = aims;

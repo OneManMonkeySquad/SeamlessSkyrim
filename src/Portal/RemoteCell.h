@@ -103,6 +103,10 @@ namespace Portal
 		// seconds. ([Portals] bStepExteriorFromInside; the long frames after walking out, 100-200 ms
 		// about every other time, happen with and without it: measured alternating, 8 round trips.)
 		static inline bool stepExterior = true;
+		// Actor::MoveToHigh (ID 37621), but not for someone already in the high process: there it
+		// looks up again what their hands hold and passes over bows and crossbows (ID 16091, kind
+		// 0x20). An archer fighting as the player crossed drew their bow and never let an arrow go.
+		static void RaiseToHigh(RE::Actor* a_actor);
 		// [Portals] bHandOverStreet (see Release).
 		static inline bool handOverStreet = true;
 		// Walking from a street into a building: set by the crossing for its teleport, the engine's

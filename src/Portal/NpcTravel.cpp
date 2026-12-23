@@ -510,7 +510,7 @@ namespace Portal::NpcTravel
 					}
 					actor->SetHeading(seen.heading);
 					if (wentIn) {
-						actor->MoveToHigh();  // the engine demotes NPCs entering a cell that isn't the player's
+						RemoteCell::RaiseToHigh(actor.get());  // the engine demotes NPCs entering a cell that isn't the player's
 					}
 					// The engine places a moved actor's 3D at its next update; until then the 3D, already
 					// under the new space's node, kept the old space's coordinates: drawn thousands of

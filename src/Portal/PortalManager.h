@@ -52,6 +52,8 @@ namespace Portal::Manager
 	// every space, cell kept attached across a crossing, door, walk and hold of ours is let go while
 	// the world they are in still stands.
 	void LetGoOfWorld(std::string_view a_reason);
+	// Main thread: the open or close sound of a door pair, from the one in the player's space.
+	void DoorSound(RE::FormID a_door, RE::FormID a_linked, bool a_open);
 
 	// Saving while walking in a room walked into from outdoors: the player is outdoors, inside the
 	// walls of the room's house, on the room's copied collision. Before the save (kSaveGame): where

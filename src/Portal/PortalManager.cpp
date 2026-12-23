@@ -3706,6 +3706,8 @@ namespace Portal::Manager
 		playerUses.clear();
 	}
 
+	void DoorSound(RE::FormID a_door, RE::FormID a_linked, bool a_open) { PlayDoorSound(a_door, a_linked, a_open); }
+
 	void LetGoOfWorld(std::string_view a_reason)
 	{
 		ReleaseAll(a_reason, 3.0f);
@@ -3717,7 +3719,7 @@ namespace Portal::Manager
 		Portal::Travel::ForgetTrip();
 		Portal::NpcTravel::Forget();
 		Portal::ItemTravel::Forget();
-		Portal::Sight::Update({});
+		Portal::Sight::Forget();
 		Portal::ShotTravel::Update({});
 	}
 
@@ -3774,7 +3776,7 @@ namespace Portal::Manager
 			Portal::CameraLimit::ClearPlane();
 			Portal::CameraLimit::ClearFirstPersonStop();
 			Portal::CameraLimit::ClearMergedRoom();
-			Portal::Sight::Update({});
+			Portal::Sight::Forget();
 			Portal::ShotTravel::Update({});
 			// The cells released above: switched off and through a load door, the next view's cull
 			// read a cell the load had freed (crash in MergedCull's Cull).

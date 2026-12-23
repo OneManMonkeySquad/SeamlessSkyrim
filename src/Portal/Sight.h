@@ -27,6 +27,9 @@ namespace Portal::Sight
 	};
 	// Main thread, every frame: the merged doorways, open or shut.
 	void Update(const std::vector<Doorway>& a_doorways);
+	// Main thread, the world let go or the doorways switched off: nobody is on their way through a
+	// door any more.
+	void Forget();
 	// Main thread, before NpcTravel::Update: the fighters at a doorway go through after their target.
 	void UseDoors();
 

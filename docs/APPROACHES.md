@@ -83,8 +83,13 @@ in the doorway, and within 120 units of it is put through the door as if it had 
   too, and never counts as searched for being in sight (49519), so the fighter comes through and
   searches there. Without the two it wandered about its own side, its back to the door.
 - **Archers and mages** shoot through an open doorway, the target's place mapped for all their
-  fight asks (19784), without taking cover. 4 s without sight of the target, or once it is lost,
-  they are pursuers too and move as those who fight hand to hand (49454), until they see it.
+  fight asks (19784), without taking cover. 4 s without the target's torso in sight, or once it is
+  lost, they are pursuers too, until they see it. Their weapons then reach no farther than their
+  hands (`ArmsLength`, for the fight's update): they move as those who fight hand to hand.
+- **Followers:** the player gone on, the space behind is let go, which ends the fights in it.
+  Whoever was coming (up to 10 s from the door, ~2,700 units) is put through the door when they
+  would have reached it, and takes the fight up again. They aren't seen walking there.
+- **Dropped:** only ID 49454 hooked for pursuing archers: they stood still in "Fallback To Ranged".
 - **Dropped:** the place a group keeps of its target put into the doorway (sent a fighter already
   through back in).
 

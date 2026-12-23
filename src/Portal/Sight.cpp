@@ -3,6 +3,7 @@
 #include "Hooks.h"
 #include "Portal/Havok.h"
 #include "Portal/NpcTravel.h"
+#include "Portal/PortalManager.h"
 #include "Portal/Ranged.h"
 #include "Tune.h"
 
@@ -89,6 +90,35 @@ namespace
 		return std::nullopt;
 	}
 
+	struct Way
+	{
+		const Opening* opening;
+		bool           fromHere;
+		float          toDoor;
+	};
+
+	// Of the doorways between two spaces (a fort's front door and its prison's), the one with the
+	// shortest way through it. `lock` held, or on the main thread, which alone writes them.
+	std::optional<Way> ShortestWay(const RE::TESForm* a_from, const RE::NiPoint3& a_at, const RE::TESForm* a_to, const RE::NiPoint3& a_target)
+	{
+		std::optional<Way> best;
+		float              shortest = 0.0f;
+		for (const auto& opening : openings) {
+			const bool here = opening.here == a_from && opening.behind == a_to;
+			if (!here && !(opening.behind == a_from && opening.here == a_to)) {
+				continue;
+			}
+			const auto  inBehind = opening.toBehind * opening.center;
+			const float toDoor = a_at.GetDistance(here ? opening.center : inBehind);
+			const float way = toDoor + a_target.GetDistance(here ? inBehind : opening.center);
+			if (!best || way < shortest) {
+				best = Way{ &opening, here, toDoor };
+				shortest = way;
+			}
+		}
+		return best;
+	}
+
 	// The detection being worked out on this thread, when it is one at a doorway.
 	thread_local const Joined* current = nullptr;
 
@@ -102,7 +132,7 @@ namespace
 		std::int32_t                          level;
 		std::uint32_t                         seen;  // the part of the target in sight (ACTOR_LOS_LOCATION), 0: none
 		std::chrono::steady_clock::time_point at;
-		std::chrono::steady_clock::time_point seenAt;  // last in sight, or first noted
+		std::chrono::steady_clock::time_point seenAt;  // its torso last in sight, or first noted
 	};
 	std::atomic<std::uint64_t> worked{ 0 };  // detections worked out, at a doorway or not; tests tell a game with none (tdetect) by it
 	std::mutex          resultsLock;
@@ -115,8 +145,10 @@ namespace
 		std::scoped_lock held(resultsLock);
 		const auto       known = std::ranges::find_if(results, [&](const Result& a_known) { return a_known.observer == result.observer && a_known.target == result.target; });
 		if (known != results.end()) {
-			// A fight asks every frame: after a gap it is another one.
-			if (!a_seen && now - known->at < std::chrono::seconds(1)) {
+			// A fight asks every frame: after a gap it is another one. A head or feet alone in sight are
+			// no shot (they are aimed at the torso): archers stood in front of Fort Greymoor's door for
+			// good, the player's head in sight down the corridor.
+			if (a_seen != static_cast<std::uint32_t>(RE::ACTOR_LOS_LOCATION::kTorso) && now - known->at < std::chrono::seconds(1)) {
 				result.seenAt = known->seenAt;
 			}
 			*known = result;
@@ -329,6 +361,134 @@ namespace
 		}
 		static inline REL::Relocation<decltype(Thunk)> func;
 	};
+
+	// Those who fight the player (or someone with them) across a doorway, as of the last frame.
+	struct Fighter
+	{
+		RE::ActorHandle    who;
+		RE::ActorHandle    target;
+		const RE::TESForm* space;
+		const RE::TESForm* targetSpace;
+		RE::FormID         door;     // on the fighter's side
+		RE::FormID         farDoor;  // on the target's
+		float              seconds;  // to the door
+	};
+	std::vector<Fighter> fighters;
+
+	// Their space let go (the player went on into the building, or to the next door), the engine
+	// takes its people out of the high process, which ends their fight (ID 37622 -> 41340): whoever
+	// hadn't reached the door yet went back to their post. They come through the door when they would
+	// have reached it instead.
+	struct Follower
+	{
+		Fighter                               fighter;
+		std::chrono::steady_clock::time_point due;
+		bool                                  through;
+	};
+	std::vector<Follower> followers;
+
+	// The way to the door isn't a straight line.
+	constexpr float kDetour = 1.3f;
+	// Farther off than this they give up.
+	constexpr float kLongestTrip = 10.0f;
+	// Between two through the same door, who would stand in each other.
+	constexpr std::chrono::milliseconds kApart{ 800 };
+
+	void NoteFighters()
+	{
+		fighters.clear();
+		if (openings.empty()) {
+			return;
+		}
+		for (auto& handle : RE::ProcessLists::GetSingleton()->highActorHandles) {
+			const auto actor = handle.get();
+			if (!actor || actor->IsPlayerRef() || actor->IsDead() || !actor->IsInCombat() || !actor->GetParentCell()) {
+				continue;
+			}
+			const auto target = actor->GetActorRuntimeData().currentCombatTarget.get();
+			if (!target || !target->GetParentCell() || !(target->IsPlayerRef() || target->IsPlayerTeammate()) || actor->GetActorRuntimeData().combatController->state->isFleeing ||
+				actor->GetRace()->data.flags.any(RE::RACE_DATA::Flag::kCantOpenDoors)) {
+				continue;
+			}
+			const auto* from = SpaceOf(actor->GetParentCell());
+			const auto* to = SpaceOf(target->GetParentCell());
+			if (const auto way = from != to ? ShortestWay(from, actor->GetPosition(), to, target->GetPosition()) : std::nullopt) {
+				const auto& opening = *way->opening;
+				fighters.push_back({ actor->GetHandle(), target->GetHandle(), from, to, way->fromHere ? opening.hereDoor : opening.behindDoor, way->fromHere ? opening.behindDoor : opening.hereDoor,
+					way->toDoor * kDetour / actor->GetRunSpeed() });
+			}
+		}
+	}
+
+	bool Between(const Opening& a_opening, const Fighter& a_fighter)
+	{
+		return (a_opening.here == a_fighter.space && a_opening.behind == a_fighter.targetSpace) || (a_opening.behind == a_fighter.space && a_opening.here == a_fighter.targetSpace);
+	}
+
+	void NoteFollowers()
+	{
+		const auto now = std::chrono::steady_clock::now();
+		std::ranges::sort(fighters, {}, &Fighter::seconds);
+		for (const auto& fighter : fighters) {
+			if (fighter.seconds > kLongestTrip || std::ranges::any_of(openings, [&](const Opening& a_opening) { return Between(a_opening, fighter); }) ||
+				std::ranges::any_of(followers, [&](const Follower& a_known) { return a_known.fighter.who == fighter.who; })) {
+				continue;
+			}
+			auto due = now + std::chrono::milliseconds(static_cast<int>(fighter.seconds * 1000.0f));
+			for (const auto& other : followers) {
+				if (other.fighter.farDoor == fighter.farDoor) {
+					due = std::max(due, other.due + kApart);
+				}
+			}
+			followers.push_back({ fighter, due, false });
+		}
+	}
+
+	// Put where the engine's own trip through the door ends.
+	void PutThrough(RE::Actor* a_actor, const Fighter& a_fighter)
+	{
+		auto*       door = RE::TESForm::LookupByID<RE::TESObjectREFR>(a_fighter.door);
+		auto*       farDoor = RE::TESForm::LookupByID<RE::TESObjectREFR>(a_fighter.farDoor);
+		const auto* arrival = door->extraList.GetByType<RE::ExtraTeleport>()->teleportData;
+		logger::info("sight: {} comes through the door {:08X} after its target, whose side was let go", a_actor->GetDisplayFullName(), a_fighter.farDoor);
+		// What TESObjectREFR::MoveTo calls, here for a place of our own.
+		static const REL::Relocation<void (*)(RE::TESObjectREFR*, const RE::ObjectRefHandle&, RE::TESObjectCELL*, RE::TESWorldSpace*, const RE::NiPoint3&, const RE::NiPoint3&)> moveTo{ REL::RelocationID(56227, 56626) };
+		moveTo(a_actor, farDoor->GetHandle(), farDoor->GetParentCell(), farDoor->GetWorldspace(), arrival->position, arrival->rotation);
+		Portal::Manager::DoorSound(a_fighter.farDoor, a_fighter.door, true);
+	}
+
+	void UpdateFollowers()
+	{
+		const auto now = std::chrono::steady_clock::now();
+		std::erase_if(followers, [&](Follower& a_follower) {
+			const auto& fighter = a_follower.fighter;
+			const auto  who = fighter.who.get();
+			const auto  target = fighter.target.get();
+			// Meanwhile either may have died or been unloaded, and the target gone on elsewhere.
+			if (!who || !target || who->IsDead() || target->IsDead() || who->IsDisabled() || !who->GetParentCell() || !target->GetParentCell() || SpaceOf(target->GetParentCell()) != fighter.targetSpace) {
+				return true;
+			}
+			if (now < a_follower.due) {
+				return false;
+			}
+			if (!a_follower.through) {
+				a_follower.through = true;
+				// Its space shown again, it walks (Pursuit).
+				if (SpaceOf(who->GetParentCell()) == fighter.space && std::ranges::none_of(openings, [&](const Opening& a_opening) { return Between(a_opening, fighter); })) {
+					PutThrough(who.get(), fighter);
+				}
+				return false;
+			}
+			const auto* process = who->GetActorRuntimeData().currentProcess;
+			if (process && process->InHighProcess() && who->Get3D()) {
+				if (!who->IsInCombat()) {
+					who->StartCombat(target.get());
+				}
+				return true;
+			}
+			return now - a_follower.due > std::chrono::seconds(5);
+		});
+	}
 
 	// How far apart two references are (ID 19824, squared): "infinite" for two in different spaces,
 	// at which the engine looks no further. Detection asks, and so does whoever is about to start a
@@ -562,9 +722,21 @@ namespace Portal::Sight
 				doorway.here->GetRuntimeData().loadedData->encounterZone, doorway.behind->GetRuntimeData().loadedData->encounterZone, mapping.toLinked,
 				mapping.toLinked.Invert(), drawn.back().fromDrawn, mapping.sourceCenter, mapping.inward, mapping.halfWidth, mapping.halfHeight, doorway.open });
 		}
-		std::unique_lock held(lock);
-		openings.swap(now);
-		drawnSpaces.swap(drawn);
+		{
+			std::unique_lock held(lock);
+			openings.swap(now);
+			drawnSpaces.swap(drawn);
+		}
+		NoteFollowers();
+		NoteFighters();
+		UpdateFollowers();
+	}
+
+	void Forget()
+	{
+		fighters.clear();
+		followers.clear();
+		Update({});
 	}
 
 	void UseDoors() { UseAskedDoors(); }
@@ -582,30 +754,14 @@ namespace Portal::Sight
 		const auto  attacker = a_attacker->GetPosition();
 		const auto  target = a_target->GetPosition();
 		std::shared_lock held(lock);
-		// Of the doorways between the two spaces (a fort's front door and its prison's), the one with
-		// the shortest way through it.
-		const Opening* best = nullptr;
-		bool           fromHere = false;
-		float          shortest = 0.0f;
-		for (const auto& opening : openings) {
-			const bool here = opening.here == from && opening.behind == to;
-			if (!here && !(opening.behind == from && opening.here == to)) {
-				continue;
-			}
-			const auto  inBehind = opening.toBehind * opening.center;
-			const float way = attacker.GetDistance(here ? opening.center : inBehind) + target.GetDistance(here ? inBehind : opening.center);
-			if (!best || way < shortest) {
-				best = &opening;
-				fromHere = here;
-				shortest = way;
-			}
-		}
+		const auto way = ShortestWay(from, attacker, to, target);
 		// Through an open doorway an archer or a mage with an aimed spell shoots, keeping its distance
 		// (Ranged): walked through, it stood in front of its target with a bow in hand.
-		if (!best || (best->open && a_shootsThrough)) {
+		if (!way || (way->opening->open && a_shootsThrough)) {
 			return;
 		}
-		const Joined joined{ {}, best, true, fromHere };
+		const auto*  best = way->opening;
+		const Joined joined{ {}, best, true, way->fromHere };
 		chase_ = { a_target, InDoorway(joined, attacker, target), from };
 		::chase = &chase_;
 		held_ = true;
@@ -614,7 +770,7 @@ namespace Portal::Sight
 		const auto  away = attacker - chase_.point;
 		const float atDoor = kAtDoor;
 		if (away.x * away.x + away.y * away.y < atDoor * atDoor && std::abs(away.z) < best->halfHeight) {
-			UseDoor(a_attacker, fromHere ? best->hereDoor : best->behindDoor);
+			UseDoor(a_attacker, way->fromHere ? best->hereDoor : best->behindDoor);
 		}
 	}
 
@@ -709,7 +865,7 @@ namespace Portal::Sight
 		const auto joined = Find(SpaceOf(a_observer->GetParentCell()), SpaceOf(a_target->GetParentCell()));
 		const auto fights = a_observer->GetActorRuntimeData().currentCombatTarget.get();
 		json       out{ { "joined", joined.has_value() }, { "level", a_observer->RequestDetectionLevel(a_target) }, { "inCombat", a_observer->IsInCombat() },
-			{ "fights", fights ? fights->GetDisplayFullName() : "" } };
+			{ "fights", fights ? fights->GetDisplayFullName() : "" }, { "noShot", OutOfSight(a_observer, a_target) } };
 		if (auto* controller = a_observer->GetActorRuntimeData().combatController) {
 			// What the fight's AI is doing: the nodes of its behaviour tree each of its threads is in.
 			json threads = json::array();
@@ -724,10 +880,13 @@ namespace Portal::Sight
 			for (const auto& target : controller->combatGroup->targets) {
 				const auto& known = target.lastKnownLoc;
 				targets.push_back({ { "target", std::format("{:08X}", target.targetHandle.get() ? target.targetHandle.get()->GetFormID() : 0) }, { "level", target.detectLevel },
-					{ "flags", target.flags.underlying() }, { "knownAt", { known.pos.x, known.pos.y, known.pos.z } }, { "knownIn", std::format("{:08X}", known.space ? known.space->GetFormID() : 0) } });
+					{ "flags", target.flags.underlying() }, { "sinceDetected", RE::AITimer::QTimer() - target.unk8C.timeStamp }, { "stealthPoints", target.stealthPoints }, { "knownAt", { known.pos.x, known.pos.y, known.pos.z } }, { "knownIn", std::format("{:08X}", known.space ? known.space->GetFormID() : 0) } });
 			}
 			const auto& state = *controller->state;
-			out["combat"] = { { "fleeing", state.isFleeing }, { "detected", state.isDetected }, { "targetLost", state.targetLost }, { "unreachable", state.unreachableLocations.size() },
+			out["combat"] = { { "fleeing", state.isFleeing }, { "detected", state.isDetected }, { "targetLost", state.targetLost },
+				// Of the group's flags (ID 46949): its place known (0 holds a drawn arrow back), and no
+				// line of sight to it.
+				{ "known", state.unk07 != 0 }, { "outOfSight", state.unk0A != 0 }, { "unreachable", state.unreachableLocations.size() },
 				{ "threads", threads }, { "targets", targets } };
 			json  doors = json::array();
 			auto& group = *controller->combatGroup;
@@ -756,6 +915,12 @@ namespace Portal::Sight
 					{ "center", { opening.center.x, opening.center.y, opening.center.z } } });
 			}
 		}
+		json coming = json::array();
+		for (const auto& follower : followers) {
+			const auto who = follower.fighter.who.get();
+			coming.push_back({ { "who", std::format("{:08X}", who ? who->GetFormID() : 0) }, { "door", std::format("{:08X}", follower.fighter.farDoor) }, { "through", follower.through },
+				{ "in", std::chrono::duration<float>(follower.due - std::chrono::steady_clock::now()).count() } });
+		}
 		json             last = json::array();
 		const auto       now = std::chrono::steady_clock::now();
 		std::scoped_lock held(resultsLock);
@@ -766,6 +931,6 @@ namespace Portal::Sight
 				{ "target", target ? target->GetDisplayFullName() : "?" }, { "level", result.level }, { "seen", result.seen },
 				{ "secondsAgo", std::chrono::duration<float>(now - result.at).count() } });
 		}
-		return { { "doorways", doorways }, { "detections", last }, { "worked", worked.load() }, { "detectionOn", RE::ProcessLists::GetSingleton()->runDetection } };
+		return { { "doorways", doorways }, { "followers", coming }, { "detections", last }, { "worked", worked.load() }, { "detectionOn", RE::ProcessLists::GetSingleton()->runDetection } };
 	}
 }

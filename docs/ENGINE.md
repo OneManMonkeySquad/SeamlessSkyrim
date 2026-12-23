@@ -620,7 +620,14 @@ the end. These were expensive to find. Add new ones in the same change that need
   on 0002E1D7, recorded beyond the nine cells shown around Belethor's door. Without it a guard fell
   260 units as the street was first stepped; a goat fell 600 and died (`KeepOnGround`).
 - **High process:** `Actor::MoveToHigh()` on a remote cell's actors is accepted, and they aren't
-  demoted while the cell stays attached.
+  demoted while the cell stays attached. Never on someone already high: it looks up again what
+  their hands hold (ID 16091, kind 0x20), passing over bows and crossbows, and
+  `AIProcess::GetCurrentWeapon` (39806) is null from then on (`RemoteCell::RaiseToHigh`; see
+  "Letting an arrow go").
+- **Taken out of the high process** (ID 37622; a cell's actors: 41292), an actor's fight is over
+  (`ProcessLists::StopCombatAndAlarmOnActor`, 41340). Letting a space go does that to its people.
+- **The game has no step that sends fighters through a load door after the player:**
+  `iNumberActorsGoThroughLoadDoorInCombat` is read by nothing.
 - **An NPC's graph `Speed` is pulled, not set:** each graph update reads it from the actor's
   movement through `BSTAnimationGraphDataChannel<Actor, float, ActorSpeedChannel>` (vtable AE
   207549 / SE 260606, slot 1 `PollChannelUpdateImpl` stores it at +0x18; the actor is at +0x28),
@@ -775,11 +782,20 @@ the end. These were expensive to find. Add new ones in the same change that need
   attacker at the nearest range (the combat inventory's +0x1A0; +0x1A4 when farther off; 1146 for
   a bandit archer, 1307 for a fire mage, the same on all versions); its update (49465) gives up
   when the way turns too far from the target (47339).
-- **How a fighter moves:** "Ranged Movement" when ID 49454 (SE 48463; of its combat inventory,
-  its weapon's reach less a hand-to-hand one) is above 0, else "Close Movement". Ranged: out of
+- **A combat inventory's ranges** (worked out in ID 44899; the same offsets on all versions):
+  +0x19C farthest (a bandit archer 4124, hand to hand ~102), +0x1A0 optimal and +0x1A4 longest
+  (1147; ~82), +0x1A8 the two bodies' extents (~28).
+- **How a fighter moves:** "Ranged Movement" when ID 49454 (SE 48463; +0x19C less +0x1A8)
+  is above 0, else "Close Movement". Close: with +0x1A4 beyond 1024 it only takes "Fallback To
+  Ranged" (47894 / SE 46699), which moves nobody. Ranged: out of
   range (47322) it takes cover (context node's Enter 49881, search 49804), strafes and looks for
   places to shoot from, by the target's position in place: with a target in another space it ran to
   where those coordinates lie in its own.
+- **Letting an arrow go:** "Ranged Attack" (update 33145) asks every 0.25 s, for 10 s at most
+  (`fCombatRangedAttackMaximumHoldTime`): the target's place known (`CombatState` +7), within
+  reach (44385 / SE 43163), in front and nothing in the way (44386); then the release action
+  (44446). Its idle has the condition `GetWeaponAnimType`, which reads `GetCurrentWeapon`; drawing
+  goes by `GetEquippedItemType`. With the first null the bow is drawn and never let go.
 - **Arrows:** `TESObjectWEAP::Fire` (18102) asks the shooter (vfunc 0xA0) for the fire node's
   place and angles; a fighter's are turned towards its aim after.
 - **Spells that fly** (aimed, fire and forget) are launched by ID 34450 (SE 33670), called from

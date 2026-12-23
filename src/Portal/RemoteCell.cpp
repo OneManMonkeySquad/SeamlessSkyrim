@@ -205,6 +205,14 @@ namespace Portal
 		return all;
 	}
 
+	void RemoteCell::RaiseToHigh(RE::Actor* a_actor)
+	{
+		auto* process = a_actor->GetActorRuntimeData().currentProcess;
+		if (!process || !process->InHighProcess()) {
+			a_actor->MoveToHigh();
+		}
+	}
+
 	bool RemoteCell::TakeKept(RE::TESObjectCELL* a_cell)
 	{
 		return std::erase(keptGrid, a_cell) != 0;
@@ -509,10 +517,7 @@ namespace Portal
 			// them while the player is indoors, they moved in a jump every few seconds and didn't
 			// animate, seen through the doorway.
 			if (auto* actor = ref->As<RE::Actor>(); actor && stepExterior && !actor->IsDead() && !(debugSkip & 256)) {
-				auto* process = actor->GetActorRuntimeData().currentProcess;
-				if (!process || !process->InHighProcess()) {
-					actor->MoveToHigh();
-				}
+				RaiseToHigh(actor);
 			}
 			// The 3D may hang in a node the engine took off the scene as a whole (the persistent
 			// cell's own); that node is what goes under the portal root.
@@ -645,7 +650,7 @@ namespace Portal
 		// not demote them again while the cell stays attached.
 		for (auto* actor : ActorsIn(a_cell)) {
 			if (!actor->IsDead() && !(debugSkip & 256)) {
-				actor->MoveToHigh();
+				RaiseToHigh(actor);
 			}
 		}
 		// A light ref creates its light when its 3D loads. In a cell that is still loaded from an

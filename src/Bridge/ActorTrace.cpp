@@ -16,6 +16,7 @@ namespace
 		RE::FormID  target = 0;
 		std::string movement;  // the node of its fight's behaviour tree its movement is in
 		std::uint32_t fade = 0;
+		std::uint32_t attack = 0;  // the engine's attack state (ATTACK_STATE_ENUM): 8 to 13 a bow, from drawing to let go
 
 		bool operator==(const State&) const = default;
 	};
@@ -67,6 +68,7 @@ namespace
 		state.target = target ? target->GetFormID() : 0;
 		state.movement = MovementNode(a_actor);
 		state.fade = process && process->high ? process->high->fadeState.underlying() : 0;
+		state.attack = static_cast<std::uint32_t>(a_actor->AsActorState()->GetAttackState());
 		return state;
 	}
 }
@@ -115,6 +117,9 @@ namespace ActorTrace
 			}
 			if (state.fade) {
 				row["fade"] = state.fade;
+			}
+			if (state.attack) {
+				row["attack"] = state.attack;
 			}
 			trace->rows.push_back(std::move(row));
 			trace->lastRow = now;

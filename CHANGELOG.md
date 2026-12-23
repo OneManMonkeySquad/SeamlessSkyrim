@@ -2,6 +2,10 @@
 
 ## Latest
 
+- **Enemies follow you through a door from farther away**, also when you go on inside without waiting
+  for them, archers and mages included (Fort Greymoor).
+- Archers outside keep shooting after you have gone in and come out again, instead of standing there
+  with the bow drawn.
 - A message, once, when the installed Multithreaded Physics NG is an old version that can freeze or
   crash the game at some doors: update it to 1.2.2 or newer.
 - No light beams or smoke of a room showing outside, on the building's walls or in the sky, as you

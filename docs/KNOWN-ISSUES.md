@@ -5,7 +5,8 @@ goes into `issues/<name>.md`, linked from the line.
 
 - Enemies through doorways (`Sight`): twice in one evening of tests and not since, detection stopped in the whole game (a bandit beside the player doesn't notice them; bridge `sight`: `worked` stands still while `detectionOn` is true), minutes after bandits in a fight were disabled or moved by console
 - Enemies through doorways: an enemy outside rarely notices a player in a dark room. A user's bandits "running on the spot" at that door not reproduced
-- Enemies through doorways, not run: Fort Greymoor's main entrance from outside in (Pinewatch's was); a save made while a fighter is walked through (`HoldMovement`); archers and mages shooting into a room
+- Enemies through doorways, not run: a save made while a fighter is walked through (`HoldMovement`) or still on the way after the player (`followers`); archers and mages shooting into a room
+- Enemies through doorways: a berserker outside Fort Greymoor sometimes gets in by the game's own way through another door and stays on the upper floor ([-14, -583, 703], "Return To Combat Area") instead of coming to the player. Not looked into
 - An NPC that wants out bumps a player standing idle in the doorway again and again; bumped past the door's plane, they are carried through (once, not back)
 - Users put back into the space left by an NPC walking out: fixed for a player within ~25 units of the door; not reproduced further in; not looked at: the player set down inside an NPC in the doorway (`issues/npc-pushes-player-back.md`)
 - Seen from indoors, someone walking where the floor belongs to a cell beyond the nine shown is stopped at its edge again and again (Commander Caius, Whiterun) until the player walks out: kept from falling (`NpcTravel::KeepOnGround`), the floor itself is still missing
@@ -81,7 +82,7 @@ goes into `issues/<name>.md`, linked from the line.
 - Enemies through doorways (`Sight`, `Ranged`, the beam's pick): on SE 1.5.97, AE 1.6.353 and 1.6.1170 hook sites and entries read off (`sepair.py`); the beam's pick is hooked by its vtable slot 0xB7, taken as the same there
 - `ShotTravel`: on SE 1.5.97, AE 1.6.1170 and 1.6.353 the hooked entry's bytes and the called functions read off the dumped images
 - `ItemTravel`'s engine calls (IDs 40555, 19411, 60849 and their SE ids) were run on AE 1.7.104 only
-- Enemies searching and moving at a doorway (`SearchHook`, `SearchedHook`, `ReachHook`, `CoverHook`): run on AE 1.7.104 only, the other versions' entries read off
+- Enemies searching and moving at a doorway (`SearchHook`, `SearchedHook`, `CoverHook`, `ArmsLength`'s ranges, the followers' `MoveTo_Impl`): run on AE 1.7.104 only, the other versions' entries and offsets read off
 - The patch version check was run in game only with matching versions (Bottled Shaders: backend chosen, log names version 1); the refused patch (message box, menu line, backend None) and the 1.9.1 and 2.0 cache digest (`ShaderSourcesDigest`) are built, not run
 - The quieted attach and detach events of `Prewarm` (`QuietAttachEventHook`) were run on AE 1.7.104 only; SE 1.5.97's sites (IDs 18701 + 0x3B7, 18702 + 0x84) are read off, not run. The activation sent on walking through a door an NPC opened was not run (same path as a door that stands open, which was)
 - The street's Sky Sync sunlight seen from inside (`SeamlessPortal_StreetSunlight`, `SeamlessPortal_StreetSunlightScaled`) was checked in game on Open Shaders and on Bottled Shaders with Physical Sky (the Bannered Mare with Helios, dusk); the Community Shaders 1.9.1 and 2.0 ports are built, not run

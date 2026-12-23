@@ -2075,6 +2075,230 @@
       }
     ]
   },
+  "greymoor-archers-follow-in": {
+    "note": "Fort Greymoor: the courtyard's bandits, far from the door as the player goes in and down the corridor, whose street stays merged (unless the bandits push the player towards another door). Its archers must come in, on foot or as the street is let go. Were (0.16.0): they stood where they were for good, their backs to the door (a weapon that reaches beyond 1024 left them in 'Fallback To Ranged').",
+    "steps": [
+      {
+        "load": "SeamlessTestWhiterunGateOutside"
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "player.setav health 100000"
+        }
+      },
+      {
+        "console": "player.moveto 00015DD1"
+      },
+      {
+        "wait": 7
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "startcombat player",
+          "ref": "000E5F74"
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "startcombat player",
+          "ref": "000E5F73"
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "startcombat player",
+          "ref": "000E5F76"
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "startcombat player",
+          "ref": "000E5F72"
+        }
+      },
+      {
+        "wait": 1
+      },
+      {
+        "move": [
+          -14300,
+          -7650,
+          -5490
+        ]
+      },
+      {
+        "walk": {
+          "pos": [
+            -14430,
+            -7590
+          ],
+          "stop_distance": 40,
+          "timeout_seconds": 4
+        }
+      },
+      {
+        "activate": "00015DD1"
+      },
+      {
+        "walk": {
+          "pos": [
+            -14800,
+            -7390
+          ],
+          "stop_distance": 40,
+          "timeout_seconds": 6
+        }
+      },
+      {
+        "check": {
+          "name": "in-fort",
+          "cell": "FortGreymoor01",
+          "scene": false
+        }
+      },
+      {
+        "move": [
+          1000,
+          -950,
+          200
+        ]
+      },
+      {
+        "wait": 1
+      },
+      {
+        "move": [
+          645,
+          300,
+          200
+        ]
+      },
+      {
+        "wait": 20
+      },
+      {
+        "check": {
+          "name": "archer-comes-in",
+          "logPresent": [
+            "Bandit Archer (goes|comes) through the door (00015DD1|0001566B) after its target"
+          ],
+          "scene": false
+        }
+      }
+    ]
+  },
+  "greymoor-chasers-follow-far-in": {
+    "note": "Fort Greymoor: as greymoor-archers-follow-in, but the player goes straight on to the prison's door, which takes the portal over: the street is let go with the bandits still on their way. They must come in through the shut door when they would have reached it. Were (0.16.0): their fight ended and they went back to their posts.",
+    "steps": [
+      {
+        "load": "SeamlessTestWhiterunGateOutside"
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "player.setav health 100000"
+        }
+      },
+      {
+        "console": "player.moveto 00015DD1"
+      },
+      {
+        "wait": 7
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "startcombat player",
+          "ref": "000E5F74"
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "startcombat player",
+          "ref": "000E5F73"
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "startcombat player",
+          "ref": "000E5F76"
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "startcombat player",
+          "ref": "000E5F72"
+        }
+      },
+      {
+        "wait": 1
+      },
+      {
+        "move": [
+          -14300,
+          -7650,
+          -5490
+        ]
+      },
+      {
+        "walk": {
+          "pos": [
+            -14430,
+            -7590
+          ],
+          "stop_distance": 40,
+          "timeout_seconds": 4
+        }
+      },
+      {
+        "activate": "00015DD1"
+      },
+      {
+        "walk": {
+          "pos": [
+            -14800,
+            -7390
+          ],
+          "stop_distance": 40,
+          "timeout_seconds": 6
+        }
+      },
+      {
+        "check": {
+          "name": "in-fort",
+          "cell": "FortGreymoor01",
+          "scene": false
+        }
+      },
+      {
+        "move": [
+          -436,
+          -1700,
+          200
+        ]
+      },
+      {
+        "wait": 13
+      },
+      {
+        "check": {
+          "name": "chasers-come-in",
+          "logPresent": [
+            "comes through the door 0001566B after its target, whose side was let go"
+          ],
+          "scene": false
+        }
+      }
+    ]
+  },
   "gromms-pass-autoload-walk-in": {
     "note": "Tamriel 44,-31: run into the cave mouth's automatic load door (0100309C, Update.esm). The engine takes the player into the cave. Was: taken for a seamless door, its activation swallowed, the Mist menu left open (no HUD, menus only a cursor).",
     "steps": [
@@ -2555,6 +2779,147 @@
       {
         "check": {
           "name": "walked-in"
+        }
+      }
+    ]
+  },
+  "pinewatch-archer-shoots-after-in-and-out": {
+    "note": "An archer who fights the player outside Pinewatch; the player walks in, out again after 4 s, and stands in front of it: it must still hit. Was (0.16.0): it drew its bow, held it for 10 s and drew again, never letting an arrow go (MoveToHigh on someone already high forgets the bow in their hand; ENGINE.md).",
+    "steps": [
+      {
+        "load": "SeamlessTestPinewatchDoor"
+      },
+      {
+        "bridge": {
+          "cmd": "doors",
+          "force": 1
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "player.setav health 50000"
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "kill",
+          "ref": "0010DE80"
+        }
+      },
+      {
+        "wait": 5
+      },
+      {
+        "bridge": {
+          "cmd": "script_events",
+          "reset": true
+        }
+      },
+      {
+        "move": [
+          -9060,
+          -76620,
+          2215
+        ]
+      },
+      {
+        "bridge": {
+          "at": "00015E65",
+          "base": "00037C00",
+          "cmd": "spawn",
+          "entry": 0,
+          "headingDeg": 295,
+          "hold": true,
+          "pos": [
+            -8559,
+            -76856,
+            2160
+          ]
+        }
+      },
+      {
+        "wait": 0.5
+      },
+      {
+        "bridge": {
+          "cmd": "spawn",
+          "release": "last"
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "startcombat player",
+          "ref": "last"
+        }
+      },
+      {
+        "wait": 5
+      },
+      {
+        "move": [
+          -9150,
+          -76581,
+          2225
+        ]
+      },
+      {
+        "wait": 0.4
+      },
+      {
+        "walk": {
+          "pos": [
+            -9400,
+            -76465
+          ],
+          "timeout_seconds": 4
+        }
+      },
+      {
+        "check": {
+          "name": "inside",
+          "cell": "Pinewatch01",
+          "scene": false
+        }
+      },
+      {
+        "wait": 4
+      },
+      {
+        "walk": {
+          "pos": [
+            -1330,
+            -455
+          ],
+          "timeout_seconds": 4
+        }
+      },
+      {
+        "move": [
+          -9060,
+          -76620,
+          2215
+        ]
+      },
+      {
+        "check": {
+          "name": "outside",
+          "cell": "PinewatchExterior",
+          "scene": false
+        }
+      },
+      {
+        "wait": 12
+      },
+      {
+        "check": {
+          "name": "hits-again",
+          "logPresent": [
+            "hit 00000014 by FF\\w+ with '[^']*Bow'"
+          ],
+          "scene": false
         }
       }
     ]

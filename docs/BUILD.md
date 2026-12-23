@@ -510,7 +510,10 @@ Frame rate:
   detections so far; standing still means none run) and `detectionOn` (off after `tdetect`).
   `sight {ref}`: that actor's line of sight to the player step by step, and in a fight its
   behaviour-tree nodes, what its group knows of its targets and its search; under `ranged` what it
-  holds, the ranges it keeps and each aim (`P`, whether its line through the doorway is clear).
+  holds, the ranges it keeps (farthest, optimal, longest, the bodies' extents), `current` (the
+  weapon the release asks for: empty with a bow in hand, no arrow is let go) and each aim (`P`,
+  `clear`, `inReach`, `off` in degrees). `followers`: who comes through a door whose other side was
+  let go.
 - Bridge `capture_events {directory}` (`""` ends it): the 60-frame burst NpcTravel takes at each
   NPC it carries through a door is written there (`npc_NN`, for `frames_sheet`).
 - `tune` (bridge and tool): a number of the code changed while the game runs, for a value that
@@ -541,7 +544,11 @@ Frame rate:
   can't use doors. Routes `pinewatch-bandit-follows-out`, `pinewatch-bandits-follow-in`. A bandit fighting the player on that
   porch sometimes stands off its edge for 20 s and more without a blow ("Close Movement Idle"
   with "Attack"), also one spawned outside with portals off: the engine's, not the door's.
+  Spawned above the ground they stand still for good: use a spot an NPC has walked on.
+- A whole garrison after the player: routes `greymoor-chasers-follow-far-in` (the player goes on
+  inside, the street is let go) and `greymoor-archers-follow-in`.
 - Archers and mages through a doorway: routes `pinewatch-archer-through-doorway`,
+  `pinewatch-archer-shoots-after-in-and-out`,
   `pinewatch-mage-through-doorway` and `pinewatch-storm-mage-through-doorway`. The barbarian
   downstairs (0010DE80) fights whoever is let loose in the front room and doesn't stay disabled:
   `console {command: "kill", ref: "0010DE80"}` (its body then falls without end, KNOWN-ISSUES).
