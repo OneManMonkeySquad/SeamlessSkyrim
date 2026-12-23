@@ -1,6 +1,7 @@
 #include "Bridge/AgentMode.h"
 #include "Bridge/Bridge.h"
 #include "Bridge/FrameHooks.h"
+#include "OtherMods.h"
 #include "Portal/NpcTravel.h"
 #include "Portal/PortalManager.h"
 #include "Render/Backend.h"
@@ -31,6 +32,7 @@ namespace
 				Portal::NpcTravel::Install();
 			}
 			UI::Menu::Register();
+			OtherMods::Warn();
 			FrameHooks::Install();
 			if (AgentMode::Enabled()) {
 				Bridge::ForceAlwaysActive();
