@@ -2,6 +2,7 @@
 
 #include "Hooks.h"
 #include "Portal/RemoteCell.h"
+#include "Portal/Travel.h"
 
 namespace
 {
@@ -80,12 +81,15 @@ namespace
 	// The player put outdoors (ID 40744): the grass comes off every cell round them (ID 13336) and
 	// grows anew (ID 13335), so that none grows it twice. Walked out into the street seen from inside,
 	// its grass was gone for a second. It is left on, and grown only where there is none.
+	// Not on a trip of the engine's own: a cell changed by a plugin stays in memory while a save is
+	// loaded, its list of grass with it (24 cells, 415 kinds, near Whiterun's gate), and the job that
+	// fades grass in read one that was no longer whole 0.1 s after the load (ID 19180, a crash).
 	struct RegrowHook
 	{
 		static void Off(RE::TES* a_tes)
 		{
 			// No Grass In Objects, extending the grass's range, puts its own grid in place of both.
-			if (*reinterpret_cast<const std::uint8_t*>(off.address()) == 0xE9) {
+			if (!Portal::Travel::Crossing() || *reinterpret_cast<const std::uint8_t*>(off.address()) == 0xE9) {
 				off(a_tes);
 			}
 		}

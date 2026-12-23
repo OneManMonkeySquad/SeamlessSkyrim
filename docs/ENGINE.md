@@ -1139,7 +1139,9 @@ the end. These were expensive to find. Add new ones in the same change that need
   indoors (ID 15378, SE 15210).
   - Added per cell by a queued job (ID 13277, SE 13137), taken off by ID 15375 (SE 15207);
     `ExtraCellGrassData` stays behind, empty. Going indoors takes it all off (`SetCurrentCell` +
-    0x347), arriving outdoors takes it off and queues it again (ID 40744 + 0x1B4).
+    0x347), arriving outdoors takes it off and queues it again (ID 40744 + 0x1B4). Loading a save
+    goes through there too, and needs it taken off: a cell last changed by a plugin stays in memory
+    with its list from before the load.
   - Each cell's fades in from 0, at most 0.1 a frame (ID 19180, SE 18694, writes
     `BSGrassShaderProperty::fadeAlphas`, +0x160): a cell never handled starts on the first frame
     outside.

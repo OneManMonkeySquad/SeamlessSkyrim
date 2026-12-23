@@ -1052,6 +1052,11 @@ namespace Portal::Travel
 		ExtraFrameHook::func = SKSE::GetTrampoline().write_call<5>(extraFrame.address(), ExtraFrameHook::Thunk);
 	}
 
+	bool Crossing()
+	{
+		return seamlessTeleport;
+	}
+
 	bool ArrivalFramePending()
 	{
 		return arrivalFrame.load();

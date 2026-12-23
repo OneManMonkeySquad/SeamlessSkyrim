@@ -42,6 +42,8 @@ namespace Portal::Travel
 	[[nodiscard]] bool ConsumeArrivalFrame();
 	// The next frame drawn is the first in a new space (not consumed).
 	[[nodiscard]] bool ArrivalFramePending();
+	// The engine's teleport is carrying out a walk through a doorway right now, not a trip of its own.
+	[[nodiscard]] bool Crossing();
 	// A crossing is carried out right after the frame being drawn now is presented.
 	[[nodiscard]] bool CrossingPending();
 
