@@ -333,7 +333,7 @@ Door sweep (`tools/skyrim-mcp/sweep.py`, usage at its top; not the suite):
 - A wrong view passes (Red Eagle Redoubt's): look at `--sheets`. "Dark doorway" is also said of rooms
   that are dark (Northwatch Keep).
 - Multithreaded Physics NG 1.1.3 with its default `SolverBufferMB=4` hangs or crashes the game on
-  arrival at Falkreath's doors, portals off too (KNOWN-ISSUES.md).
+  arrival at Falkreath's doors, portals off too (KNOWN-ISSUES.md); 1.2.2 doesn't.
 - Detection is off, so no fights: enemies through doorways aren't tested.
 - `door_go {ref}` puts the player in front of any load door of the game, facing it.
 

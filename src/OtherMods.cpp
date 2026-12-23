@@ -16,7 +16,7 @@ namespace OtherMods
 		const bool on = ::GetPrivateProfileIntW(L"General", L"Enabled", 1, theirIni.c_str()) != 0;
 		const int  buffer = static_cast<int>(::GetPrivateProfileIntW(L"General", L"SolverBufferMB", 4, theirIni.c_str()));
 		// Its solver overruns a buffer of 4 MB, the default, at some doors (KNOWN-ISSUES.md); 32 held in
-		// every test. A version after the last one tested may have fixed it: no claims about those.
+		// every test. 1.2.2 held as well and has no such setting any more.
 		if (!on || buffer >= 32 || version > REL::Version{ 1, 1, 3, 0 }) {
 			return;
 		}
