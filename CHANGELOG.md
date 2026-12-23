@@ -18,7 +18,7 @@
   75 on the way in (was 90).
 - **Fires and lamps keep their light when you walk in**: a hearth's glow no longer goes out on the
   first step inside (the Bannered Mare), and none shines too bright through the doorway.
-- No sudden change of the light a moment after walking out of a house (Community Shaders 1.9.1).
+- No sudden change of the light a moment after walking out of a house.
 - No freeze on walking out of Labyrinthian.
 - Doors you couldn't get through although they stood open now let you through (High Hrothgar's
   courtyard, ship cabins).
