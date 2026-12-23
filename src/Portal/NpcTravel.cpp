@@ -50,6 +50,27 @@ namespace
 		static inline REL::Relocation<decltype(Thunk)> func;
 	};
 
+	// The engine measures a fall from the highest place since the controller was last put somewhere
+	// (never from the last landing), and forgets it for the player at a door, but not for an NPC:
+	// without the mod an NPC never goes through one with its controller. Out of a room at z 0 into
+	// Whiterun at -3500, the first small step down there was a fall of 3500 units, and killed. Here
+	// rather than in Update: the physics can land them before that, and it only knows the doors of
+	// the player's space.
+	struct MoveHavokHook
+	{
+		static void Thunk(RE::Character* a_actor, bool a_forceRec)
+		{
+			auto*       controller = a_actor->GetCharController();
+			const auto* before = controller ? controller->GetHavokWorld() : nullptr;
+			func(a_actor, a_forceRec);
+			if (controller && controller->GetHavokWorld() != before) {
+				controller->fallStartHeight = 0.0f;  // none, to the engine
+				controller->flags.reset(RE::CHARACTER_FLAGS::kHitDamage);
+			}
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+
 	struct Seen
 	{
 		RE::FormID   space;  // the door (in the player's space) of the space behind it that it was in; 0: none
@@ -297,6 +318,8 @@ namespace Portal::NpcTravel
 	{
 		REL::Relocation<std::uintptr_t> speedChannel{ RE::VTABLE_BSTAnimationGraphDataChannel_Actor_float_ActorSpeedChannel_[0] };
 		SpeedChannelHook::func = speedChannel.write_vfunc(0x1, SpeedChannelHook::Thunk);
+		REL::Relocation<std::uintptr_t> character{ RE::VTABLE_Character[0] };
+		MoveHavokHook::func = character.write_vfunc(0x85, MoveHavokHook::Thunk);
 		// MovementMessageActivateDoor's handler, its call that starts the activate idle at the door.
 		REL::Relocation<std::uintptr_t> site{ REL::RelocationID(36854, 37878), REL::Relocate(0x1A3, 0x1AA) };
 		Hooks::RequireCall(site.address(), REL::RelocationID(38289, 39255), "npc travel: door idle");

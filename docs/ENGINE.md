@@ -602,6 +602,12 @@ the end. These were expensive to find. Add new ones in the same change that need
   *player's* world, and lets go (`DestroyMouseSprings`, ID 40557) when the handle is gone, the
   player stands on the thing, or the thing is too far from the target. Nothing on the teleport's
   path lets go. After loading a save the engine takes hold again with ID 40555 (ID 40542).
+- **Fall damage** is measured from `fallStartHeight` (controller +0x240, world z, 0: none), taken at
+  a jump and only ever raised in the air (ID 80098), not cleared on landing. The landing
+  (`kHitDamage`, read in ID 37998) costs an NPC ((height - 300) * 0.1)^1.65 (ID 38273): 600 units
+  ~270. `Actor::SetPosition(.., true)` (37309) and the player's door teleport (40744) clear it; an
+  NPC's door move (17922 -> 19799) and `MoveTo` write the reference and place the controller in
+  `MoveHavok` (vfunc 0x85, ID 37551) without. Only matters with both sides attached: `MoveHavokHook`.
 - **High process:** `Actor::MoveToHigh()` on a remote cell's actors is accepted, and they aren't
   demoted while the cell stays attached.
 - **An NPC's graph `Speed` is pulled, not set:** each graph update reads it from the actor's

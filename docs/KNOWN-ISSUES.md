@@ -9,6 +9,7 @@ goes into `issues/<name>.md`, linked from the line.
 - Spikes of ~10-15 ms after house crossings. Bodies falling without end (fixed) were the suspected cause; not measured since
 - An NPC that wants out bumps a player standing idle in the doorway again and again; bumped past the door's plane, they are carried through (once, not back)
 - Users put back into the space left by an NPC walking out: fixed for a player within ~25 units of the door; not reproduced further in; not looked at: the player set down inside an NPC in the doorway (`issues/npc-pushes-player-back.md`)
+- A user's people found dead for no reason in Whiterun after walking between a house and the city (three times, gone without the mod). Suspected and changed, not reproduced: the fall height an NPC kept through a door (ENGINE.md, Fall damage; `MoveHavokHook`). Wanted: whether it still happens, their version and log
 
 ## Things and shots
 
