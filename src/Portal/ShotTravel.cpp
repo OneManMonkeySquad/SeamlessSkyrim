@@ -349,14 +349,15 @@ namespace
 		for (const auto* list : { &manager->unlimited, &manager->limited }) {
 			for (const auto& handle : *list) {
 				const auto shot = handle.get();
-				const bool beam = shot && shot->Is(RE::FormType::ProjectileBeam);
-				const bool live = shot && (Travels(shot.get()) || beam) && !shot->GetProjectileRuntimeData().flags.any(RE::Projectile::Flags::kDestroyed);
+				// Beams, flames and cones stay in the space they are cast in and reach out of it.
+				const bool reaching = shot && (shot->Is(RE::FormType::ProjectileBeam) || shot->Is(RE::FormType::ProjectileFlame) || shot->Is(RE::FormType::ProjectileCone));
+				const bool live = shot && (Travels(shot.get()) || reaching) && !shot->GetProjectileRuntimeData().flags.any(RE::Projectile::Flags::kDestroyed);
 				auto*      root = live ? shot->Get3D() : nullptr;
 				if (!root) {
 					continue;
 				}
 				const auto* space = SpaceOf(shot->GetParentCell());
-				if (beam) {
+				if (reaching) {
 					// Drawn as the side it is in, and on both when it reaches through a doorway.
 					const auto opening = std::ranges::find_if(openings, [&](const Opening& a_opening) { return a_opening.here == space || a_opening.behind == space; });
 					if (opening == openings.end()) {

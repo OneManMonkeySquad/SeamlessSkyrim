@@ -674,7 +674,6 @@ namespace Render::Backend
 	{
 		switch (kind) {
 		case Kind::kCommunityShaders:
-			return a_type == RE::BSShader::Type::Lighting || a_type == RE::BSShader::Type::Utility;
 		case Kind::kNative:
 			return a_type == RE::BSShader::Type::Lighting || a_type == RE::BSShader::Type::Utility || a_type == RE::BSShader::Type::Effect;
 		default:

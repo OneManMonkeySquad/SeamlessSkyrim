@@ -131,7 +131,9 @@ both while in the doorway. The plan's fallback, a copy launched on the other sid
   engine casts in the player's world: through a doorway it is cast in the beam's own world up to
   the passage and in the other side's beyond it, the hit taken back to where it is seen for the
   beam drawn to it (`BeamPickHook`, a workaround of the engine's world for the pick).
-- **Not done:** flames and cones; someone standing in the passage isn't hit.
+- **Flames and cones** are only drawn through the doorway, on both sides like a beam; they hit
+  nothing beyond it.
+- **Not done:** hits of flames and cones; someone standing in the passage isn't hit.
 
 ## Archers and mages across a doorway (`Ranged`)
 

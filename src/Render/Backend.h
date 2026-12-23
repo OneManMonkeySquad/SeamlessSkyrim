@@ -139,7 +139,7 @@ namespace Render::Backend
 	[[nodiscard]] RE::NiColor ToWorking(const RE::NiColor& a_color);
 
 	// Whether shapes drawn with these shaders are cut at the far door in the portal pass. Community
-	// Shaders cuts only in its Lighting and Utility shaders; the native mask in every shader it hooks.
+	// Shaders cuts in its Lighting, Utility and Effect shaders; the native mask in every shader it hooks.
 	[[nodiscard]] bool CutsPortalShader(RE::BSShader::Type a_type);
 	// Whether the weather's rain and snow are masked at a merged doorway (the fork's particle
 	// shader, the native cut on the game's): without it, rain let into an interior with the street

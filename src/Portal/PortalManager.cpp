@@ -5802,9 +5802,26 @@ namespace Portal::Manager
 		return beside != besideRooms.end() ? KeptSpace(beside->cell) : nullptr;
 	}
 
+	// The candle flames of every space are drawn as one particle system (ENGINE.md): masked as the
+	// player's space, a merged room's candles seen through its doorway had none. MergedCull puts out
+	// the ones not seen.
+	bool IsSharedFlames(const RE::BSGeometry* a_shape)
+	{
+		const auto type = a_shape->type.get();
+		if (type != RE::BSGeometry::Type::kParticles && type != RE::BSGeometry::Type::kStripParticles) {
+			return false;
+		}
+		for (auto* up = a_shape->parent; up; up = up->parent) {
+			if (netimmerse_cast<RE::BSMasterParticleSystem*>(up)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	bool IsUnmaskedShape(const RE::BSGeometry* a_shape)
 	{
-		return playerShapes.contains(a_shape) || ItemTravel::IsUnmaskedShape(a_shape) || std::ranges::contains(openDoorShapes, a_shape) ||
+		return IsSharedFlames(a_shape) || playerShapes.contains(a_shape) || ItemTravel::IsUnmaskedShape(a_shape) || std::ranges::contains(openDoorShapes, a_shape) ||
 		       std::ranges::any_of(roomsBySlot, [&](const MergedRoom* a_room) { return a_room && std::ranges::contains(a_room->doorShapes, a_shape); });
 	}
 

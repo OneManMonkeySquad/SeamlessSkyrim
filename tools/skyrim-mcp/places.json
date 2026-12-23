@@ -318,6 +318,17 @@
       0.34994757175445557
     ]
   },
+  "temple-of-kynareth-beams-outside": {
+    "cell": "WhiterunWindDistrict03",
+    "headingDeg": 285.8272399902344,
+    "interior": false,
+    "note": "Whiterun, Wind District, looking at the Temple of Kynareth with its room merged behind the front door (0001A700): the room's light beam meshes (effect shader) showed outside the building, on its right wall and roof and in the sky over the palisade. Clear afternoon (hour 14).",
+    "pos": [
+      25761.87109375,
+      -3685.213623046875,
+      -3006.396728515625
+    ]
+  },
   "understone-keep-front": {
     "cell": "Wilderness",
     "headingDeg": 253.3440704345703,

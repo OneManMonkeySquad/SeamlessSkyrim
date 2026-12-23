@@ -483,7 +483,8 @@ Changes by file:
   `SeamlessStreetShape(remote, room)` for a shape, `SeamlessStreetPixel(position)` for the
   composites' pixels, and `SeamlessOwnAmbientShape` / `SeamlessOwnAmbientPixel` (Bottled Shaders'
   ambient replacement: every merged space but the street with IBL).
-  What a shader calls: `SeamlessMasks` (the `discard` test of `Lighting.hlsl` and `Utility.hlsl`),
+  What a shader calls: `SeamlessMasks` (the `discard` test of `Lighting.hlsl`, `Utility.hlsl` and
+  `Effect.hlsl`),
   `SeamlessDoorwayLight` (the daylight through a doorway, added to the ambient) and
   `SeamlessRemoteFog` (`Lighting.hlsl`, `Effect.hlsl`). They return the game's colours: the call
   site wraps them as its base wraps its own (`Color::Ambient`, `Color::Fog`, `Color::FogAlpha`).
@@ -546,7 +547,10 @@ Changes by file:
   aren't the merged street get `dirSoftShadow = dirDetailedShadow = 1`: the interior keeps its
   unshadowed directional light.
 - `Effect.hlsl`: effects of the street merged into an interior (`SeamlessShapeRemote`) are fogged with the merged fog (`SeamlessRemoteFog*`), as in `Lighting.hlsl`.
-  The interior's fog turned the mist banks in front of the distant mountains black. Not masked.
+  The interior's fog turned the mist banks in front of the distant mountains black.
+- `Effect.hlsl` pixel shader, first statement of `main`: the same `discard` (`SeamlessMasks`), by the
+  shape's own `WorldPosition` (effects have no depth prepass to agree with). The light beams of the
+  Temple of Kynareth, bigger inside than its house, stood in the street on its walls and in the sky.
 - `Water.hlsl` pixel shader: the same `discard` (`SeamlessDoorClips`, the water's space from its
   permutation), by the water's own position (`WPosition`, the stencil variant's `WorldPosition`):
   the vertex shader pushes the water's depth (`heightMult`, `HorizonFix`), so the one rebuilt
@@ -564,7 +568,7 @@ Changes by file:
   in room 0 with lighting is lit by `SeamlessRemoteDirColor` and `SeamlessRemoteAmbientFor`, without IBL and the clustered
   lights (the interior's): lit as the interior it was dark.
 
-Not masked in a merge: effects and particles other than rain and snow, distant trees, sky.
+Not masked in a merge: what the particle shader draws other than rain and snow, distant trees, sky.
 Grass in an interior is the street's (`SeamlessStreetGrass`, all four forks): masked, also in its
 depth passes (unmasked there it cut holes into the room), and lit by the street's sun and ambient.
 `Utility.hlsl`'s shadow mask: with the street merged into an interior what lies beyond the shadow

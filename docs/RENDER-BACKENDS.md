@@ -61,7 +61,7 @@ world space and clip distances interpolate perspective-correctly, so the cut is 
   shader's bytecode (`BSGraphics::VertexShader::rawBytecode`), it is reflected, HLSL written,
   compiled with d3dcompiler (`gs_5_0`), and its signatures checked against the vertex shader's
   before use. About a dozen in Whiterun, ~50 ms in all, once per session.
-- Effect shaders are cut too (the fork cuts only Lighting and Utility), so glow cards and
+- Effect shaders are cut too (as in the fork), so glow cards, light beams and
   particles in a merged room or before the far door are handled.
 - The particle shader too, for the weather's rain and snow (the street's while it is merged into
   an interior). Their bound is a point at the camera (ENGINE.md), so they are always cut, never

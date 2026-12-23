@@ -4,6 +4,8 @@
 
 - A message, once, when the installed Multithreaded Physics NG is an old version that can freeze or
   crash the game at some doors: update it to 1.2.2 or newer.
+- No light beams or smoke of a room showing outside, on the building's walls or in the sky, as you
+  come near it (Temple of Kynareth).
 
 ## 0.16.0
 

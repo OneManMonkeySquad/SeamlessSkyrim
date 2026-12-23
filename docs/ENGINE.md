@@ -1225,7 +1225,8 @@ the end. These were expensive to find. Add new ones in the same change that need
   of the game's (`BSMasterParticleSystem`, `mpscandleflame01.nif`, no parent, at the origin), its
   add-on node (`BSValueNode`, `associatedObject`) listed in the system's `emitterObjs`. Each update
   the system drops the emitters only it still holds or that are hidden themselves (ID 76896; a
-  hidden ancestor doesn't count) and emits from the nearest ones (ID 76893). Hiding a cell or
+  hidden ancestor doesn't count) and emits from the nearest ones (ID 76893). One shape holds the
+  flames of both sides of a doorway, so it is never masked (`IsSharedFlames`). Hiding a cell or
   masking its shapes leaves its flames burning; `MergedCull` takes the unseen candles of a merged
   room off the list and puts them back, and those of every cell kept attached but not drawn
   (`SetUnshown`): a room kept out of sight lies at its own coordinates, and its flames burned in

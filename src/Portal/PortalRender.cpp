@@ -214,8 +214,7 @@ namespace
 	std::optional<std::pair<RE::NiPoint3, float>> farDoorClip;
 
 	// The render backend cuts the portal pass at that plane per pixel, but only for some shaders
-	// (the patched Community Shaders in its Lighting and Utility shaders; the native backend also
-	// in effect shaders). The others (glow cards such as the city's window glows, particles, grass)
+	// (Backend::CutsPortalShader). The others (particles, grass; once also glow cards, the city's window glows)
 	// weren't cut: between the portal camera and the far doorway they were drawn into the picture,
 	// more of them the closer the player got to the door. Shapes drawn with those that lie wholly
 	// on the camera's side are left out (a cut would have removed all of them anyway).
