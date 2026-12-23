@@ -1823,6 +1823,34 @@ namespace
 		}
 	}
 
+	// The building lets the player through whole, the doorway's jambs with it: walking along its edge
+	// they were inside the wall, with sky and distant trees where it should be. a_center, a_inward,
+	// a_halfWidth: the doorway's.
+	void KeepBetweenJambs(RE::PlayerCharacter* a_player, const RE::NiPoint3& a_center, const RE::NiPoint3& a_inward, float a_halfWidth, float a_delta)
+	{
+		// The player's radius (20) and a little: at 20 the first-person camera's near plane, on a
+		// 21:9 screen, still cut a sliver out of the jamb.
+		constexpr float kClearance = 26.0f;
+		// Eased, not set at once: the passage can open with the player well to the side.
+		constexpr float kSlideSpeed = 300.0f;
+		auto            place = a_player->GetPosition();
+		const auto      offset = place - a_center;
+		const float     depth = offset.x * a_inward.x + offset.y * a_inward.y;
+		const float     side = offset.x * a_inward.y - offset.y * a_inward.x;
+		// Narrowing towards the door, so that someone walking at a jamb slides in past it instead of
+		// catching on it. Done short of its plane: narrowing up to the plane, the player got there
+		// before they had slid all the way in.
+		const float     limit = a_halfWidth - kClearance + std::max(0.0f, -depth - kClearance);
+		const float     beyond = std::abs(side) - limit;
+		if (beyond <= 0.0f) {
+			return;
+		}
+		const float shift = std::copysign(std::min(beyond, kSlideSpeed * a_delta), side);
+		place.x -= a_inward.y * shift;
+		place.y += a_inward.x * shift;
+		a_player->SetPosition(place, true);
+	}
+
 	RE::hkpCollidable& CollidableOf(RE::NiAVObject* a_object)
 	{
 		auto* body = a_object->collisionObject->AsBhkNiCollisionObject()->body->AsBhkRigidBody();
@@ -1999,6 +2027,7 @@ namespace
 		}
 		// Also with nothing in the way: the void behind a room's door has no floor.
 		HoldPassageHeight(a_player, true);
+		KeepBetweenJambs(a_player, hold.center, hold.behind, hold.halfWidth, a_delta);
 	}
 
 	// ---- image space across the doorway --------------------------------------------------------
@@ -2391,6 +2420,7 @@ namespace
 		// With the room's collision copied in, its floor carries the player through the doorway.
 		if (!passage.empty() && !remote.CollisionMerged()) {
 			HoldPassageHeight(a_player, true);
+			KeepBetweenJambs(a_player, mapping.sourceCenter, mapping.inward, mapping.halfWidth, a_delta);
 		}
 		if (merged && remote.CollisionMerged()) {
 			return std::nullopt;  // not carried through at the door (see above)

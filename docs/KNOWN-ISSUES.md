@@ -6,7 +6,6 @@ goes into `issues/<name>.md`, linked from the line.
 - Enemies through doorways (`Sight`): twice in one evening of tests and not since, detection stopped in the whole game (a bandit beside the player doesn't notice them; bridge `sight`: `worked` stands still while `detectionOn` is true), minutes after bandits in a fight were disabled or moved by console
 - Enemies through doorways: an enemy outside rarely notices a player in a dark room. A user's bandits "running on the spot" at that door not reproduced
 - Enemies through doorways, not run: Fort Greymoor's main entrance from outside in (Pinewatch's was); a save made while a fighter is walked through (`HoldMovement`); archers and mages shooting into a room
-- Spikes of ~10-15 ms after house crossings. Bodies falling without end (fixed) were the suspected cause; not measured since
 - An NPC that wants out bumps a player standing idle in the doorway again and again; bumped past the door's plane, they are carried through (once, not back)
 - Users put back into the space left by an NPC walking out: fixed for a player within ~25 units of the door; not reproduced further in; not looked at: the player set down inside an NPC in the doorway (`issues/npc-pushes-player-back.md`)
 - Seen from indoors, someone walking where the floor belongs to a cell beyond the nine shown is stopped at its edge again and again (Commander Caius, Whiterun) until the player walks out: kept from falling (`NpcTravel::KeepOnGround`), the floor itself is still missing
@@ -23,7 +22,7 @@ goes into `issues/<name>.md`, linked from the line.
 
 - Pinewatch's doorway showed the sky and distant trees instead of the front room (merged, healthy), the game launched with `SeamlessTestPinewatchDoor`; the mage spawned inside was drawn on the sky. Loaded again in the same game, the room was there. Seen once
 - Doors of a pair at different scales: the room isn't scaled (its collision can't be), so its floor lies lower or higher than the street's. Shroud Hearth Barrow (inside door 1.5, outside 1.0): its floor 51 units below the ground outside; walked in, the player drops ~46 units
-- Walking out of Belethor's, arrived in WhiterunPLainsDistrict03 (not 01; which one depends on the run): for 2-4 frames the porch roof, its arches, the near well and NPCs near it are missing and come in one by one. 2 of 2 such arrivals, none of ≥7 in District01; cause not found
+- Walking out of Belethor's, arrived in WhiterunPLainsDistrict03: for 2-4 frames the porch roof, its arches, the near well and NPCs near it were missing (2 of 2, 2026-12-19). Not reproduced on 2026-12-23 (4 of 4 clean, one the first walk after launching); what changed isn't known. Route `belethors-walk-out-district03`, with capture
 - The first frame drawn after a crossing is lit wrongly (ENGINE.md, Crossing); cause not found. Workaround: the frame before is shown again in its place (`FrameHooks`, `HoldOverArrival`)
 - Light that changes at the step through (Community Shaders 1.9.1): into Whiterun by its gate ~15% darker at once (likely: the portal pass has no Skylighting); out of Belethor's the door's leaves turn from warm to blue (`issues/light-at-step-through.md`)
 - Image Based Lighting: after loading indoors the street seen from inside is warmer than outside; on the first walk out its reflections change in one frame ~20 frames later. The rest fades over 2 s; run in game on Community Shaders 1.9.1 only, 2.0, Bottled Shaders and Open Shaders compiled (`issues/ibl-street-from-inside.md`)
@@ -51,6 +50,7 @@ goes into `issues/<name>.md`, linked from the line.
 
 - Once: a crash in the engine (SkyrimSE.exe+2CAA77, ID 19165+0x847, a cell's room bounds) ~1 s after a move from the Guardian Vault (ccBGSSSE013Lair, the Ratway merged behind its grate) to Red Eagle Redoubt; not again in 4 such moves
 - Once: a crash at an attach (SkyrimSE.exe+2DD0D8, ID 19486 from 19437: the cell's worldspace has no reference map, +0x138) at Blackreach's lift to Alftand (0004E504), right after moves between Labyrinthian and its maze; not again in 4 such moves
+- Once: a crash in SPS.dll (another mod; +AB00D, in its player update) within a second of the street merging behind Belethor's door after loading, the player standing in the shop; not again in the next launch
 - Once: the game gone without a crash log as Riften Fishery's door (00042288) was used; not again in 6 runs
 - MultithreadedPhysicsNG 1.1.3 (another mod): its Havok solver (ID 64803, 64744) overruns its 4 MB buffer: hangs at Falkreath's doors 00017762 and 0001775F, crashes at SkyrimSE.exe+C26954 and +C1A66B, with portals off too. `SolverBufferMB=32` in its ini or the mod off cures it (30 of 30). 1.2.2, which no longer has that setting, holds (75 of 75 arrivals at the two doors, portals on and off); 1.2.0 and 1.2.1 not run. With 1.1.3 or older the player is told once at the main menu (OtherMods.cpp)
 - Karthspire (00013124): the GPU at 100 % for minutes and no frame done, with portals off too: not ours

@@ -1048,6 +1048,100 @@
       }
     ]
   },
+  "belethors-walk-out-along-jamb": {
+    "note": "Out of Belethor's along the doorway's left edge, then its right one (74 units off the axis; the doorway is 64 to each side). Was: the player walked inside the building's wall, sky and distant trees where it should be. The log's 'put where walked to' must be within ~44-55 units of the axis. Run with capture.",
+    "steps": [
+      {
+        "wait": 6
+      },
+      {
+        "move": [
+          76,
+          -590,
+          68
+        ]
+      },
+      {
+        "heading": 180
+      },
+      {
+        "wait": 1
+      },
+      {
+        "walk": {
+          "ahead": 150,
+          "stop_distance": 20,
+          "timeout_seconds": 6
+        }
+      },
+      {
+        "wait": 4
+      },
+      {
+        "load": "SeamlessTestBelethors"
+      },
+      {
+        "wait": 8
+      },
+      {
+        "move": [
+          -76,
+          -590,
+          68
+        ]
+      },
+      {
+        "heading": 180
+      },
+      {
+        "wait": 1
+      },
+      {
+        "walk": {
+          "ahead": 150,
+          "stop_distance": 20,
+          "timeout_seconds": 6
+        }
+      },
+      {
+        "wait": 4
+      }
+    ]
+  },
+  "belethors-walk-out-district03": {
+    "note": "Out of Belethor's ~38 units left of the door's axis, so the player arrives in WhiterunPLainsDistrict03 (the cell border, y -8192, runs through the doorway; belethors-walk-out arrives in District01). Was (2026-12-19): porch roof, arches and near well missing for 2-4 frames. Run with capture.",
+    "steps": [
+      {
+        "load": "SeamlessTestBelethors"
+      },
+      {
+        "wait": 10
+      },
+      {
+        "walk": {
+          "pos": [
+            48,
+            -560
+          ],
+          "stop_distance": 20,
+          "timeout_seconds": 15
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            48,
+            -900
+          ],
+          "stop_distance": 40,
+          "timeout_seconds": 20
+        }
+      },
+      {
+        "wait": 5
+      }
+    ]
+  },
   "blue-palace-pelagius-wing-look-out": {
     "note": "Pelagius Wing (dark) looking out through its door at the Blue Palace (bright), interior to interior: the palace merged into the wing (bMergeInteriors); then walk through into the palace, the wing merged behind. Look at: the palace drawn as from inside it (it was drawn flat and evenly lit by the portal pass), the image space blended across the doorway, each room's light on the other's floor and the doorway's sides (fDoorwayLight).",
     "steps": [
@@ -2690,9 +2784,9 @@
       },
       {
         "bridge": {
-          "cmd": "spawn",
           "at": "00015E65",
           "base": "0003DECC",
+          "cmd": "spawn",
           "entry": 0,
           "headingDeg": 295,
           "hold": true,
@@ -2730,11 +2824,11 @@
       },
       {
         "check": {
-          "name": "bandit-comes-in",
-          "scene": false,
           "logPresent": [
             "goes through the door 00015E65 after its target"
-          ]
+          ],
+          "name": "bandit-comes-in",
+          "scene": false
         }
       },
       {
@@ -2746,9 +2840,9 @@
       },
       {
         "bridge": {
-          "cmd": "spawn",
           "at": "00015E65",
           "base": "00037C00",
+          "cmd": "spawn",
           "entry": 0,
           "headingDeg": 295,
           "hold": true,
@@ -2786,11 +2880,11 @@
       },
       {
         "check": {
-          "name": "archer-comes-in",
-          "scene": false,
           "logPresent": [
             "goes through the door 00015E65 after its target"
-          ]
+          ],
+          "name": "archer-comes-in",
+          "scene": false
         }
       },
       {
@@ -2798,6 +2892,120 @@
           "cmd": "console",
           "command": "disable",
           "ref": "last"
+        }
+      }
+    ]
+  },
+  "pinewatch-killed-through-doorway": {
+    "note": "Someone killed in a merged space must fall to its floor: in Pinewatch's front room seen from the porch (z ~634), then in front of the house seen from the room (z ~2200). Where they lie: bridge `bodies` {ref: \"last\"}, after each kill. Were: fell without end, or (the street's) unloaded. The front room's floor ends at x -2050.",
+    "steps": [
+      {
+        "load": "SeamlessTestPinewatchDoor"
+      },
+      {
+        "bridge": {
+          "cmd": "doors",
+          "force": 1
+        }
+      },
+      {
+        "wait": 6
+      },
+      {
+        "console": "player.setav health 5000"
+      },
+      {
+        "bridge": {
+          "at": "00015A2D",
+          "base": "0003DECC",
+          "cmd": "spawn",
+          "entry": 0,
+          "headingDeg": 94,
+          "pos": [
+            -1700,
+            -420,
+            624
+          ]
+        }
+      },
+      {
+        "wait": 0.6
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "kill",
+          "ref": "last"
+        }
+      },
+      {
+        "wait": 3
+      },
+      {
+        "move": [
+          -9150,
+          -76581,
+          2225
+        ]
+      },
+      {
+        "wait": 0.7
+      },
+      {
+        "walk": {
+          "pos": [
+            -9400,
+            -76465
+          ],
+          "timeout_seconds": 4
+        }
+      },
+      {
+        "wait": 2
+      },
+      {
+        "bridge": {
+          "cmd": "doors",
+          "force": 1
+        }
+      },
+      {
+        "wait": 3
+      },
+      {
+        "bridge": {
+          "at": "00015E65",
+          "base": "0003DECC",
+          "cmd": "spawn",
+          "entry": 1,
+          "headingDeg": 94,
+          "pos": [
+            -8750,
+            -76650,
+            2215
+          ]
+        }
+      },
+      {
+        "wait": 0.6
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "kill",
+          "ref": "last"
+        }
+      },
+      {
+        "wait": 3
+      },
+      {
+        "check": {
+          "logPresent": [
+            "went limp in a merged space"
+          ],
+          "name": "both-went-limp",
+          "scene": false
         }
       }
     ]
@@ -5432,120 +5640,6 @@
       },
       {
         "wait": 2
-      }
-    ]
-  },
-  "pinewatch-killed-through-doorway": {
-    "note": "Someone killed in a merged space must fall to its floor: in Pinewatch's front room seen from the porch (z ~634), then in front of the house seen from the room (z ~2200). Where they lie: bridge `bodies` {ref: \"last\"}, after each kill. Were: fell without end, or (the street's) unloaded. The front room's floor ends at x -2050.",
-    "steps": [
-      {
-        "load": "SeamlessTestPinewatchDoor"
-      },
-      {
-        "bridge": {
-          "cmd": "doors",
-          "force": 1
-        }
-      },
-      {
-        "wait": 6
-      },
-      {
-        "console": "player.setav health 5000"
-      },
-      {
-        "bridge": {
-          "cmd": "spawn",
-          "at": "00015A2D",
-          "base": "0003DECC",
-          "entry": 0,
-          "headingDeg": 94,
-          "pos": [
-            -1700,
-            -420,
-            624
-          ]
-        }
-      },
-      {
-        "wait": 0.6
-      },
-      {
-        "bridge": {
-          "cmd": "console",
-          "command": "kill",
-          "ref": "last"
-        }
-      },
-      {
-        "wait": 3
-      },
-      {
-        "move": [
-          -9150,
-          -76581,
-          2225
-        ]
-      },
-      {
-        "wait": 0.7
-      },
-      {
-        "walk": {
-          "pos": [
-            -9400,
-            -76465
-          ],
-          "timeout_seconds": 4
-        }
-      },
-      {
-        "wait": 2
-      },
-      {
-        "bridge": {
-          "cmd": "doors",
-          "force": 1
-        }
-      },
-      {
-        "wait": 3
-      },
-      {
-        "bridge": {
-          "cmd": "spawn",
-          "at": "00015E65",
-          "base": "0003DECC",
-          "entry": 1,
-          "headingDeg": 94,
-          "pos": [
-            -8750,
-            -76650,
-            2215
-          ]
-        }
-      },
-      {
-        "wait": 0.6
-      },
-      {
-        "bridge": {
-          "cmd": "console",
-          "command": "kill",
-          "ref": "last"
-        }
-      },
-      {
-        "wait": 3
-      },
-      {
-        "check": {
-          "name": "both-went-limp",
-          "logPresent": [
-            "went limp in a merged space"
-          ],
-          "scene": false
-        }
       }
     ]
   }

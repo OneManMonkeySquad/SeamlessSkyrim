@@ -616,7 +616,7 @@ copied from the AE game's plugins folder, trainwreck, no Community Shaders). It 
   the main menu with `coc`/`place_go`. A place whose cell is `Wilderness`
   (`understone-keep-front`, `dragonsreach-porch-look-in`) can't be reached that way:
   `coc Wilderness` picks some cell of that name, here one without a worldspace, and crashes the
-  engine (SkyrimSE.exe+2AEF06); go near it first (`player.moveto`) or use `cow MarkarthWorld -44 0` and `move_to`.
+  engine (SkyrimSE.exe+2AEF06; on AE too, from Winterhold); go near it first (`player.moveto`) or use `cow MarkarthWorld -44 0` and `move_to`.
 - A new game asks about Survival Mode some seconds after the `coc` and the prompt holds the
   player: `message_box("No")`.
 - Doors start locked in a new game (the Smelter Overseer's House): a locked door gets no portal

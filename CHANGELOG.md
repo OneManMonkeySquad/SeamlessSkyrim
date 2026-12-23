@@ -6,6 +6,8 @@
   crash the game at some doors: update it to 1.2.2 or newer.
 - No light beams or smoke of a room showing outside, on the building's walls or in the sky, as you
   come near it (Temple of Kynareth).
+- No walking inside the wall, with sky and distant trees where it should be, when you go through a door
+  along the edge of its frame.
 
 ## 0.16.0
 
