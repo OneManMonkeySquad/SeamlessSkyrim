@@ -1008,6 +1008,9 @@ namespace Render::Native
 		HookShader<2>(RE::VTABLE_BSEffectShader[0]);
 		// The weather's rain and snow, let into an interior while the street is merged in.
 		HookShader<3>(RE::VTABLE_BSParticleShader[0]);
+		// A street's water is one plane per cell, running on under its houses: uncut, Riverwood's river
+		// stood waist-deep in the basement of Alvor's house.
+		HookShader<4>(RE::VTABLE_BSWaterShader[0]);
 		Render::Native::InstallLightingHooks();
 		ready = true;
 		logger::info("native backend: shader setup and draw hooks installed (context {:X})", reinterpret_cast<std::uintptr_t>(context));

@@ -693,6 +693,12 @@ the end. These were expensive to find. Add new ones in the same change that need
   reference on its material. `RemoveWater`
   (ID 32182) does nothing while the system is disabled (+0xB0). Bridge `water` lists both, and
   says `FREED` for such a material.
+  The height the shader measures depth from is a plane kept apart from the shape
+  (`TESWaterObject` +0x10, the property's +0xA0), set when the water is added: a street moved into an
+  interior keeps the outdoor one. What lies above that plane counts as no depth, and the water's
+  depth properties (material +0xF0: reflections, refractions, normals, specular) say how much of
+  the surface then still shows: at 1 none, so the same water is seen with one water mod and not with
+  another.
 - **Shader materials:** the manager (ID 403555, lock ID 415284) keeps every shared material in a
   table (+0x14 capacity, +0x30 entries of key, material, next). `BSShaderProperty::SetMaterial`
   (ID 105544) looks the new one up (ID 107719: a slot with the same key is compared through the

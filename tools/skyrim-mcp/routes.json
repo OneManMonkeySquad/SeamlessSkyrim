@@ -3523,6 +3523,66 @@
       }
     ]
   },
+  "riverwood-alvor-basement-water": {
+    "note": "Riverwood, Alvor and Sigrid's house (door 00013420, forced open: locked in the save): walk in, then down in the basement, looking along the floor. The river's surface lies 0.6 units above the basement floor in the house's coordinates. Was: the basement flooded waist-deep without Community Shaders (the native mask didn't cut water). Seen on the plain SE 1.5.97 game; the AE load order's river shows nothing there even uncut: look at the house from outside its walls instead (tcl, move -500 1200 300, heading 180), where the uncut river lies all around it.",
+    "steps": [
+      {
+        "load": "SeamlessTestSE-Riverwood"
+      },
+      {
+        "console": "set gamehour to 12"
+      },
+      {
+        "console": "fw 81a"
+      },
+      {
+        "bridge": {
+          "cmd": "doors",
+          "force": 1
+        }
+      },
+      {
+        "move": [
+          21500,
+          -44870,
+          -81
+        ]
+      },
+      {
+        "heading": 315
+      },
+      {
+        "wait": 12
+      },
+      {
+        "walk": {
+          "pos": [
+            21250,
+            -44620,
+            -81
+          ],
+          "stop_distance": 20,
+          "timeout_seconds": 15
+        }
+      },
+      {
+        "wait": 4
+      },
+      {
+        "move": [
+          -450,
+          -100,
+          5
+        ]
+      },
+      {
+        "heading": 270
+      },
+      {
+        "wait": 4
+      }
+    ]
+  },
   "shroud-hearth-barrow-walk-in-look-back": {
     "note": "Shroud Hearth Barrow (Ivarstead): the inside door is scaled 1.5, the outside 1.0; NorDoorSmLoad01's black effect box covered the doorway. Look from outside, walk in, look back out.",
     "steps": [

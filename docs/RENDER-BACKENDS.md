@@ -43,7 +43,7 @@ world space and clip distances interpolate perspective-correctly, so the cut is 
 - Planes are turned into clip space with the renderer's current view-projection (row vectors,
   camera-relative, as `DrawDoorQuad` uses it), so the portal pass's camera works the same way.
 - Which draw: hooks on `SetupGeometry` / `RestoreGeometry` (vfuncs 6 and 7) of the Lighting,
-  Utility, Effect and Particle shaders plan the cut, bind the geometry shader after the engine's
+  Utility, Effect, Particle and Water shaders plan the cut, bind the geometry shader after the engine's
   `SetupGeometry` and unbind it at `RestoreGeometry`; the engine never binds a geometry shader
   itself. Main pass: depth target `kMAIN` and the world light scene, so shadow maps aren't cut.
   Portal pass: accumulator drawing with the portal light scene (State slot 3).
@@ -63,6 +63,10 @@ world space and clip distances interpolate perspective-correctly, so the cut is 
   before use. About a dozen in Whiterun, ~50 ms in all, once per session.
 - Effect shaders are cut too (as in the fork), so glow cards, light beams and
   particles in a merged room or before the far door are handled.
+- Water too: a street's is one plane per cell, running on under its houses. Uncut, Riverwood's
+  river stood waist-deep in the basement of Alvor's house (71 units over its floor). How much of it
+  shows hangs on the water mod (ENGINE.md, Water): seen with vanilla water, not on the AE load
+  order. Not run with ENB, whose water effect has shaders of its own.
 - The particle shader too, for the weather's rain and snow (the street's while it is merged into
   an interior). Their bound is a point at the camera (ENGINE.md), so they are always cut, never
   judged by it: by it, the street's rain lay wholly in the room and was left out.
@@ -124,7 +128,7 @@ Not done natively:
   shaders.
 - Between two interiors, each room's light through the doorway (`SetMergedDaylight`,
   `SetHostDaylight`).
-- Water masked at a doorway, and more than one merged room (above).
+- More than one merged room (above).
 
 ## ENB
 

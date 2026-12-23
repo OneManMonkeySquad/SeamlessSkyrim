@@ -10,6 +10,8 @@
   along the edge of its frame.
 - No picture standing still for a moment as you walk through a door (Open Shaders; city gates still
   have it).
+- No river water standing in basements and other low rooms (Alvor's house in Riverwood; without
+  Community Shaders).
 
 ## 0.16.0
 
