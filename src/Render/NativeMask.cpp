@@ -1,7 +1,9 @@
 #include "Render/Native.h"
 
 #include "Hooks.h"
+#include "Portal/MergedCull.h"
 #include "Portal/PortalManager.h"
+#include "Portal/StreetGrass.h"
 #include "Render/DoorwayPlanes.h"
 
 #include <bit>
@@ -188,6 +190,53 @@ namespace
 		return accumulator && world && accumulator->GetRuntimeData().activeShadowSceneNode == world;
 	}
 
+	// Which side of each plane, and of the convex space they enclose.
+	struct Sides
+	{
+		Side of[kPlanesPerPiece];
+		bool clear = false;  // wholly outside
+		bool within = true;  // wholly inside
+	};
+
+	Sides SidesOf(std::span<const Plane> a_planes, const RE::NiPoint3& a_center, float a_radius)
+	{
+		Sides sides;
+		for (std::size_t i = 0; i < a_planes.size(); ++i) {
+			sides.of[i] = SideOf(a_planes[i], a_center, a_radius);
+			sides.clear |= sides.of[i] == Side::kOutside;
+			sides.within &= sides.of[i] == Side::kInside;
+		}
+		return sides;
+	}
+
+	// Grass and distant trees: the shape has no bound, only the groups it is culled and drawn in.
+	const RE::BSMultiStreamInstanceTriShape* InGroups(const RE::BSGeometry* a_shape)
+	{
+		return a_shape->type.get() == RE::BSGeometry::Type::kMultiStreamInstanceTriShape ? static_cast<const RE::BSMultiStreamInstanceTriShape*>(a_shape) : nullptr;
+	}
+
+	Sides SidesOf(std::span<const Plane> a_planes, const RE::BSMultiStreamInstanceTriShape& a_shape)
+	{
+		const auto*          movedBy = Portal::MergedCull::GroupsMovedBy(a_shape);
+		std::optional<Sides> all;
+		for (const auto* group : a_shape.GetMultiStreamTrishapeRuntimeData().instanceGroups) {
+			if (!group || !group->isVisible) {
+				continue;
+			}
+			const auto sides = SidesOf(a_planes, movedBy ? *movedBy * group->center : group->center, group->size.Length());
+			if (!all) {
+				all = sides;
+				continue;
+			}
+			for (std::size_t i = 0; i < a_planes.size(); ++i) {
+				all->of[i] = all->of[i] == sides.of[i] ? sides.of[i] : Side::kCrosses;
+			}
+			all->clear &= sides.clear;
+			all->within &= sides.within;
+		}
+		return all.value_or(Sides{ .clear = true, .within = false });
+	}
+
 	void PlanPortalPass(const RE::BSRenderPass* a_pass)
 	{
 		std::optional<std::array<float, 4>> clip;
@@ -199,7 +248,7 @@ namespace
 			return;
 		}
 		const Plane plane{ { (*clip)[0], (*clip)[1], (*clip)[2] }, -static_cast<double>((*clip)[3]) };
-		switch (SideOf(plane, a_pass->geometry->worldBound)) {
+		switch (InGroups(a_pass->geometry) ? Side::kCrosses : SideOf(plane, a_pass->geometry->worldBound)) {
 		case Side::kInside:
 			return;
 		case Side::kOutside:
@@ -227,8 +276,14 @@ namespace
 		if (!d || !InWorldPass() || Portal::Manager::IsUnmaskedShape(a_pass->geometry)) {
 			return;
 		}
-		const bool mergedSpace = Portal::Manager::IsMergedShape(a_pass->geometry);
-		const bool cameraSpace = mergedSpace == d->cameraMerged;
+		const auto* groups = InGroups(a_pass->geometry);
+		const bool  mergedSpace = Portal::Manager::IsMergedShape(a_pass->geometry) || (groups && Portal::StreetGrass::IsMerged(a_pass->geometry));
+		const bool  cameraSpace = mergedSpace == d->cameraMerged;
+		// The street's grass and trees go on behind every house, where the room in its doorway hides
+		// them: cutting them all there is a cost for nothing seen. A gate's other side is outdoors too.
+		if (groups && !mergedSpace && !Portal::StreetGrass::GateShown()) {
+			return;
+		}
 		Plane doorway[5];
 		if (!Render::Doorway::Planes(*d, Eye(), doorway)) {
 			if (!cameraSpace) {
@@ -245,20 +300,19 @@ namespace
 			// A city gate: X ends where the far gate stands in the world (the fork's SeamlessDoorClips).
 			planes[count++] = Render::Doorway::Through(d->center + d->normal * passage, d->normal * -1.0f);
 		}
-		const auto& bound = a_pass->geometry->worldBound;
+		const std::span<const Plane> enclosing(planes, count);
+		const auto&                  bound = a_pass->geometry->worldBound;
 		// The weather's rain and snow are placed by their vertex shader in a cube around the camera:
 		// their bound, at the camera in the room, said the street's rain lay wholly outside the doorway.
 		const auto* precip = RE::Sky::GetSingleton()->precip;
 		const bool  unbounded = a_pass->geometry == precip->currentPrecip.get() || a_pass->geometry == precip->lastPrecip.get();
-		Side        sides[kPlanesPerPiece];
-		bool        clear = false;  // wholly outside X
-		bool        within = true;  // wholly inside X
-		for (int i = 0; i < count; ++i) {
-			sides[i] = unbounded ? Side::kCrosses : SideOf(planes[i], bound);
-			clear |= sides[i] == Side::kOutside;
-			within &= sides[i] == Side::kInside;
-		}
+		const auto [sides, clear, within] = groups ? SidesOf(enclosing, *groups) :
+		                                             SidesOf(enclosing, bound.center, unbounded ? std::numeric_limits<float>::max() : bound.radius);
 		if (!UpdateClipTransform()) {
+			return;
+		}
+		// Asked only of what would be cut or left out: it looks up the scene for each shape.
+		if (!mergedSpace && !(cameraSpace ? clear : within) && Portal::Manager::IsSharedOutdoors(a_pass->geometry)) {
 			return;
 		}
 		if (!cameraSpace) {
@@ -460,23 +514,23 @@ namespace
 
 	ID3D11Device* Device()
 	{
-		ID3D11Device* device = nullptr;
-		if (auto* context = Context()) {
-			context->GetDevice(&device);
-		}
-		if (device) {
-			device->Release();  // the engine holds it for the whole session
-		}
+		static ID3D11Device* const device = [] {
+			ID3D11Device* found = nullptr;
+			Context()->GetDevice(&found);
+			found->Release();  // the engine holds it for the whole session
+			return found;
+		}();
 		return device;
 	}
 
 	struct ShaderCache
 	{
-		std::unordered_map<const void*, ID3D11GeometryShader*> byVertexShader;  // nullptr: no cut possible
+		std::unordered_map<const void*, ID3D11GeometryShader*> byVertexShader;  // nullptr: no cut possible; the drawing thread's
+		std::mutex                                             lock;            // of the next: BuildAhead's threads add to it
 		std::unordered_map<std::string, ID3D11GeometryShader*> bySignature;
-		std::uint32_t                                          compiled = 0;
-		std::uint32_t                                          failed = 0;
-		double                                                 compileMs = 0.0;
+		std::atomic<std::uint32_t>                             compiled = 0;
+		std::atomic<std::uint32_t>                             failed = 0;
+		std::atomic<double>                                    compileMs = 0.0;
 	} shaders;
 
 	ID3D11GeometryShader* Build(const std::vector<Element>& a_outputs)
@@ -523,7 +577,7 @@ namespace
 			if (shaders.failed++ < 10) {
 				logger::warn("native mask: geometry shader's signature doesn't match its vertex shader's (packing differs); those shapes aren't cut:\n{}", *source);
 			}
-		} else if (auto* device = Device(); !device || FAILED(device->CreateGeometryShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &shader))) {
+		} else if (FAILED(Device()->CreateGeometryShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &shader))) {
 			shader = nullptr;
 			++shaders.failed;
 		} else {
@@ -531,6 +585,34 @@ namespace
 		}
 		code->Release();
 		return shader;
+	}
+
+	ID3D11GeometryShader* ForOutputsOf(const RE::BSGraphics::VertexShader* a_vertexShader)
+	{
+		const auto* bytecode = a_vertexShader->rawBytecode;
+		const auto  size = a_vertexShader->byteCodeSize;
+		// The engine keeps the bytecode right behind the shader; DXBC starts with its magic.
+		if (size <= 4 || std::memcmp(bytecode, "DXBC", 4) != 0) {
+			return nullptr;
+		}
+		const auto outputs = Signature(bytecode, size, true);
+		if (!outputs) {
+			return nullptr;
+		}
+		const auto key = Key(*outputs);
+		{
+			std::scoped_lock lock(shaders.lock);
+			if (const auto it = shaders.bySignature.find(key); it != shaders.bySignature.end()) {
+				return it->second;
+			}
+		}
+		auto*            shader = Build(*outputs);
+		std::scoped_lock lock(shaders.lock);
+		const auto [it, added] = shaders.bySignature.try_emplace(key, shader);
+		if (!added && shader) {
+			shader->Release();  // another thread made the same one meanwhile
+		}
+		return it->second;
 	}
 
 	ID3D11GeometryShader* GeometryShaderFor(const RE::BSGraphics::VertexShader* a_vertexShader)
@@ -541,23 +623,31 @@ namespace
 		if (const auto it = shaders.byVertexShader.find(a_vertexShader); it != shaders.byVertexShader.end()) {
 			return it->second;
 		}
-		ID3D11GeometryShader* shader = nullptr;
-		const auto*           bytecode = a_vertexShader->rawBytecode;
-		const auto            size = a_vertexShader->byteCodeSize;
-		// The engine keeps the bytecode right behind the shader; DXBC starts with its magic.
-		if (size > 4 && std::memcmp(bytecode, "DXBC", 4) == 0) {
-			if (const auto outputs = Signature(bytecode, size, true)) {
-				const auto key = Key(*outputs);
-				if (const auto it = shaders.bySignature.find(key); it != shaders.bySignature.end()) {
-					shader = it->second;
-				} else {
-					shader = Build(*outputs);
-					shaders.bySignature.emplace(key, shader);
-				}
-			}
-		}
+		auto* shader = ForOutputsOf(a_vertexShader);
 		shaders.byVertexShader.emplace(a_vertexShader, shader);
 		return shader;
+	}
+
+	// One takes ~15 ms to compile. Made at the first draw that needed it, each was a stutter at a door:
+	// 19 of them round Riften's gate, four in the frame after walking out of it. So all that a kind of
+	// shader can need are made as soon as the game draws with it, the main menu for most.
+	void BuildAhead(const RE::BSShader* a_shader)
+	{
+		std::vector<const RE::BSGraphics::VertexShader*> vertexShaders;
+		for (const auto* vertexShader : a_shader->vertexShaders) {
+			vertexShaders.push_back(vertexShader);
+		}
+		Device();  // asked of the context, which is this thread's
+		std::thread([name = a_shader->fxpFilename, vertexShaders = std::move(vertexShaders)] {
+			::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+			const auto                                started = std::chrono::steady_clock::now();
+			std::unordered_set<ID3D11GeometryShader*> made;
+			for (const auto* vertexShader : vertexShaders) {
+				made.insert(ForOutputsOf(vertexShader));
+			}
+			logger::info("native mask: '{}': {} geometry shader(s) for {} vertex shader(s) made ahead in {:.0f} ms", name, made.size(), vertexShaders.size(),
+				std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
+		}).detach();
 	}
 
 	// ---- the draw calls ---------------------------------------------------------------------
@@ -949,6 +1039,9 @@ namespace
 	{
 		static void Thunk(RE::BSShader* a_shader, RE::BSRenderPass* a_pass, std::uint32_t a_flags)
 		{
+			if (static bool ahead = false; !std::exchange(ahead, true)) {
+				BuildAhead(a_shader);
+			}
 			BeginPass(a_pass);
 			if constexpr (Shader == 0) {
 				auto*      accumulator = RE::BSShaderAccumulator::GetCurrentAccumulator();
@@ -1011,7 +1104,10 @@ namespace Render::Native
 		// A street's water is one plane per cell, running on under its houses: uncut, Riverwood's river
 		// stood waist-deep in the basement of Alvor's house.
 		HookShader<4>(RE::VTABLE_BSWaterShader[0]);
+		HookShader<5>(RE::VTABLE_BSGrassShader[0]);
+		HookShader<6>(RE::VTABLE_BSDistantTreeShader[0]);
 		Render::Native::InstallLightingHooks();
+		Render::Native::InstallMergedSunHooks();
 		ready = true;
 		logger::info("native backend: shader setup and draw hooks installed (context {:X})", reinterpret_cast<std::uintptr_t>(context));
 		return true;
@@ -1040,8 +1136,13 @@ namespace Render::Native
 
 	bool MergedDoorSet()
 	{
+		return MergedDoor().has_value();
+	}
+
+	std::optional<Door> MergedDoor()
+	{
 		std::scoped_lock lock(stateLock);
-		return door.has_value();
+		return door;
 	}
 
 	void SetPortalClip(const float* a_plane)
@@ -1091,10 +1192,11 @@ namespace Render::Native
 			{ "drawsUncut", stats.drawsUncut },
 			{ "drawsDropped", stats.drawsDropped },
 			{ "portalPasses", stats.portalPasses },
-			{ "geometryShaders", shaders.compiled },
-			{ "geometryShaderFailures", shaders.failed },
+			{ "geometryShaders", shaders.compiled.load() },
+			{ "geometryShaderFailures", shaders.failed.load() },
 			{ "vertexShadersSeen", shaders.byVertexShader.size() },
-			{ "compileMs", shaders.compileMs },
+			{ "compileMs", shaders.compileMs.load() },
+			{ "mergedSun", Render::Native::DescribeMergedSun() },
 		};
 	}
 }

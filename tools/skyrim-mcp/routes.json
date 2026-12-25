@@ -3639,6 +3639,350 @@
       }
     ]
   },
+  "riften-gate-look-back-se": {
+    "note": "SE 1.5.97 (E:\\Oldrim-1.5.97, no Community Shaders). Riften's north gate at 13:00 in clear weather: backwards out, looking at the city all the way, stand, walk back in, forwards out. Expected: the city stays there through the crossing, with the same sun shadows, haze, torch flames, mountains, trees and grass before and after (sheet of the crossing's frames, with capture). Was: the city taken out and read again after the crossing (3 s), and all of those jumped. `portal_merge {gates: false}` before it shows the gate's old way.",
+    "steps": [
+      {
+        "load": "SeamlessTestSE-Riften"
+      },
+      {
+        "console": "tgm"
+      },
+      {
+        "console": "set timescale to 0"
+      },
+      {
+        "console": "setini \"fAutoVanityModeDelay:Camera\" 100000"
+      },
+      {
+        "bridge": {
+          "cmd": "scene",
+          "hour": 13,
+          "weather": "0000081A",
+          "detection": false
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "camera_view",
+          "firstPerson": true
+        }
+      },
+      {
+        "move": [
+          174309,
+          -92750,
+          11136
+        ]
+      },
+      {
+        "heading": 180
+      },
+      {
+        "wait": 8
+      },
+      {
+        "walk": {
+          "pos": [
+            174309,
+            -91950
+          ],
+          "backwards": true,
+          "run": true,
+          "stop_distance": 30,
+          "timeout_seconds": 12
+        }
+      },
+      {
+        "check": {
+          "name": "just-out",
+          "worldspace": "0000003C",
+          "merged": true,
+          "scene": false
+        }
+      },
+      {
+        "wait": 3
+      },
+      {
+        "check": {
+          "name": "outside",
+          "worldspace": "0000003C",
+          "merged": true,
+          "scene": false
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            174309,
+            -92900
+          ],
+          "run": true,
+          "stop_distance": 40,
+          "timeout_seconds": 12
+        }
+      },
+      {
+        "check": {
+          "name": "just-in",
+          "worldspace": "00016BB4",
+          "merged": true,
+          "scene": false
+        }
+      },
+      {
+        "wait": 3
+      },
+      {
+        "heading": 0
+      },
+      {
+        "wait": 1.5
+      },
+      {
+        "walk": {
+          "pos": [
+            174309,
+            -91700
+          ],
+          "run": true,
+          "stop_distance": 40,
+          "timeout_seconds": 12
+        }
+      },
+      {
+        "check": {
+          "name": "out-again",
+          "worldspace": "0000003C",
+          "merged": true,
+          "scene": false
+        }
+      }
+    ]
+  },
+  "riften-gates-jump-se": {
+    "note": "SE 1.5.97. Out of Riften by the north gate on foot, then set down in the south gate's doorway, five times with different waits. No check of the picture: was a crash (a cell's grass job called off, the cell gone) or a hang (two cells' door counters locked in opposite order, ENGINE.md) by the fifth.",
+    "steps": [
+      {
+        "load": "SeamlessTestSE-Riften"
+      },
+      {
+        "console": "tgm"
+      },
+      {
+        "console": "set timescale to 0"
+      },
+      {
+        "console": "setini \"fAutoVanityModeDelay:Camera\" 100000"
+      },
+      {
+        "bridge": {
+          "cmd": "scene",
+          "hour": 13,
+          "weather": "0000081A",
+          "detection": false
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "camera_view",
+          "firstPerson": true
+        }
+      },
+      {
+        "move": [
+          174309,
+          -92900,
+          11136
+        ]
+      },
+      {
+        "heading": 0
+      },
+      {
+        "wait": 2.5
+      },
+      {
+        "walk": {
+          "pos": [
+            174309,
+            -91500
+          ],
+          "run": true,
+          "stop_distance": 40,
+          "timeout_seconds": 8
+        }
+      },
+      {
+        "wait": 0.1
+      },
+      {
+        "move": [
+          172228,
+          -99900,
+          11136
+        ]
+      },
+      {
+        "wait": 2
+      },
+      {
+        "move": [
+          174309,
+          -92900,
+          11136
+        ]
+      },
+      {
+        "heading": 0
+      },
+      {
+        "wait": 2.5
+      },
+      {
+        "walk": {
+          "pos": [
+            174309,
+            -91500
+          ],
+          "run": true,
+          "stop_distance": 40,
+          "timeout_seconds": 8
+        }
+      },
+      {
+        "wait": 0.3
+      },
+      {
+        "move": [
+          172228,
+          -99900,
+          11136
+        ]
+      },
+      {
+        "wait": 2
+      },
+      {
+        "move": [
+          174309,
+          -92900,
+          11136
+        ]
+      },
+      {
+        "heading": 0
+      },
+      {
+        "wait": 2.5
+      },
+      {
+        "walk": {
+          "pos": [
+            174309,
+            -91500
+          ],
+          "run": true,
+          "stop_distance": 40,
+          "timeout_seconds": 8
+        }
+      },
+      {
+        "wait": 1
+      },
+      {
+        "move": [
+          172228,
+          -99900,
+          11136
+        ]
+      },
+      {
+        "wait": 2
+      },
+      {
+        "move": [
+          174309,
+          -92900,
+          11136
+        ]
+      },
+      {
+        "heading": 0
+      },
+      {
+        "wait": 2.5
+      },
+      {
+        "walk": {
+          "pos": [
+            174309,
+            -91500
+          ],
+          "run": true,
+          "stop_distance": 40,
+          "timeout_seconds": 8
+        }
+      },
+      {
+        "wait": 2
+      },
+      {
+        "move": [
+          172228,
+          -99900,
+          11136
+        ]
+      },
+      {
+        "wait": 2
+      },
+      {
+        "move": [
+          174309,
+          -92900,
+          11136
+        ]
+      },
+      {
+        "heading": 0
+      },
+      {
+        "wait": 2.5
+      },
+      {
+        "walk": {
+          "pos": [
+            174309,
+            -91500
+          ],
+          "run": true,
+          "stop_distance": 40,
+          "timeout_seconds": 8
+        }
+      },
+      {
+        "wait": 4
+      },
+      {
+        "move": [
+          172228,
+          -99900,
+          11136
+        ]
+      },
+      {
+        "wait": 2
+      },
+      {
+        "check": {
+          "name": "alive",
+          "scene": false
+        }
+      }
+    ]
+  },
   "riften-jail-walk-out": {
     "note": "Riften jail, at its door to the street (000A8FDC, roomed interior): look out, then walk out. Was: only sky, water and particles through the doorway, and the player stopped at the door plane.",
     "steps": [

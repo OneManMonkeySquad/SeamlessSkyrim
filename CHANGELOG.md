@@ -2,6 +2,19 @@
 
 ## Latest
 
+- **A city stays there when you walk out of its gate and look back**, instead of vanishing and loading
+  again (without Community Shaders).
+- **A city gate looks the same before and after you walk through it**: sun and shadows, haze, brightness,
+  mountains, trees and grass (without Community Shaders).
+- Torches, fires and candles keep burning as you walk through a door, instead of starting anew.
+- A torch or light spell in your hand lights the other side of a doorway too (without Community
+  Shaders).
+- No missing gatehouse or road behind a city gate after a loading screen.
+- No leap of the view in first person, and no flash on your character in third person, at a door.
+- Shorter hitch at city gates, and none the first time you come near a door (without Community Shaders).
+- No rare freeze or crash near a door while the space behind it loads.
+- People near a door no longer get stuck at small gaps in the ground, such as between the boards of a stair.
+
 ## 0.17.0
 
 - **Enemies follow you through a door from farther away**, also when you go on inside without waiting

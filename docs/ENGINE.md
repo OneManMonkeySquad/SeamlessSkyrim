@@ -70,6 +70,27 @@ the end. These were expensive to find. Add new ones in the same change that need
       ID 18263 on a null cell. `InstallLargeRefTaskFix` patches it to read the cell's (r13).
     - The other readers of `TES` among IDs 18223-18269 take the grid's centre (+0xB0) or check
       the worldspace for null; so do the reference loader's finish (ID 13023) and ID 19801.
+    - Read with their cell. The worldspace's data (+0x250) also notes which cells round the player (11
+      by 11) are "active" (+0xD0): ID 18236 (data, x, y) adds one (only near the grid's centre), ID
+      18237 lets go of one, ID 18233 of all (every change of worldspace), ID 18235 of those out of
+      range. Let go, those filed under the sky cell are *deleted*; those in ordinary cells stay.
+      Their cells can stay in memory, and attached behind a gate then, they lack them (Riften's outer
+      gatehouse after a trip with a loading screen): `ReadDeletedLargeRefs`, with ID 15360 ({ref,
+      owner form, place}, result; SE 15187), what the loader task reads one with. ID 18224 doesn't
+      help: it returns at once while large references are on.
+  - **All five city worldspaces share Tamriel's sky cell** (their own `skyCell` is null). In its 3D hang
+    the clouds and mountains shown from every worldspace (807) and the active worldspace's large
+    references outside attached cells, near ones too. ID 19079 (+0x10F) hands those of a worldspace left
+    back to their own cells (ID 20542), or lets go of their 3D.
+  - **Cells missing from the files** (Riften's northern row): `LoadCell` searches every file each time
+    (~0.5 ms); the grid makes them up on arrival (from ID 13427; SE 13276: 13620, 20087, 18641, 18474).
+- **What is being read is noted in two globals**, the cell (ID 400461) and the worldspace (ID 400462);
+  the loader thread and the main thread use the same. `LoadCell` writes the worldspace before it stops
+  the loader (ID 411121; stop ID 75712, go on ID 75713, both count): `LoaderStopped`.
+- **Two locks in opposite order:** ID 18906 (cell, loaded) counts loaded doors that lead into a cell
+  under one global lock, then takes that cell's `spinLock`; a cell's unload (ID 19056) holds its own
+  `spinLock` while its doors are counted off. A cell read ahead while its neighbour is dropped can
+  hang the game (`DoorsIntoCellHook`).
 - **Fading in** goes by the `BSFadeNode` at a reference's 3D root (`currentFade`, ID 19384 takes
   the 3D), and only in the cells the player is in: a remote cell's freshly loaded references stay
   at 0 unless shown by hand (`ShowFadedIn`, the topmost fade nodes only). Fade nodes inside
@@ -293,8 +314,8 @@ the end. These were expensive to find. Add new ones in the same change that need
 - **What the engine queued for deletion goes in the teleport** (`GarbageCollector`, ID 400329): its
   sink deletes the whole queue (ID 36470) on `PositionPlayerEvent` kPost (ID 40438 + 0x895), all at
   once. Otherwise only temporary effects go each frame (ID 36469); the rest waits for the
-  next trip or for memory to run short (ID 36093). Through a city gate it is the persistent
-  people of the worldspace left (ID 18237 + 0x2F0), 5 to 22 ms, done a frame later (`DeletionsHook`)
+  next trip or for memory to run short (ID 36093). Through a city gate it is the large
+  references of the worldspace left (ID 18237 + 0x2F0), 5 to 22 ms, done a frame later (`DeletionsHook`)
   but before the view back reads them again; through a house's door nothing.
 - **A teleport with its loading screen** (`moveto`, `coc`, fast travel, a door taken the engine's
   way) runs inside ID 40438 on the main thread, which waits there for the task pool; the loading
@@ -351,8 +372,8 @@ the end. These were expensive to find. Add new ones in the same change that need
     `iLargeIntRefCount:General` (1000) references in the interior, it then purges every buffered
     cell and sets the worldspace up anew (+0x392: `PurgeBufferedCells`, `SetWorldSpace`).
 - **The change of worldspace** (`TES::SetWorldSpace`, ID 13315; a city gate):
-  - + 0x162: ID 18233 on the worldspace left + 0x250 (its persistent references by cell) calls ID
-    18237 (that, x, y) for every cell it has (11 by 11 round Whiterun): each persistent reference
+  - + 0x162: ID 18233 on the worldspace left + 0x250 (its large references by cell) calls ID
+    18237 (that, x, y) for every cell it has (11 by 11 round Whiterun): each large reference
     standing there lets go of its 3D (ID 12358 -> `Set3D`) and leaves its cell (ID 19032). The
     city's road (`WRMainRoadPlains`) is one: kept cells without it, the player fell through.
   - + 0x22E: ID 15939 runs ID 15955 for each grid cell: ID 19130 (cell, true), then the grid
@@ -360,6 +381,20 @@ the end. These were expensive to find. Add new ones in the same change that need
     `GateSidePersistentHook`) leaves them whole for the view back; their Havok world active flag
     set again as for the street kept on walking in. The other cells stay in the buffer half apart
     and the engine attaches them again on the trip back.
+  - Both worldspaces sharing a sky cell, nobody installs the entered one's portal graph in the light
+    scene (`SetPortalGraph`, ID 106385: another graph also empties the scene's queues of new geometry and
+    lights and takes the old one's rooms off the lights). `InstallHandedGraph` does.
+  - **Occlusion planes** (graph +0x10, raw pointers; ID 76127 adds, 76128 takes off) are taken off the
+    graph of the reference's *parent cell*: large references under the shared sky cell left theirs in
+    the wrong graph, and the next walk out crashed on them (ID 106380 + 0xB6). `Left::LetGo`.
+- **The player's grid moves late:** ID 13288 (called by `Main::Update`) moves the centre only once the
+  player is 4096 units from the middle of its middle cell, and not while cells load. A teleport centres
+  it on the arrival's cell. So walking up to a gate, the grid was a row behind, and trees and fences
+  6000-10000 units off changed at the crossing (`GridMoveHook`). A city's gates stand in the same cell
+  on both sides, except Solitude's main gate (a column apart).
+- **The first-person camera trails the head on a spring** (ID 50724; last position +0x30, velocity
+  +0x3C, offset +0x48), ~25 units at a run, dropped when the head jumps: the view leapt forward. AE
+  also skips it for 4 frames (+0x84). `Travel` carries it over (`Trail`).
 - **The change into an interior** (`TES::SetCurrentCell`, ID 13316), coming from outdoors:
   - It detaches every attached cell of the grid (+0x50E: ID 19130 (cell, false), uGridsToLoad
     squared) and the worldspace's sky cell (+0x58E, (cell, true)): 18 ms and up to 26 ms walking
@@ -685,6 +720,10 @@ the end. These were expensive to find. Add new ones in the same change that need
   units in), and from indoors the box behind the interior's door; `CameraLimit` drops those hits
   and runs the same cast again in the merged space's own Havok world (the phantom's transform,
   `hkpCdBody::motion`, moved there for the call), its hits mapped back into the engine's.
+  With something in the way, whoever stands at the camera, or the player, is faded out (ID 37575,
+  back in ID 37574), and a body fading (`BSFadeNode::currentFade` < 1) is drawn without the sun's shadows:
+  the gate's far leaf, not open yet in the frame of arrival, had the player's back in full sun for
+  a frame. The far door is left out of that cast.
 - **Line of sight:** ID 37761 (observer, target, mode), called by detection and combat (IDs 39639,
   39640, 41246, among twelve callers). ID 53829 (`HasLineOfSight`) only dispatches to it.
 - **Conditions:** `GetInWorldspace` is ID 21475 and compares exactly. Conditions run through the
@@ -957,6 +996,20 @@ the end. These were expensive to find. Add new ones in the same change that need
   `Process` (slot 0x16, ID 108600) is not `BSCullingProcess`'s: a hook on one misses the other. A
   street's own smaller house stands where the interior's room does and shut out the light of its
   window lamps: `OtherSpacesLight` (`MergedCull.cpp`).
+- **The frame's order for the sun:** ID 107132 lists it (`shadowLightsAccum`, scene +0x230), fits it
+  and jumps to its cull; ID 107133 draws the maps; ID 107023 the light in the air; ID 107140 the depth's
+  shadow mask (ID 107141, target 0x12: the sun's full-screen pass at +0x1BF, SE 100423 + 0x140, then the
+  lamps, each into the channel its `maskIndex` names). `shadowLightsAccum` is empty in the frame after a
+  crossing. The cull gets every cell's nodes 2, 3, 5 and 6, the loose effects and the always-drawn list,
+  not the distant land.
+- **The light in the air** (volumetric lighting): ID 107023 fills a 3D texture from the volumetric shadow
+  maps by compute (constants at ID 414886, 0x180 bytes: view, inverse, three shadow projections, splits),
+  the call after the dispatch at +0x328 (SE 100308 + 0x13E), then adds it up along depth. ID 107193
+  applies it, 0.75 of it the last frame's: one wrong frame takes ~8 to fade.
+- **The view is set again for every part of a frame** (ID 77503, from the State's camera cache): a change
+  to the shadow state's view alone doesn't last.
+- **`NiAVObject::previousWorld`** is taken over once a frame; +0x109 bit 0x40 makes it the new place, for
+  a thing moved without having travelled (motion vectors).
 - **Vanilla specular has no N·L:** `pow(N·H, shininess)` times the light, so a surface lit at a
   grazing angle (a low sun on tree needles) glints at full strength. In the world the shadow maps
   hide most of it; drawn without them, it shows.
@@ -1034,9 +1087,12 @@ the end. These were expensive to find. Add new ones in the same change that need
   (ID 105643). Its raw inputs are at ID 414646 (0x48 bytes), the tint at IDs 390997-390999, the
   fresnel at ID 391000.
 - **Sun light and fog:** every `ShadowSceneNode` has its own sun light and fog property.
+- **A torch in the player's hand is two lights**, one on each body; that of the body not shown is hidden
+  (`GetAppCulled` on the `NiLight`) and still in `activeLights`.
 - **No lasting eye adaptation.** The tone map multiplies by `avg.y / avg.x` (ISHDR blend), two
   copies of the frame's average luminance adapted at different speeds: once settled the exposure
-  is 1. Interiors and the street are each authored to look right as drawn, so a room seen from a
+  is 1. The byte ID 415053 starts it anew (`Sky::flags` 0x100, set by the player's teleport, ID 40438
+  + 0xA3D, and by `Sky::SetMode`): a step in brightness at a gate, taken off there (`Travel`). Interiors and the street are each authored to look right as drawn, so a room seen from a
   sunlit street is as bright as from inside it unless something dims it (`RoomLightScale`).
 - **A street in the world scene** while the player is indoors registers one of its lights anew
   every frame. Adopting each into our scene crashed in the world scene's queued removal
@@ -1125,6 +1181,11 @@ the end. These were expensive to find. Add new ones in the same change that need
 
   `NiNode` and `BSMultiBoundNode` OnVisible aren't called for those nodes. `BSMultiBoundRoom`'s
   (ID 75886) is.
+  Slots 0 (people) and 4 (clutter) are drawn from the portal graph's always-drawn list
+  (`alwaysRenderChildren`, +0x58): the attach adds them (ID 76139 (graph, node)), the detach takes them
+  off (ID 76140, which also shows them). The list's cull skips a hidden node but doesn't look at its
+  parents.
+- **A city's wall holds occlusion planes that close its gateway:** the land behind it was culled by them.
 - **Rooms and shared nodes:** a `BSMultiBoundRoom` (ID 75886) or `BSPortalSharedNode` (ID 76448)
   culls its children only when the process's portal graph lists it or the cull mode is kAllPass /
   kIgnoreMultiBounds.
@@ -1194,6 +1255,9 @@ the end. These were expensive to find. Add new ones in the same change that need
 
 - **Distant LOD survives indoors:** Tamriel's terrain manager stays active with its LOD loaded.
   Its land, object and tree nodes are only culled (`SetAppCulled`).
+  `GetLODRoot()` is 'LandLOD' (ground and objects); trees ('DistantRefLOD') and water ('WaterLOD') hang
+  beside it under its parent 'LODRoot'. One copy for all worldspaces: seen through a gate whose two
+  sides are 390 units apart (Riften), far trees jump 3-4 pixels at the crossing.
 - **Trees with instances and grass** (`BSMultiStreamInstanceTriShape`) are culled per instance group
   by a box in outdoor coordinates (`OnVisible`, ID 76330, SE 74602). A group has one `isVisible`
   (+0x50), written by whichever cull ran last: outdoors no light culls grass, hung in an interior
@@ -1209,6 +1273,12 @@ the end. These were expensive to find. Add new ones in the same change that need
     `BSGrassShaderProperty::fadeAlphas`, +0x160): a cell never handled starts on the first frame
     outside.
   - No Grass In Objects waits for `refsFullyLoaded` of the cell and all its neighbours in the grid.
+  - One shape per kind and block of 12 by 12 cells, whatever the worldspace: a city's grass (Riften has
+    its own on its copy of the land outside) went into the same shapes as Tamriel's. `CityGrassHook`
+    gives a city shapes of its own. Groups are placed with the shape's *local* transform: only its
+    `world` may be changed.
+  - The job (ID 15372) may be called off, its cell gone, at any time but while it holds the cell's lock:
+    from before it asks for a shape (ID 15383) to its end.
 - **Below the sky's dome** the picture is filled with `Sky::skyColor[kFogFar]`.
 - **The sky stays in the world scene**, but drawn only in an interior that shows the sky: there
   `Sky::mode` is 2 (dome only; the Bannered Mare), elsewhere 1 (interior, the sky's nodes culled;
@@ -1264,6 +1334,11 @@ the end. These were expensive to find. Add new ones in the same change that need
   the emitters with their owners.
 - **`ShadowSceneNode::particleNodes`** (+0x1C8) is only a queue: the light update (ID 106335)
   pairs each new particle node with lights and empties it every frame. It doesn't animate.
+- **Particles live in world coordinates** (`isWorldspace`): their system moved, they stay. To move
+  them (`ParticleTravel`): positions (`NiPSysData` +0x30); a strip system's trail points too
+  (`stripData` +0xA8, a ring per particle); the inherited velocity's last position (+0x38 of ID 75540's
+  modifier). Births (`AddParticle`, slot 0x29, one less than CommonLib's comment) come in a job of their
+  own, before or after the system's update of the same frame.
 - **`BGSTerrainManager` layout:**
   - `updateNodes` are the level-32 nodes.
   - A node's `children` (+0x30) points to its 4 children inline, 0x50 apart, not to pointers.

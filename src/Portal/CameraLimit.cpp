@@ -93,6 +93,7 @@ namespace
 		RE::NiTransform                 toRoom;
 		RE::NiTransform                 toSource;
 		RE::bhkWorld*                   world = nullptr;
+		RE::FormID                      door = 0;
 	};
 	std::optional<MergedRoom> mergedRoom;
 
@@ -201,7 +202,10 @@ namespace
 	// space's own Havok world: the same cast once more in that world, with its hits mapped into ours
 	// and added to the engine's. The camera then stops there as at anything else, by its sphere.
 	// Only hits beyond the doorway: in front of it that world has what closes its own door off
-	// (the box behind a room's door, the house's volume behind a street door).
+	// (the box behind a room's door, the house's volume behind a street door). Nor its door, which
+	// stands open: right after a crossing it isn't yet, the camera's place came out at the player's
+	// head, and the engine began to fade the body out there. Fading, it is lit without the sun's
+	// shadows: walking out of Riften, the player's back lit up under the arch for a frame.
 	void CastInMergedSpace(const RE::hkpCollidable& a_cast, const RE::hkpLinearCastInput& a_input, RE::hkpAllCdPointCollector& a_hits, RE::hkpCdPointCollector* a_startHits)
 	{
 		const auto& room = *mergedRoom;
@@ -226,7 +230,11 @@ namespace
 			normal = RE::hkVector4(turned.x, turned.y, turned.z, normal.quad.m128_f32[3]);
 		}
 		const auto kept = std::remove_if(hits.begin() + ours, hits.end(), [&](const RE::hkpRootCdPoint& a_hit) {
-			return DepthOf(room, GamePoint(a_hit.contact.position)) <= 0.0f;
+			if (DepthOf(room, GamePoint(a_hit.contact.position)) <= 0.0f) {
+				return true;
+			}
+			auto* ref = RE::TESHavokUtilities::FindCollidableRef(*a_hit.rootCollidableB);
+			return ref && ref->GetFormID() == room.door;
 		});
 		hits._size = static_cast<std::int32_t>(kept - hits.begin());
 	}
@@ -353,7 +361,7 @@ namespace Portal::CameraLimit
 	}
 
 	void SetMergedRoom(const RE::NiPoint3& a_center, const RE::NiPoint3& a_inward, float a_halfWidth, float a_halfHeight, const std::vector<RE::TESObjectCELL*>& a_cells,
-		const RE::NiTransform& a_toRoom, RE::bhkWorld* a_world)
+		const RE::NiTransform& a_toRoom, RE::bhkWorld* a_world, RE::FormID a_door)
 	{
 		// Every frame: the cells are copied into the vector kept from the last.
 		auto& room = mergedRoom ? *mergedRoom : mergedRoom.emplace();
@@ -365,6 +373,7 @@ namespace Portal::CameraLimit
 		room.toRoom = a_toRoom;
 		room.toSource = a_toRoom.Invert();
 		room.world = a_world;
+		room.door = a_door;
 	}
 
 	void ClearMergedRoom()

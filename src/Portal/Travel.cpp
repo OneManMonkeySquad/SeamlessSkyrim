@@ -12,6 +12,7 @@
 #include "Portal/ItemTravel.h"
 #include "Portal/LightScene.h"
 #include "Portal/NpcTravel.h"
+#include "Portal/ParticleTravel.h"
 #include "Probe.h"
 #include "Render/Backend.h"
 
@@ -54,6 +55,7 @@ namespace
 	float                                  pendingCameraFloor = 0.0f;
 	bool                                   pendingExact = false;  // see Request
 	std::optional<RE::NiPoint3>            exactArrival;          // see Begin
+	RE::NiTransform                        crossedBy;             // the trip: from this space's coordinates to the other's
 	std::optional<RE::NiPoint3>            mappedPlace;           // where the trip carries the player, exactly
 	bool                                   settleMapped = false;  // ... and they are put there after the teleport (ProcessTeleportHook)
 	constexpr float                        kCameraEaseSeconds = 0.3f;
@@ -79,6 +81,8 @@ namespace
 	RE::TESObjectCELL*     tripTo = nullptr;      // where the trip in progress goes (the door pair's cell)
 	// Through a city gate: the cell of the gate walked through, which the view back will show.
 	RE::TESObjectCELL*     gateSide = nullptr;
+	int                    gateSideRadius = 0;  // cells round it the view back is shown with
+	bool                   gateMerges = false;  // and it is merged, like a room (Manager::MergesGate)
 	// After a trip through a city gate, the cells of the worldspace left are purged (Update) once
 	// the loads the trip set off are done, and only then is the view back attached. Purged and
 	// attached in the frame of arrival, with references of the new space still loading on worker
@@ -276,6 +280,7 @@ namespace
 		// The engine's teleport is sent a little further in than the exact mapping, clear of the far
 		// door's plane; it settles the player somewhere near that (ENGINE.md). They are put where
 		// the mapping has them afterwards (settleMapped).
+		crossedBy = mapping.toLinked;
 		mappedPlace = mapping.toLinked * player->GetPosition();
 		queuedPos = *mappedPlace + (pendingExact ? RE::NiPoint3{} : inwardInside * kArrivalStep);
 		if (!pendingExact) {
@@ -320,11 +325,14 @@ namespace
 		gateSide = leftExterior && tripTo && !tripTo->IsInteriorCell() && door->GetParentCell() && !door->GetParentCell()->IsInteriorCell() ?
 		               door->GetParentCell() :
 		               nullptr;
+		gateSideRadius = Portal::Manager::GateRadius(a_portal);
+		gateMerges = gateSide && Portal::Manager::MergesGate(a_portal);
+		Portal::RemoteCell::SettleLargeRefs(tripTo ? tripTo->GetRuntimeData().worldSpace : nullptr);
 		arrival = Arrival{ mapping.toLinked * mapping.sourceCenter, inwardInside, Clock::now(), a_portal.linkedDoor, a_limitCamera, pendingCameraFloor,
 			mapping.halfDepth + kPlayerRadius, mapping.halfWidth, mapping.halfHeight };
-		// Not through a city gate: the place carried to is inside the far gate's thick collision,
-		// which isn't a doorway's to open.
-		settleMapped = !pendingExact && !(leftExterior && a_portal.cell && !a_portal.cell->IsInteriorCell());
+		// Not through a city gate drawn by the portal pass: its picture stands in front of the gate, and the
+		// place carried to is on its far side.
+		settleMapped = !pendingExact && (!gateSide || gateMerges);
 		queuedAngle = { player->GetAngleX(), 0.0f, player->GetAngleZ() + mapping.yawDelta };
 		arrivalYaw = queuedAngle.z;
 		Note(std::format("teleport queued: ({:.0f},{:.0f},{:.0f}) yaw {:.1f} instead of marker ({:.0f},{:.0f},{:.0f})", queuedPos.x,
@@ -430,11 +438,11 @@ namespace
 	};
 
 	// After the change of space the teleport tells of it (PositionPlayerEvent, kPost), and the engine
-	// deletes everything queued for deletion at once: through a city gate the people of the worldspace
-	// left, 9 to 17 ms on top of the change's own ~70. A frame later instead, at the same point of the
-	// frame (nothing else runs), so the two don't make one long frame. No longer than that: the view
-	// back through the gate reads those people from the files again, under the same form IDs, so it
-	// isn't attached before they are gone (EndOfFrameHook).
+	// deletes everything queued for deletion at once: through a city gate the large references of the
+	// worldspace left, 9 to 17 ms on top of the change's own ~70. A frame later instead, at the same
+	// point of the frame (nothing else runs), so the two don't make one long frame. No longer than
+	// that: the view back through the gate reads those references from the files again, under the same
+	// form IDs, so it isn't attached before they are gone (EndOfFrameHook).
 	bool deferDeletions = true;
 	bool deletionsHeld = false;
 
@@ -442,7 +450,9 @@ namespace
 	{
 		static RE::BSEventNotifyControl Thunk(RE::GarbageCollector* a_collector, const RE::PositionPlayerEvent* a_event, RE::BSTEventSource<RE::PositionPlayerEvent>* a_source)
 		{
-			if (seamlessTeleport && deferDeletions && Portal::RemoteCell::keepGateSide && a_event->type.get() == RE::PositionPlayerEvent::EVENT_TYPE::kPost) {
+			// (Not where the view back is there in the frame of arrival. The whole of the grid round the
+			// gate stays, and there is little to delete.)
+			if (seamlessTeleport && deferDeletions && Portal::RemoteCell::keepGateSide && !gateMerges && a_event->type.get() == RE::PositionPlayerEvent::EVENT_TYPE::kPost) {
 				deletionsHeld = true;
 				return RE::BSEventNotifyControl::kContinue;
 			}
@@ -686,6 +696,7 @@ namespace
 		}
 		Portal::Manager::ReleaseAll("the engine is taking the player to another space", 3.0f);
 		Portal::RemoteCell::DropKeptGrid();
+		Portal::RemoteCell::SettleLargeRefs(nullptr);
 	}
 
 	// coc and the like (PlayerCharacter::CenterOnCell_Impl, ID 40437) queue the trip and carry it out
@@ -730,6 +741,18 @@ namespace
 			}
 			const auto  cameraOffset = camera->cameraRoot->world.translate - a_player->GetPosition();
 			const float yawBefore = a_player->GetAngleZ();
+			// The first-person camera trails the head on a spring (FirstPersonState::Update, ID 50724), at a
+			// run by some 25 units. The engine lets go of it where the player is suddenly far from where
+			// they were: the view leapt forward in the frame of arrival and swung back. It goes along.
+			struct Trail
+			{
+				RE::NiPoint3 offset, velocity;
+			};
+			std::optional<Trail> trail;
+			if (seamlessTeleport && camera->IsInFirstPerson()) {
+				const auto* firstPerson = static_cast<RE::FirstPersonState*>(camera->currentState.get());
+				trail = Trail{ firstPerson->lastPosition - a_player->GetPosition(), firstPerson->lastFrameSpringVelocity };
+			}
 			bool        gateKept = false;
 			{
 				const Perf::Scope scope(seamlessTeleport ? "teleport" : "teleport step");
@@ -738,11 +761,19 @@ namespace
 				// handed to the other worldspace's scene.
 				Portal::RemoteCell::keepGridOnEntry = seamlessTeleport && keepStreet && Portal::RemoteCell::handOverStreet && from && !from->IsInteriorCell() &&
 				                                      tripTo && tripTo->IsInteriorCell();
-				Portal::RemoteCell::keepGateSide = seamlessTeleport && keepGate && Portal::RemoteCell::gateHooks && Portal::RemoteCell::handOverStreet ? gateSide : nullptr;
+				Portal::RemoteCell::keepGateSide = seamlessTeleport && keepGate && Portal::RemoteCell::handOverStreet ? gateSide : nullptr;
+				Portal::RemoteCell::keepGateRadius = gateSideRadius;
+				// Filed under the worldspace's sky cell. One the entered worldspace doesn't share is unloaded
+				// in the trip, and they have to be out of it by then.
+				Portal::RemoteCell::deferLargeRefs = Portal::RemoteCell::keepGateSide && gateMerges &&
+				                                     gateSide->GetRuntimeData().worldSpace->GetSkyCell() == tripTo->GetRuntimeData().worldSpace->GetSkyCell();
 				if (Portal::RemoteCell::keepGridOnEntry && moveLights) {
 					Portal::RemoteCell::TakeStreetLights();
 				} else if (Portal::RemoteCell::keepGateSide) {
 					Portal::RemoteCell::TakeGateSideLights();
+				}
+				if (seamlessTeleport && gateSide && !Portal::RemoteCell::HandedOver().empty()) {
+					Portal::RemoteCell::InstallHandedGraph();
 				}
 				Portal::RemoteCell::keepInteriorOnExit = seamlessTeleport && Portal::RemoteCell::keepInterior && from && from->IsInteriorCell();
 				Portal::RemoteCell::deferGridEdge = seamlessTeleport && from && from->IsInteriorCell();
@@ -751,6 +782,7 @@ namespace
 				gateKept = Portal::RemoteCell::keepGateSide && Portal::RemoteCell::GridKept();
 				Portal::RemoteCell::keepGridOnEntry = false;
 				Portal::RemoteCell::keepGateSide = nullptr;
+				Portal::RemoteCell::deferLargeRefs = false;
 				if (seamlessTeleport && deletionsHeld && !gateKept) {
 					RunHeldDeletions();  // that side is purged from memory instead, which deletes too
 				}
@@ -816,7 +848,9 @@ namespace
 				Portal::CameraLimit::ClearFirstPersonStop();
 				Portal::CameraLimit::ClearMergedRoom();
 				if (auto* cell = a_player->GetParentCell(); cell && !cell->IsInteriorCell()) {
-					if (leftExterior && gateKept) {
+					if (gateMerges && gateKept) {
+						Portal::Manager::Update(0.0f);
+					} else if (leftExterior && gateKept) {
 						// The nine cells round the gate walked through stayed attached as they were
 						// (RemoteCell::keepGateSide): the view back takes them in a few frames.
 						Note("the cells round the gate left kept attached for the view back");
@@ -893,6 +927,13 @@ namespace
 				{
 					static REL::Relocation<void (*)(RE::Sky*, float)> updateSky{ REL::RelocationID(25682, 26229) };
 					if (auto* sky = RE::Sky::GetSingleton()) {
+						if (leftExterior && !a_player->GetParentCell()->IsInteriorCell()) {
+							// The teleport has the exposure start afresh in this update. The view is the one
+							// from before the crossing, and it has been adapting to that: coming out of a dark
+							// gateway, everything outside was darker from one frame to the next.
+							constexpr auto kStartExposureAfresh = static_cast<RE::Sky::Flags>(1 << 8);
+							sky->flags.reset(kStartExposureAfresh);
+						}
 						updateSky(sky, 0.0f);
 						auto* scene = RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0];
 						auto* sun = scene && scene->GetRuntimeData().sunLight ? scene->GetRuntimeData().sunLight->light.get() : nullptr;
@@ -918,7 +959,18 @@ namespace
 					Note(std::format("camera eased in from ({:.0f},{:.0f},{:.0f})", jump.x, jump.y, jump.z));
 				}
 				const auto cameraStart = Clock::now();
+				const auto carryTrail = [&] {
+					if (trail && camera->IsInFirstPerson()) {
+						auto*       firstPerson = static_cast<RE::FirstPersonState*>(camera->currentState.get());
+						const float turn = a_player->GetAngleZ() - yawBefore;
+						const auto  turned = [c = std::cos(turn), sn = std::sin(turn)](const RE::NiPoint3& a_v) { return RE::NiPoint3{ a_v.x * c + a_v.y * sn, -a_v.x * sn + a_v.y * c, a_v.z }; };
+						firstPerson->lastPosition = a_player->GetPosition() + turned(trail->offset);
+						firstPerson->lastFrameSpringVelocity = turned(trail->velocity);
+					}
+				};
+				carryTrail();
 				RE::PlayerCamera::GetSingleton()->Update();
+				carryTrail();  // for the next frame's update: this one took a step of the spring without one of the player's
 				// The image space follows the camera; set before the camera had moved (by the
 				// Manager::Update above, from the door outside), a room walked out into was drawn for
 				// one frame with the outdoors' and flashed white.
@@ -943,6 +995,7 @@ namespace
 					Portal::Manager::EndHoldoff(cell && cell->IsInteriorCell() && !Portal::Manager::MergeEnabled() ? 0.15f : 0.0f);
 				}
 				ResetClothPhysics();
+				Portal::ParticleTravel::Crossed(crossedBy);
 				Portal::ItemTravel::AfterCrossing();
 				arrivalFrame = true;
 				Note(std::format("camera updated ({:.1f} ms)", Ms(Clock::now() - cameraStart)));
@@ -995,6 +1048,10 @@ namespace
 				RunHeldDeletions();
 				Portal::Manager::EndHoldoff();
 			}
+			if (Portal::RemoteCell::LetGoLargeRefs()) {
+				RunHeldDeletions();
+			}
+			Portal::RemoteCell::TellKept();
 			Portal::RemoteCell::StepAtEndOfFrame();
 			std::unique_lock guard(lock);
 			if (pending) {

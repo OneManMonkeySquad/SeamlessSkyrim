@@ -505,6 +505,11 @@ namespace Render::Backend
 		return kind == Kind::kCommunityShaders || (kind == Kind::kNative && Render::Native::Ready());
 	}
 
+	bool CanMergeGates()
+	{
+		return kind == Kind::kNative && Render::Native::Ready();
+	}
+
 	bool MergedDoor(int a_room, float (&a_door)[12])
 	{
 		const auto& door = masked.doors[a_room];
@@ -706,6 +711,7 @@ namespace Render::Backend
 			{ "pluginShaderDataVersion", kShaderDataVersion },
 			{ "mergedRooms", MergedRooms() },
 			{ "masksGates", CanMaskGate() },
+			{ "mergesGates", CanMergeGates() },
 			{ "enb", Render::Enb::Describe() },
 		};
 		if (kind == Kind::kNative) {

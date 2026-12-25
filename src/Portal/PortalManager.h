@@ -158,6 +158,9 @@ namespace Portal::Manager
 	// [Portals] bMergeInteriors, for A/B comparisons: off, a room behind a door between two interiors
 	// is drawn by the portal pass.
 	void SetMergeInteriors(bool a_on);
+	// [Portals] bMergeGates, likewise for city gates (from the next time their other side is attached).
+	void SetMergeGates(bool a_on);
+	[[nodiscard]] bool MergeGates();
 	[[nodiscard]] bool MergeInteriors();
 	// A space merged behind a door: its doorway (corners, centre, and the direction into the space)
 	// and the two spaces, for measuring the light each gives off (Snapshot::MeasureSpaces). A space
@@ -224,6 +227,10 @@ namespace Portal::Manager
 	// Main thread, right before the player's view: the rooms merged beside the shown one get the
 	// light update the engine gives registered light scenes only (LightScene::PrepareUnshownForView).
 	void BeforePlayerView();
+	// Main thread: what the player carries for light (a torch, a spell in hand), while a space is
+	// merged. The engine has them in the light scene of the player's side, where they light nothing of the
+	// other: the wall around a doorway lit up as the player went through.
+	[[nodiscard]] const std::vector<RE::NiPointer<RE::BSLight>>& PlayerLights();
 	// Main thread: someone entered or left the space merged behind a_door; its shapes are listed
 	// anew at once.
 	void RefreshMergedShapes(RE::FormID a_door);
@@ -240,6 +247,17 @@ namespace Portal::Manager
 	// Main thread: the shape is drawn on both sides of a merged doorway, not masked there: the
 	// player's, and the leaves of the door the doorway is in (the player's side's, swung across it).
 	[[nodiscard]] bool IsUnmaskedShape(const RE::BSGeometry* a_shape);
+	// Main thread: a city gate's other side is merged, and the shape is one both sides show alike: the
+	// distant land, what stands out there in full, the weather's rain and snow. False with anything
+	// else merged.
+	[[nodiscard]] bool IsSharedOutdoors(const RE::BSGeometry* a_shape);
+	// Everything the engine draws of the land beyond the loaded cells. What it calls the root of it
+	// holds the ground and the objects only; the trees and the water hang beside that.
+	[[nodiscard]] RE::NiNode* DistantLand();
+	// How many cells round a gate's far door its side is shown with (RemoteCell::Attach).
+	[[nodiscard]] int GateRadius(const Active& a_portal);
+	// A city gate whose other side is merged into the player's outdoors, not drawn by the portal pass.
+	[[nodiscard]] bool MergesGate(const Active& a_portal);
 
 	// [Portals] bMerge (on by default): from outside, draw the interior merged into the world.
 	void SetMergeEnabled(bool a_enabled);

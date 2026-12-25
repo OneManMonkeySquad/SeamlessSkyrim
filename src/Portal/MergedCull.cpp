@@ -2,6 +2,7 @@
 
 #include "Portal/NpcTravel.h"
 #include "Portal/PortalManager.h"
+#include "Portal/StreetGrass.h"
 #include "Render/DoorwayPlanes.h"
 
 #include "Hooks.h"
@@ -137,14 +138,44 @@ namespace Portal::MergedCull
 			std::vector<const RE::NiCamera*>   roomLights;
 		} host;
 
+		// With a city gate's other side merged in, the world's sun and lamps throw no shadows of it:
+		// it has shadow maps of its own (PortalRender's RenderMergedSun). People throw theirs on both
+		// sides, as they walk from one to the other. Written by Set, like host.
+		struct Gate
+		{
+			std::vector<const RE::NiAVObject*> cells;  // the other side's
+			const RE::NiCamera*                sun = nullptr;
+			std::vector<const RE::NiCamera*>   lamps;
+		} gate;
+
 		template <class T>
 		bool In(const std::vector<const T*>& a_list, const T* a_item)
 		{
 			return std::ranges::find(a_list, a_item) != a_list.end();
 		}
 
+		bool BehindGateFrom(const RE::NiCamera* a_light, const RE::NiAVObject* a_object)
+		{
+			const bool lamp = In(gate.lamps, a_light);
+			if (!lamp && a_light != gate.sun) {
+				return false;
+			}
+			// The sun's cull starts at a cell's nodes, or at what hangs directly in one; a lamp's is
+			// handed shapes. Of a cell's nodes the first holds its people.
+			const auto* node = a_object;
+			for (int level = 0; node->parent && (lamp || level < 2); ++level, node = node->parent) {
+				if (In<RE::NiAVObject>(gate.cells, node->parent)) {
+					return node != node->parent->GetChildren()[0].get();
+				}
+			}
+			return false;
+		}
+
 		bool OtherSpacesLight(const RE::BSCullingProcess* a_process, const RE::NiAVObject* a_object)
 		{
+			if (gate.sun && BehindGateFrom(a_process->camera, a_object)) {
+				return true;
+			}
 			if (host.above.empty()) {
 				return false;
 			}
@@ -167,6 +198,39 @@ namespace Portal::MergedCull
 				top = top->parent;
 			}
 			return top->parent && In<RE::NiAVObject>(host.above, top->parent) && !In(host.above, top) && !In(host.street, top) && top != host.actors;
+		}
+
+		// What both sides of a merged city gate show alike (Portal::Manager::IsSharedOutdoors) hangs in the
+		// player's space, whose occluders shut the gateway too: seen from inside a city the hills outside
+		// were missing, with their distant trees standing in the air. Of that, what shows in the gateway is
+		// culled against the view only; not the rest, or all the land behind the city's walls is drawn.
+		// With the camera through the gate already (third person), the gateway shows the player's space, and
+		// those occluders stand between nothing. Written before each view, read by its jobs.
+		struct Gateway
+		{
+			bool                                 merged = false;
+			const RE::NiCamera*                  camera = nullptr;  // null: this view doesn't see it
+			bool                                 beyond = false;    // the camera is through it
+			Plane                                planes[5];
+			std::array<const RE::NiAVObject*, 2> shared{};
+		} gateway;
+		// Asked at every level: below an object culled here, the mode is this cull's own.
+		thread_local bool askedAbove = false, sharedAbove = false;
+
+		// The main view hands the sky cell to its jobs node by node, like any cell.
+		bool IsShared(const RE::NiAVObject* a_object)
+		{
+			for (int level = 0; a_object && level < 4; ++level, a_object = a_object->parent) {
+				if (a_object == gateway.shared[0] || a_object == gateway.shared[1]) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		bool ShowsInGateway(const RE::NiAVObject* a_object)
+		{
+			return std::ranges::none_of(gateway.planes, [&](const Plane& a_plane) { return SideOf(a_plane, a_object->worldBound) == Side::kOutside; });
 		}
 
 		// The occlusion planes and boxes of the player's space (the cliffs and walls around a door)
@@ -197,13 +261,30 @@ namespace Portal::MergedCull
 					netimmerse_cast<RE::BSPortalSharedNode*>(a_object) && UnderMergedCell(a_object)) {
 					return;
 				}
-				if (a_process->cullMode.get() != Type::kNormal || !mergedCellRootCount || !InMergedCell(a_object)) {
+				const auto wanted = a_process->cullMode.get();
+				if (!mergedCellRootCount || (wanted != Type::kNormal && !askedAbove)) {
+					func(a_process, a_object, a_alphaGroupIndex);
+					return;
+				}
+				if (gateway.camera && a_process->camera == gateway.camera) {
+					const bool shared = sharedAbove || IsShared(a_object);
+					if (shared || (gateway.beyond && !InMergedCell(a_object))) {
+						const bool aboveAsked = std::exchange(askedAbove, true), aboveShared = std::exchange(sharedAbove, shared);
+						a_process->cullMode = (gateway.beyond && shared) || ShowsInGateway(a_object) ? Type::kIgnoreMultiBounds : Type::kNormal;
+						func(a_process, a_object, a_alphaGroupIndex);
+						a_process->cullMode = wanted;
+						askedAbove = aboveAsked;
+						sharedAbove = aboveShared;
+						return;
+					}
+				}
+				if (!InMergedCell(a_object)) {
 					func(a_process, a_object, a_alphaGroupIndex);
 					return;
 				}
 				a_process->cullMode = Type::kIgnoreMultiBounds;
 				func(a_process, a_object, a_alphaGroupIndex);
-				a_process->cullMode = Type::kNormal;
+				a_process->cullMode = wanted;
 			}
 			static inline REL::Relocation<decltype(Thunk)> func;
 		};
@@ -280,12 +361,31 @@ namespace Portal::MergedCull
 		// engine makes and frees groups all the time, on its LOD job's thread too.
 		thread_local const RE::NiTransform* groupsMovedBy = nullptr;
 
+		// Both sides of a merged city gate have grass, and their shapes no bound to be culled by whole.
+		enum class Groups
+		{
+			kAll,
+			kInGateway,
+			kOutsideGateway,
+		};
+		thread_local Groups groupsWanted = Groups::kAll;
+
+		bool Wanted(const RE::BSMultiBoundAABB& a_box)
+		{
+			if (groupsWanted == Groups::kAll) {
+				return true;
+			}
+			const auto sideOf = [&](const Plane& a_plane) { return SideOf(a_plane, a_box.center, a_box.size.Length()); };
+			return groupsWanted == Groups::kInGateway ? std::ranges::none_of(gateway.planes, [](Side a_side) { return a_side == Side::kOutside; }, sideOf) :
+			                                            !std::ranges::all_of(gateway.planes, [](Side a_side) { return a_side == Side::kInside; }, sideOf);
+		}
+
 		struct GroupBoxHook
 		{
 			static bool Thunk(const RE::BSMultiBoundAABB* a_box, const RE::NiFrustumPlanes& a_planes)
 			{
 				if (!groupsMovedBy) {
-					return func(a_box, a_planes);
+					return func(a_box, a_planes) && Wanted(*a_box);
 				}
 				// A copy: another cull may be testing the same group.
 				alignas(RE::BSMultiBoundAABB) std::byte copy[sizeof(RE::BSMultiBoundAABB)];
@@ -297,7 +397,7 @@ namespace Portal::MergedCull
 				for (int k = 0; k < 3; ++k) {
 					box->size[k] = std::abs(r.entry[k][0]) * size.x + std::abs(r.entry[k][1]) * size.y + std::abs(r.entry[k][2]) * size.z;
 				}
-				return func(box, a_planes);
+				return func(box, a_planes) && Wanted(*box);
 			}
 			static inline REL::Relocation<decltype(Thunk)> func;
 		};
@@ -306,17 +406,28 @@ namespace Portal::MergedCull
 		{
 			static void Thunk(RE::BSMultiStreamInstanceTriShape* a_shape, RE::NiCullingProcess& a_process, std::int32_t a_alphaGroupIndex)
 			{
-				const auto* parent = a_shape->parent;
-				groupsMovedBy = parent && parent->world != RE::NiTransform{} ? &parent->world : nullptr;
+				groupsMovedBy = GroupsMovedBy(*a_shape);
+				const bool playersView = a_process.camera == RE::Main::WorldRootCamera();
 				// Outdoors no light culls them for its shadows. Hung in an interior, the lamps' and the sun's
 				// culls reach them, after the main view's: a group has one flag for being seen, and the
 				// grass was drawn where a lamp of the room looked instead of where the player did.
-				if (groupsMovedBy && a_process.camera != RE::Main::WorldRootCamera()) {
+				if (groupsMovedBy && !playersView) {
 					groupsMovedBy = nullptr;
 					return;
 				}
+				if (gateway.merged && playersView && StreetGrass::IsGrass(a_shape)) {
+					if (StreetGrass::IsMerged(a_shape) == gateway.beyond) {
+						groupsWanted = gateway.camera ? Groups::kOutsideGateway : Groups::kAll;
+					} else if (gateway.camera) {
+						groupsWanted = Groups::kInGateway;
+					} else {
+						groupsMovedBy = nullptr;
+						return;
+					}
+				}
 				func(a_shape, a_process, a_alphaGroupIndex);
 				groupsMovedBy = nullptr;
+				groupsWanted = Groups::kAll;
 			}
 			static inline REL::Relocation<decltype(Thunk)> func;
 		};
@@ -741,6 +852,26 @@ namespace Portal::MergedCull
 			});
 		}
 
+		// Whether the engine's grid holds a cell at a_cell's place (a city shares its land's coordinates).
+		bool InPlayersGrid(RE::TESObjectCELL* a_cell)
+		{
+			const auto* at = a_cell->GetCoordinates();
+			const auto* grid = RE::TES::GetSingleton()->gridCells;
+			return std::ranges::any_of(std::span(grid->cells, grid->length * grid->length), [&](RE::TESObjectCELL* a_held) {
+				const auto* held = a_held ? a_held->GetCoordinates() : nullptr;
+				return held && held->cellX == at->cellX && held->cellY == at->cellY;
+			});
+		}
+
+		// Why this view sees nothing of a_room through its doorway; nullptr: it does (planes is what it sees).
+		const char* Unseen(const Room& a_room, const Render::Doorway::Door& a_door, const RE::NiCamera& a_camera)
+		{
+			return a_room.doorShut                                                   ? "door shut" :
+			       !Render::Doorway::Planes(a_door, a_camera.world.translate, planes) ? "camera behind the door plane" :
+			       !DoorwayInView(a_door)                                            ? "doorway off screen" :
+			                                                                           nullptr;
+		}
+
 		// The rooms are culled one after the other, each against its own doorway; they are disjoint
 		// subtrees, so what one keeps says nothing about another.
 		// a_unseen: no line of sight reaches the room (the camera stands in another one).
@@ -771,13 +902,10 @@ namespace Portal::MergedCull
 				return;
 			}
 			doorCenter = door.center;
-			const char* none = inside                                               ? nullptr :
-			                   mode == Mode::kHideAll                               ? "hidden by hand" :
-			                   a_unseen                                             ? "camera in another room" :
-			                   room->doorShut                                      ? "door shut" :
-			                   !Render::Doorway::Planes(door, camera->world.translate, planes) ? "camera behind the door plane" :
-			                   !DoorwayInView(door)                                 ? "doorway off screen" :
-			                                                                          nullptr;
+			const char* none = inside                 ? nullptr :
+			                   mode == Mode::kHideAll ? "hidden by hand" :
+			                   a_unseen               ? "camera in another room" :
+			                                            Unseen(*room, door, *camera);
 			if (!none && wanted == Mode::kWhole) {
 				stats.lastWhy = inside ? "camera in the room" : "doorway seen";
 				return;
@@ -808,8 +936,17 @@ namespace Portal::MergedCull
 					if (!room->street) {
 						CullFlames(cell, root, planes, none != nullptr, inside);
 					}
-					if (none) {
+					if (none || (room->gate && !InPlayersGrid(cell))) {
 						HideAll(root);
+						// The people and loose things are drawn from the scene's list, whatever becomes of
+						// the cell above them (RemoteCell::ListAlwaysDrawn).
+						if (room->gate) {
+							for (auto& child : root->AsNode()->GetChildren()) {
+								if (child) {
+									HideAll(child.get());
+								}
+							}
+						}
 					} else {
 						if (roomCull) {
 							SeeRooms(cell, door, *camera, inside);
@@ -834,8 +971,28 @@ namespace Portal::MergedCull
 			++(none ? stats.noneSeen : stats.shapeCulls);
 		}
 
+		void LookThroughGate()
+		{
+			gateway.camera = nullptr;
+			const auto behind = std::ranges::find_if(rooms, &Room::gate);
+			gateway.merged = behind != rooms.end() && mode != Mode::kOff && mode != Mode::kHideAll;
+			if (!gateway.merged) {
+				return;
+			}
+			const auto  door = Render::Doorway::Door::From(behind->door);
+			gateway.beyond = door.cameraMerged;
+			const auto* camera = RE::Main::WorldRootCamera();
+			if (door.cameraMerged ? !Render::Doorway::Planes(door, camera->world.translate, planes) : Unseen(*behind, door, *camera) != nullptr) {
+				return;
+			}
+			gateway.camera = camera;
+			std::ranges::copy(planes, gateway.planes);
+			gateway.shared = { Manager::DistantLand(), RE::TES::GetSingleton()->GetRuntimeData2().worldSpace->GetSkyCell()->GetRuntimeData().loadedData->cell3D.get() };
+		}
+
 		void Cull()
 		{
+			LookThroughGate();
 			stats.lastTested = 0;
 			lastRoomsSeen = lastRoomsTotal = 0;
 			lastRoomsWhy = roomCull ? "no room graph" : "off";
@@ -907,9 +1064,25 @@ namespace Portal::MergedCull
 			}
 		}
 		host = {};
+		gate = {};
 		for (const auto& room : rooms) {
 			const auto& lights = RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0]->GetRuntimeData();
 			auto*       sun = lights.sunShadowDirLight;
+			if (room.gate) {
+				for (auto* cell : room.cells) {
+					if (auto* loaded = cell->GetRuntimeData().loadedData; loaded && loaded->cell3D) {
+						gate.cells.push_back(loaded->cell3D.get());
+					}
+				}
+				gate.sun = sun->GetShadowDirectionalLightRuntimeData().fullFrustumCamera.get();
+				for (const auto& light : lights.activeShadowLights) {
+					for (const auto& map : light->GetRuntimeData().shadowmapDescriptors) {
+						if (light.get() != sun) {
+							gate.lamps.push_back(map.camera.get());
+						}
+					}
+				}
+			}
 			// The player just walked out: the interior is no longer around the street.
 			if (!room.street || !here->IsInteriorCell() || !sun) {
 				continue;
@@ -953,6 +1126,34 @@ namespace Portal::MergedCull
 		std::copy_n(roots.begin(), mergedCellRootCount, mergedCellRoots.begin());
 		std::scoped_lock lock(roomsLock);
 		mergedRooms = std::move(found);
+	}
+
+	void SetDoor(RE::FormID a_sourceDoor, const std::array<float, 12>& a_door)
+	{
+		for (auto& room : rooms) {
+			if (room.sourceDoor == a_sourceDoor) {
+				std::ranges::copy(a_door, room.door);
+			}
+		}
+	}
+
+	const RE::NiTransform* GroupsMovedBy(const RE::BSMultiStreamInstanceTriShape& a_shape)
+	{
+		if (const auto* aside = StreetGrass::MovedBy(&a_shape)) {
+			return aside;
+		}
+		const auto* parent = a_shape.parent;
+		return parent && parent->world != RE::NiTransform{} ? &parent->world : nullptr;
+	}
+
+	std::vector<RE::TESObjectCELL*> SeenBehindGate()
+	{
+		const auto behind = std::ranges::find_if(rooms, &Room::gate);
+		if (behind == rooms.end()) {
+			return {};
+		}
+		const auto door = Render::Doorway::Door::From(behind->door);
+		return door.cameraMerged || !Unseen(*behind, door, *RE::Main::WorldRootCamera()) ? behind->cells : std::vector<RE::TESObjectCELL*>{};
 	}
 
 	void SetUnshown(std::vector<RE::TESObjectCELL*> a_cells)

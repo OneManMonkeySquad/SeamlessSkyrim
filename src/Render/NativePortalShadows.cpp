@@ -1,4 +1,5 @@
 #include "Render/Native.h"
+#include "Render/SavedContext.h"
 
 #include <DirectXMath.h>
 #include <d3d11.h>
@@ -248,38 +249,7 @@ namespace Render::Native
 		std::memcpy(mapped.pData, &c, sizeof(c));
 		context->Unmap(pipeline.constants, 0);
 
-		// Everything touched here goes back as it was: the engine tracks its own bindings.
-		ID3D11RenderTargetView*   savedTargets[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};
-		ID3D11DepthStencilView*   savedDepthView = nullptr;
-		ID3D11DepthStencilState*  savedDepthState = nullptr;
-		UINT                      savedStencilRef = 0;
-		ID3D11BlendState*         savedBlend = nullptr;
-		FLOAT                     savedBlendFactor[4]{};
-		UINT                      savedSampleMask = 0;
-		ID3D11RasterizerState*    savedRaster = nullptr;
-		D3D11_VIEWPORT            savedViewports[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};
-		UINT                      savedViewportCount = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
-		ID3D11VertexShader*       savedVS = nullptr;
-		ID3D11PixelShader*        savedPS = nullptr;
-		ID3D11GeometryShader*     savedGS = nullptr;
-		ID3D11InputLayout*        savedLayout = nullptr;
-		D3D11_PRIMITIVE_TOPOLOGY  savedTopology{};
-		ID3D11Buffer*             savedConstants = nullptr;
-		ID3D11ShaderResourceView* savedViews[2]{};
-		ID3D11SamplerState*       savedSampler = nullptr;
-		context->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, savedTargets, &savedDepthView);
-		context->OMGetDepthStencilState(&savedDepthState, &savedStencilRef);
-		context->OMGetBlendState(&savedBlend, savedBlendFactor, &savedSampleMask);
-		context->RSGetState(&savedRaster);
-		context->RSGetViewports(&savedViewportCount, savedViewports);
-		context->VSGetShader(&savedVS, nullptr, nullptr);
-		context->PSGetShader(&savedPS, nullptr, nullptr);
-		context->GSGetShader(&savedGS, nullptr, nullptr);
-		context->IAGetInputLayout(&savedLayout);
-		context->IAGetPrimitiveTopology(&savedTopology);
-		context->PSGetConstantBuffers(0, 1, &savedConstants);
-		context->PSGetShaderResources(0, 2, savedViews);
-		context->PSGetSamplers(0, 1, &savedSampler);
+		const Render::SavedContext saved(context);
 
 		// The depth is read here, so it can't stay bound as the target.
 		const D3D11_VIEWPORT viewport{ 0, 0, a_in.pictureWidth, a_in.pictureHeight, 0, 1 };
@@ -301,32 +271,6 @@ namespace Render::Native
 		context->PSSetSamplers(0, 1, &pipeline.compareSampler);
 		context->Draw(3, 0);
 
-		ID3D11ShaderResourceView* none[2]{};
-		context->PSSetShaderResources(0, 2, none);
-		context->PSSetShaderResources(0, 2, savedViews);
-		context->PSSetSamplers(0, 1, &savedSampler);
-		context->PSSetConstantBuffers(0, 1, &savedConstants);
-		context->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, savedTargets, savedDepthView);
-		context->OMSetDepthStencilState(savedDepthState, savedStencilRef);
-		context->OMSetBlendState(savedBlend, savedBlendFactor, savedSampleMask);
-		context->RSSetState(savedRaster);
-		context->RSSetViewports(savedViewportCount, savedViewports);
-		context->VSSetShader(savedVS, nullptr, 0);
-		context->PSSetShader(savedPS, nullptr, 0);
-		context->GSSetShader(savedGS, nullptr, 0);
-		context->IASetInputLayout(savedLayout);
-		context->IASetPrimitiveTopology(savedTopology);
-		for (auto* target : savedTargets) {
-			if (target) {
-				target->Release();
-			}
-		}
-		for (IUnknown* object : std::initializer_list<IUnknown*>{ savedDepthView, savedDepthState, savedBlend, savedRaster, savedVS, savedPS, savedGS, savedLayout, savedConstants,
-				 savedViews[0], savedViews[1], savedSampler }) {
-			if (object) {
-				object->Release();
-			}
-		}
 		activeMask = pipeline.maskView;
 	}
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Render/DoorwayPlanes.h"
+
 struct ID3D11ShaderResourceView;
 
 // The native backend (see Render/Backend.h): seamless rendering with the game's own shaders.
@@ -37,6 +39,20 @@ namespace Render::Native
 	// The mask the portal pass's lighting draws read (PS t14) while it is drawn; nullptr: none.
 	[[nodiscard]] ID3D11ShaderResourceView* PortalShadowMask();
 
+	// NativeMergedSun.cpp: a merged city gate's other side in the shadows of its own things.
+	struct MergedSun
+	{
+		RE::BSShadowDirectionalLight*     light;  // aimed as the world's sun, its shadow maps drawn:
+		RE::BSGraphics::DepthStencilData* shadowMaps;
+		RE::BSGraphics::DepthStencilData* volumetricMaps;
+		RE::BSGraphics::RenderTargetData* mask;  // a target like the engine's shadow mask
+		std::array<float, 2>              pictureScale;  // the part of it the main view is drawn into
+	};
+	// Main thread, before the player's view: for this view, or none.
+	void SetMergedSun(const std::optional<MergedSun>& a_sun);
+	void InstallMergedSunHooks();
+	[[nodiscard]] json DescribeMergedSun();
+
 	// NativeLighting.cpp: the light of the merged space and of the portal pass.
 	void SetMergedLighting(const float* a_lighting);
 	void SetMergedFog(const float* a_fog);
@@ -45,6 +61,7 @@ namespace Render::Native
 	[[nodiscard]] bool StreetSunOn();
 	void InstallLightingHooks();
 	[[nodiscard]] bool MergedDoorSet();  // NativeMask.cpp: a space is merged in this frame
+	[[nodiscard]] std::optional<Doorway::Door> MergedDoor();
 	[[nodiscard]] json DescribeLighting();
 
 	// Called by NativeMask.cpp's hook on BSLightingShader::SetupGeometry around the engine's own:

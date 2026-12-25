@@ -33,11 +33,11 @@ namespace Portal::CameraLimit
 	void ClearFirstPersonStop();
 
 	// A room (or the street) merged behind a doorway (centre, horizontal unit normal into it, half
-	// width and height), its cells a_cells, a_toRoom mapping our space into theirs, a_world their Havok world:
-	// the third-person camera looking in through the doorway collides with the room, not with what
-	// stands behind the doorway in our space.
+	// width and height), its cells a_cells, a_toRoom mapping our space into theirs, a_world their
+	// Havok world, a_door their side of the door: the third-person camera looking in through the
+	// doorway collides with the room, not with what stands behind the doorway in our space.
 	void SetMergedRoom(const RE::NiPoint3& a_center, const RE::NiPoint3& a_inward, float a_halfWidth, float a_halfHeight, const std::vector<RE::TESObjectCELL*>& a_cells,
-		const RE::NiTransform& a_toRoom, RE::bhkWorld* a_world);
+		const RE::NiTransform& a_toRoom, RE::bhkWorld* a_world, RE::FormID a_door);
 	void ClearMergedRoom();
 
 	// The camera's state is a RE::ThirdPersonState: on foot, on a horse or on a dragon.

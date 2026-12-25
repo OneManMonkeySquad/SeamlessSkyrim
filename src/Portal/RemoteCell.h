@@ -55,12 +55,16 @@ namespace Portal
 		// Main thread. False if the cell can't be used (current cell, engine-attached, ...).
 		// a_toMerge: the cell is merged into the player's space as soon as it is ready, not drawn
 		// through the portal pass. a_show: its light scene is the one drawn (Show) from the start;
-		// otherwise it is kept attached out of sight until shown.
-		bool Attach(RE::TESObjectCELL* a_cell, bool a_toMerge = false, bool a_show = true);
+		// otherwise it is kept attached out of sight until shown. a_radius: how many cells around it
+		// come too, outdoors.
+		bool Attach(RE::TESObjectCELL* a_cell, bool a_toMerge = false, bool a_show = true, int a_radius = kNeighbourRadius);
 		// Called each frame before Attach until it returns true: reads the cells Attach will take
 		// from the plugin files, one a frame. Read in the attach itself they were most of its frame
 		// (the land outside a city gate just walked through: 24 ms of 38).
-		[[nodiscard]] static bool Read(RE::TESObjectCELL* a_cell);
+		[[nodiscard]] static bool Read(RE::TESObjectCELL* a_cell, int a_radius = kNeighbourRadius);
+		// The worldspace's cell at these coordinates, read from the plugin files if it isn't in memory;
+		// null where the files have none (round a city's edge).
+		[[nodiscard]] static RE::TESObjectCELL* CellAt(RE::TESWorldSpace* a_world, int a_x, int a_y);
 		// Main thread: this space's light scene becomes the one drawn and lit (LightScene::Show).
 		void Show();
 		[[nodiscard]] bool Shown() const { return LightScene::Shown(scene.get()); }
@@ -118,14 +122,32 @@ namespace Portal
 		// the other sixteen anew.
 		static inline bool keepGridOnEntry = false;
 		// Through a city gate: set by the crossing for its teleport to the cell of the gate walked
-		// through. The change of worldspace (TES::SetWorldSpace) neither detaches the nine cells round
-		// it (GateSideDetachHook) nor lets go of the 3D of their persistent references
-		// (GateSidePersistentHook), and the view back through the far gate takes them as they are.
+		// through. The change of worldspace (TES::SetWorldSpace) neither detaches the cells round it,
+		// as many as the view back shows (keepGateRadius), nor lets go of the 3D of their large
+		// references (GateSideDetachHook, GateSideLargeRefHook), and that view takes them as they are.
 		// Taken half apart, they were purged and read from the files again: the player was held in
-		// the gate for ~4 s walking back. Only where both hooks are in (gateHooks).
+		// the gate for ~4 s walking back.
 		static inline RE::TESObjectCELL* keepGateSide = nullptr;
-		static inline bool               gateHooks = false;
+		static inline int                keepGateRadius = 0;
+		// The change of worldspace also takes the large references standing outside those cells out of the
+		// world, one body after the other: 24 ms of the frame of walking into Riften. Set by the crossing
+		// for its teleport, they go once the gate doesn't show that side any more (LetGoLargeRefs), as the
+		// engine lets go of some itself when the player walks away from them.
+		static inline bool deferLargeRefs = false;
+		// End of a frame: a few of them. True if any went: they are waiting to be deleted.
+		static bool LetGoLargeRefs();
+		// Another crossing begins: those of the worldspace gone back to stay, the others go now.
+		static void SettleLargeRefs(const RE::TESWorldSpace* a_to);
+		// End of frame: logs how many cells the engine meant to unload meanwhile. A line for each of a
+		// gate's 25 cells made the crossing's frame a millisecond or two longer.
+		static void TellKept();
 		static void                      TakeGateSideLights();
+		// From one worldspace into another, before the teleport: the world scene's portal graph becomes
+		// that of the cells handed over. The engine's attach of a cell installs it, and with all of them
+		// attached there is none: the scene kept the graph of the worldspace left, whose people and loose
+		// things alone were drawn. Before the teleport, which makes the entered cells' lights anew: a
+		// change of graph drops them all.
+		static void                      InstallHandedGraph();
 		// Those cells until a street takes them; DropKeptGrid detaches what none took.
 		[[nodiscard]] static bool GridKept() { return !keptGrid.empty(); }
 		static void               DropKeptGrid();
@@ -273,6 +295,18 @@ namespace Portal
 		};
 		std::vector<Stilled> stilledClutter;
 		void                 Still(RE::NiAVObject* a_object, RE::bhkNiCollisionObject* a_collision);
+		void                 StillUnder(RE::NiAVObject* a_root);
+		// The persistent references' nodes hung beside the cells (AdoptPersistent) into the cells they
+		// stand in, to be merged, culled and listed with them: a city seen through its gate is mostly
+		// these. Before the merge, and now and then while merged, for the ones loaded since; the end of
+		// the merge puts them back.
+		void HangPersistentInCells();
+		// The people and the loose things of a cell hang in two nodes of their own, which the main view
+		// leaves out of the cells it goes over: it draws them from a list of its scene's portal graph,
+		// and the attach puts them on that of the cell's own worldspace (ENGINE.md, Culling). As long as
+		// the cells are merged through a city gate they are on the player's. Each frame: cells come in
+		// one by one.
+		void ListAlwaysDrawn();
 		// A loose thing that came into this space through its doorway (ItemTravel), its collision
 		// object made visual only already: it gets a_flags back with the rest.
 		void Adopt(RE::NiAVObject* a_object, std::uint32_t a_flags);
@@ -285,6 +319,9 @@ namespace Portal
 
 		// Exterior cells around the door's (1 = the 3x3 block).
 		static constexpr int kNeighbourRadius = 1;
+		// As many as the engine keeps around the player (uGridsToLoad): the other side of a city gate
+		// merged into the player's, which walking through must find as it was seen.
+		[[nodiscard]] static int GridRadius();
 
 	private:
 		std::uint32_t                      generation = 0;
@@ -349,6 +386,8 @@ namespace Portal
 		std::vector<RE::NiPointer<RE::NiNode>> alwaysRenderHolders;
 
 		std::vector<RE::TESObjectCELL*> cells;  // [0] = the door's cell
+		// Cells beyond the nine still to be attached, one a frame.
+		std::vector<std::pair<std::int16_t, std::int16_t>> ringPending;
 		// A street walked in from: the rest of the engine's grid, beyond the cells round the door.
 		// Attached as the engine left them but hanging in no scene (outerRoot), so neither drawn nor
 		// moved with a merge; given back attached on walking out (Release).
@@ -398,6 +437,15 @@ namespace Portal
 		Placement                       placed;  // while merged
 		// Merged into an interior: the nodes holding the cells' portals' shared geometry, hidden (see Merge).
 		std::vector<RE::NiPointer<RE::NiNode>> sharedHolders;
+		struct Hung
+		{
+			RE::NiPointer<RE::NiAVObject> node;
+			RE::NiPointer<RE::NiNode>     holder;
+		};
+		std::vector<Hung> hungInCells;  // see HangPersistentInCells
+		std::vector<RE::NiPointer<RE::NiAVObject>> listedNodes;  // see ListAlwaysDrawn
+		RE::NiPointer<RE::BSPortalGraph>           listedWith;
+		std::size_t                                listedCells = 0;  // of cells, from the first
 		bool                                   hungIndoors = false;  // Merge was given a parent
 		void                    MoveBounds(const RE::NiTransform& a_toSource);
 
@@ -413,7 +461,7 @@ namespace Portal
 		bool                                         doorwayPiecesPresent = true;
 		std::unordered_map<RE::FormID, StandIn> actorStandIns;  // the room's people, in the player's world
 		StandIn                                 playerStandIn;  // the player, in the room's world
-		// The last cells handed over attached (Release), until the next attach.
+		// The last cells handed over attached (Release), until the engine has taken them (TellScriptsOfStreet).
 		static inline std::vector<RE::TESObjectCELL*> handedOver;
 		// Of those, the cells Papyrus hasn't been told of yet (TellScriptsOfStreet).
 		static inline std::vector<RE::FormID> scriptsToTell;
@@ -466,7 +514,7 @@ namespace Portal
 		// merged room (see Merge). Their bodies aren't placed in the Havok world for it; synced from
 		// them, weapons and food lying around jumped to the world's origin (Whiterun's centre) a few
 		// frames after the street was attached. Restored on release (stilledClutter).
-		void StillLooseObjects(RE::TESObjectCELL* a_cell);
+		void StillLooseObjects(RE::TESObjectCELL* a_cell, int& a_stilled, int& a_replaced);
 
 		// An exterior's Havok world is only stepped from indoors once this finds ground under the
 		// street's NPCs and loose items (see Update).

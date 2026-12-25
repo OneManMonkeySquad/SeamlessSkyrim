@@ -423,7 +423,8 @@ Diagnostics:
   and attached again, as before; `{keepGate: false}`: through a city gate the side left is detached
   and purged, as before (also `[Portals] bKeepStreetOnEntry=0`, `bKeepGateSide=0` in the ini, not
   listed in the shipped one); for timing both ways in one session (two launches differ by more
-  than the change does). `{deferDeletions: false}`: through a city gate the people left are deleted in the crossing's frame. `{moveLights: false}`: lights are made anew at each crossing. `{keepInterior: false}`: the
+  than the change does). `portal_merge {gates: false}`: city gates by the portal pass again, from the
+  next attach. `{deferDeletions: false}`: through a city gate the people left are deleted in the crossing's frame. `{moveLights: false}`: lights are made anew at each crossing. `{keepInterior: false}`: the
   interior is detached and attached again at each crossing. `{moveBodies: true}`: the move of a
   street or room updates its people's bone bodies as before. `{skipAttached: false}`: on the first
   walk out after a load the grid attaches the street's cells a second time, as before.
@@ -536,7 +537,8 @@ Frame rate:
 - `trace_actor` (bridge `trace`): one actor every frame for some seconds, returned as the frames
   where something changed (cell, fight, target, movement node, walked through a door, hidden,
   a jump). The row where `walked` turns true is frame 0 of that crossing's `capture_events`
-  burst.
+  burst. `eye`: the camera's place too.
+- The bridge takes one command at a time: two threads of one script calling it get each other's answers.
 - Enemies through a doorway: save `SeamlessTestPinewatchDoor` (in front of Pinewatch's door,
   unlocked, noon, clear; `doors {force: 1}` opens it at once). `spawn` base 0003DECC at
   00015A2D with `hold`, at the door or at `[-1900, -420, 624]` heading 94 (400 units inside,
@@ -584,6 +586,7 @@ Frame rate:
   were under (which of our calls the time is in); `--under NAME` keeps only the samples with a
   frame of that name (the engine functions below one of ours). Several crossings' files pooled
   (the first 55 ms of each) give a crossing frame ~0.25 ms per sample.
+- On SE 1.5.97 `sampler_report.py` names the engine's functions by the AE table, wrongly; our own are right.
 - `sampler_report.py file [from_ms to_ms]` names the functions in SeamlessSkyrim's and the fork's
   frames from their build folders' PDBs, so the DLLs in the game must be those builds.
 - The camera moving changes the numbers a lot. Measure with nobody at the controls.

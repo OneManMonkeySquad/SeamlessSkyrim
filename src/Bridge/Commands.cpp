@@ -1785,10 +1785,13 @@ namespace Bridge
 				 if (a.contains("interiors")) {
 					 Portal::Manager::SetMergeInteriors(a.at("interiors").get<bool>());
 				 }
+				 if (a.contains("gates")) {
+					 Portal::Manager::SetMergeGates(a.at("gates").get<bool>());
+				 }
 				 if (a.contains("ownLighting")) {
 					 Portal::Manager::SetMergedOwnLighting(a.at("ownLighting").get<bool>());
 				 }
-				 return json{ { "enabled", Portal::Manager::MergeEnabled() }, { "interiors", Portal::Manager::MergeInteriors() }, { "adaptation", Portal::Manager::DescribeAdaptation() } };
+				 return json{ { "enabled", Portal::Manager::MergeEnabled() }, { "interiors", Portal::Manager::MergeInteriors() }, { "gates", Portal::Manager::MergeGates() }, { "adaptation", Portal::Manager::DescribeAdaptation() } };
 			 } } },
 			// Diagnostics: the world scene's graph's occlusion shapes. "list"; "clear": its list emptied
 			// (kept aside); "restore": put back. The list: first, last, count at the graph's +0x10, each

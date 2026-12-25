@@ -247,15 +247,21 @@ namespace
 
 	bool HasGround(RE::Actor* a_actor, RE::bhkWorld* a_world, const RE::NiPoint3& a_at)
 	{
-		const float     scale = RE::bhkWorld::GetWorldScale();
-		RE::bhkPickData pick;
-		pick.rayInput.from = RE::hkVector4(a_at.x * scale, a_at.y * scale, (a_at.z + 50.0f) * scale, 0.0f);
-		pick.rayInput.to = RE::hkVector4(a_at.x * scale, a_at.y * scale, (a_at.z - kFooting) * scale, 0.0f);
-		// Their own group, or the ray ends on their own body.
-		a_actor->GetCharController()->GetCollisionFilterInfo(pick.rayInput.filterInfo);
-		pick.rayInput.filterInfo.SetCollisionLayer(RE::COL_LAYER::kCharController);
+		const float         scale = RE::bhkWorld::GetWorldScale();
 		RE::BSReadLockGuard lock(a_world->worldLock);
-		return a_world->PickObject(pick) && pick.rayOutput.HasHit();
+		const auto         below = [&](float a_x, float a_y) {
+			RE::bhkPickData pick;
+			pick.rayInput.from = RE::hkVector4(a_x * scale, a_y * scale, (a_at.z + 50.0f) * scale, 0.0f);
+			pick.rayInput.to = RE::hkVector4(a_x * scale, a_y * scale, (a_at.z - kFooting) * scale, 0.0f);
+			// Their own group, or the ray ends on their own body.
+			a_actor->GetCharController()->GetCollisionFilterInfo(pick.rayInput.filterInfo);
+			pick.rayInput.filterInfo.SetCollisionLayer(RE::COL_LAYER::kCharController);
+			return a_world->PickObject(pick) && pick.rayOutput.HasHit();
+		};
+		// As far out as a body is wide: between two boards of a stair there is nothing under their
+		// middle, and a guard on the stairs outside Riften was set back at the same gap every frame.
+		constexpr float kReach = 32.0f;
+		return below(a_at.x, a_at.y) || below(a_at.x + kReach, a_at.y) || below(a_at.x - kReach, a_at.y) || below(a_at.x, a_at.y + kReach) || below(a_at.x, a_at.y - kReach);
 	}
 
 	void UpdateWalks()

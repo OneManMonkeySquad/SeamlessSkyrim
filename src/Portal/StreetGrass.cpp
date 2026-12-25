@@ -16,6 +16,15 @@ namespace
 	};
 	std::optional<Shown> shown;
 
+	struct Gate
+	{
+		std::vector<RE::TESObjectCELL*>    cells;
+		std::vector<RE::TESObjectCELL*>    told;  // as above
+		RE::NiTransform                    toSource;
+		std::vector<const RE::NiAVObject*> shapes;  // written before a view, read by its jobs and draws
+	};
+	std::optional<Gate> gate;
+
 	bool HasGrass(RE::TESObjectCELL* a_cell)
 	{
 		// The list stays, empty, on a cell whose grass was taken off.
@@ -53,6 +62,48 @@ namespace
 	{
 		const auto* cell = RE::PlayerCharacter::GetSingleton()->GetParentCell();
 		return cell && cell->IsInteriorCell();
+	}
+
+	// a_told: those whose references weren't known to be loaded.
+	void Grow(const std::vector<RE::TESObjectCELL*>& a_cells, std::vector<RE::TESObjectCELL*>& a_told)
+	{
+		for (auto* cell : a_cells) {
+			// The engine notes a cell's references as loaded only for the cells the player is in. No
+			// Grass In Objects waits for it, to keep grass out of what isn't there yet; a space is
+			// merged only once it is all there.
+			if (auto& loaded = cell->GetRuntimeData().loadedData->refsFullyLoaded; !loaded) {
+				loaded = true;
+				a_told.push_back(cell);
+			}
+		}
+		for (auto* cell : a_cells) {
+			if (!HasGrass(cell)) {
+				// Queues the engine's own job (AddCellGrassTask), as a cell coming into range outdoors.
+				static REL::Relocation<void (*)(RE::TESObjectCELL*)> grow{ REL::RelocationID(13137, 13277) };
+				grow(cell);
+			}
+		}
+	}
+
+	// As it was: walked out, the engine tells everyone of the cells it finds loaded now.
+	void Untell(const std::vector<RE::TESObjectCELL*>& a_told)
+	{
+		for (auto* cell : a_told) {
+			cell->GetRuntimeData().loadedData->refsFullyLoaded = false;
+		}
+	}
+
+	template <class F>
+	void ForEachShape(RE::NiNode* a_node, const F& a_do)
+	{
+		for (auto& child : a_node->GetChildren()) {
+			// No Grass In Objects hangs them in nodes of its own below the engine's.
+			if (auto* below = child ? child->AsNode() : nullptr) {
+				ForEachShape(below, a_do);
+			} else if (child) {
+				a_do(*child);
+			}
+		}
 	}
 }
 
@@ -102,6 +153,54 @@ namespace
 		static inline REL::Relocation<decltype(Off)>  off;
 		static inline REL::Relocation<decltype(Grow)> grow;
 	};
+
+	// The engine keeps one shape for each kind of grass and block of 12x12 cells, and a city has the
+	// coordinates of the land around it: near a gate the grass of both sides was in the same shapes,
+	// which can be moved and cut at the gate only whole. A city's grass goes into shapes of its own,
+	// under IDs no form has (those from FF000000 on are for what is made while playing).
+	struct CityGrassHook
+	{
+		// mov rax, rsp; mov [rax+18h], r8; and mov [rsp+20h], r9d; in every version.
+		static constexpr std::array<std::uint8_t, 7> kCellEntry{ 0x48, 0x8B, 0xC4, 0x4C, 0x89, 0x40, 0x18 };
+		static constexpr std::array<std::uint8_t, 5> kShapeEntry{ 0x44, 0x89, 0x4C, 0x24, 0x20 };
+
+		static RE::FormID CityKind(RE::FormID a_kind)
+		{
+			static std::mutex              lock;
+			static std::vector<RE::FormID> kinds;
+			std::scoped_lock               locked(lock);
+			const auto                     found = std::ranges::find(kinds, a_kind);
+			const auto                     index = static_cast<RE::FormID>(found - kinds.begin());
+			if (found == kinds.end()) {
+				kinds.push_back(a_kind);
+			}
+			return 0xFF000000 + index;
+		}
+
+		static void Cell(RE::BGSGrassManager* a_manager, RE::TESObjectCELL* a_cell, volatile bool* a_cancel)
+		{
+			adding = a_cell;
+			cell(a_manager, a_cell, a_cancel);
+		}
+
+		static RE::BSMultiStreamInstanceTriShape* Shape(RE::BGSGrassManager* a_manager, RE::GrassParam* a_kind, std::uint32_t a_blockX, std::uint32_t a_blockY, void* a_id, void* a_model)
+		{
+			// Asked here, not where the job begins: it may have been called off and its cell be gone. By now
+			// the engine has seen that it wasn't and holds the cell's lock, for which a detach waits.
+			// The files of grass made ahead are written with the engine's IDs.
+			if (!adding->GetRuntimeData().worldSpace->parentWorld || a_manager->generateGrassDataFiles) {
+				return shape(a_manager, a_kind, a_blockX, a_blockY, a_id, a_model);
+			}
+			const auto kind = std::exchange(a_kind->grassFormID, CityKind(a_kind->grassFormID));
+			auto*      found = shape(a_manager, a_kind, a_blockX, a_blockY, a_id, a_model);
+			a_kind->grassFormID = kind;
+			return found;
+		}
+
+		static inline decltype(&Cell)  cell = nullptr;
+		static inline decltype(&Shape) shape = nullptr;
+		static inline thread_local RE::TESObjectCELL* adding = nullptr;  // the cell whose grass this thread's job adds
+	};
 }
 
 namespace Portal::StreetGrass
@@ -126,30 +225,81 @@ namespace Portal::StreetGrass
 		REL::Relocation<std::uintptr_t> inRange{ REL::RelocationID(13148, 13288), Hooks::Offset(0x90F, 0xB66, 0xB66, 0x9FA) };
 		Hooks::RequireCall(inRange.address(), REL::RelocationID(13137, 13277), "portal: grass grown as a cell comes into range");
 		SKSE::GetTrampoline().write_call<5>(inRange.address(), RegrowHook::Grow);
+		Hooks::AtEntry(CityGrassHook::cell, REL::RelocationID(15204, 15372), CityGrassHook::kCellEntry, CityGrassHook::Cell, "portal: a cell's grass added");
+		Hooks::AtEntry(CityGrassHook::shape, REL::RelocationID(15214, 15383), CityGrassHook::kShapeEntry, CityGrassHook::Shape, "portal: the shape for a kind of grass");
 	}
 
-	void Update()
+	void BeforeView()
 	{
-		auto*      manager = RE::BGSGrassManager::GetSingleton();
-		auto*      node = manager->grassNode.get();
-		// The engine fades a cell's grass in over some frames, each frame, for the player's cells only.
-		// Left out for the street's, that began on the first frame outside: the grass seen from inside
-		// was gone and faded in again.
-		for (auto* cell : shown ? shown->cells : std::vector<RE::TESObjectCELL*>{}) {
+		auto* node = RE::BGSGrassManager::GetSingleton()->grassNode.get();
+		if (gate) {
+			gate->shapes.clear();
+		}
+		for (auto* cell : gate ? gate->cells : shown ? shown->cells : std::vector<RE::TESObjectCELL*>{}) {
+			const auto* extra = cell->extraList.GetByType<RE::ExtraCellGrassData>();
+			// Still being filled by the engine's job, which doesn't lock it.
+			if (!extra || extra->addGrassTask) {
+				continue;
+			}
+			// The engine fades a cell's grass in over some frames, each frame, for the player's cells only.
+			// Left out for the street's, that began on the first frame outside: the grass seen from inside
+			// was gone and faded in again.
 			static REL::Relocation<void (*)(RE::TESObjectCELL*)> fadeIn{ REL::RelocationID(18694, 19180) };
 			fadeIn(cell);
+			for (const auto* kind : gate ? std::span(extra->grassHandles.begin(), extra->grassHandles.end()) : std::span<RE::CellGrassData* const>{}) {
+				if (!std::ranges::contains(gate->shapes, kind->triShape.get())) {
+					gate->shapes.push_back(kind->triShape.get());
+				}
+			}
 		}
 		const auto shapes = LockShapes();
 		// A new kind of grass is hung in by the engine's job without working out where that puts it: the
-		// node never moves. In the interior it was drawn where the street is outdoors.
-		for (auto& child : node->GetChildren()) {
-			if (const auto world = child ? node->world * child->local : RE::NiTransform{}; shown && child && child->world != world) {
-				child->world = child->previousWorld = world;
+		// node never moves. In the interior it was drawn where the street is outdoors. Of a gate's other
+		// side only this is moved, not where the shape stands in the node: the engine makes the boxes of
+		// the groups it adds later from that.
+		ForEachShape(node, [](RE::NiAVObject& a_shape) {
+			const auto* aside = MovedBy(a_shape.AsGeometry());
+			if (const auto world = (aside ? *aside : a_shape.parent->world) * a_shape.local; a_shape.world != world) {
+				a_shape.world = a_shape.previousWorld = world;
 			}
-		}
+		});
 		// Indoors without a street the grass of cells still held stands where they are outdoors, which
 		// can be in the middle of the interior.
 		node->SetAppCulled(!shown && PlayerIndoors());
+	}
+
+	bool IsGrass(const RE::BSGeometry* a_shape)
+	{
+		const auto* node = RE::BGSGrassManager::GetSingleton()->grassNode.get();
+		const auto* above = a_shape->parent;
+		return above && (above == node || above->parent == node);
+	}
+
+	const RE::NiTransform* MovedBy(const RE::BSGeometry* a_shape)
+	{
+		return gate && std::ranges::contains(gate->shapes, a_shape) ? &gate->toSource : nullptr;
+	}
+
+	bool IsMerged(const RE::BSGeometry* a_shape)
+	{
+		return gate ? MovedBy(a_shape) != nullptr : shown && IsGrass(a_shape);
+	}
+
+	bool GateShown()
+	{
+		return gate.has_value();
+	}
+
+	void ShowGate(const std::vector<RE::TESObjectCELL*>& a_cells, const RE::NiTransform& a_toSource)
+	{
+		if (!gate) {
+			gate.emplace();
+		}
+		std::vector<RE::TESObjectCELL*> added;
+		std::ranges::copy_if(a_cells, std::back_inserter(added), [](RE::TESObjectCELL* a_cell) { return !std::ranges::contains(gate->cells, a_cell); });
+		Grow(added, gate->told);
+		gate->cells = a_cells;
+		gate->toSource = a_toSource;
 	}
 
 	void Show(const std::vector<RE::TESObjectCELL*>& a_cells, const RE::NiTransform& a_toSource, RE::NiNode* a_branch)
@@ -168,33 +318,19 @@ namespace Portal::StreetGrass
 			a_branch->AttachChild(node, true);
 			Place(node, a_branch->world.Invert() * a_toSource * node->local);
 		}
-		for (auto* cell : a_cells) {
-			// The engine notes a cell's references as loaded only for the cells the player is in. No
-			// Grass In Objects waits for it, to keep grass out of what isn't there yet; a street is
-			// merged only once it is all there.
-			if (auto& loaded = cell->GetRuntimeData().loadedData->refsFullyLoaded; !loaded) {
-				loaded = true;
-				shown->told.push_back(cell);
-			}
-		}
-		for (auto* cell : a_cells) {
-			if (!HasGrass(cell)) {
-				// Queues the engine's own job (AddCellGrassTask), as a cell coming into range outdoors.
-				static REL::Relocation<void (*)(RE::TESObjectCELL*)> grow{ REL::RelocationID(13137, 13277) };
-				grow(cell);
-			}
-		}
+		Grow(a_cells, shown->told);
 	}
 
 	void Hide()
 	{
+		if (gate) {
+			Untell(gate->told);
+			gate.reset();
+		}
 		if (!shown) {
 			return;
 		}
-		// As it was: walked out, the engine tells everyone of the cells it finds loaded now.
-		for (auto* cell : shown->told) {
-			cell->GetRuntimeData().loadedData->refsFullyLoaded = false;
-		}
+		Untell(shown->told);
 		if (PlayerIndoors()) {
 			Enable(false);
 		}
@@ -209,7 +345,7 @@ namespace Portal::StreetGrass
 	nlohmann::json Describe()
 	{
 		nlohmann::json list = nlohmann::json::array();
-		for (auto* cell : shown ? shown->cells : std::vector<RE::TESObjectCELL*>{}) {
+		for (auto* cell : gate ? gate->cells : shown ? shown->cells : std::vector<RE::TESObjectCELL*>{}) {
 			const auto* extra = cell->extraList.GetByType<RE::ExtraCellGrassData>();
 			list.push_back(std::format("{:08X} kinds {} growing {}", cell->GetFormID(), extra ? static_cast<int>(extra->grassHandles.size()) : -1, extra && extra->addGrassTask));
 		}

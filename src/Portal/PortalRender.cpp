@@ -1355,13 +1355,12 @@ namespace
 		ReleaseView(a_depth.texture);
 	}
 
-	void ReleaseOwnTargets(OwnTargets& a_set)
+	void ReleaseColor(RE::BSGraphics::RenderTargetData& a_color)
 	{
-		ReleaseView(a_set.color.RTV);
-		ReleaseView(a_set.color.SRV);
-		ReleaseView(a_set.color.UAV);
-		ReleaseView(a_set.color.texture);
-		ReleaseDepth(a_set.depth);
+		ReleaseView(a_color.RTV);
+		ReleaseView(a_color.SRV);
+		ReleaseView(a_color.UAV);
+		ReleaseView(a_color.texture);
 	}
 
 	D3D11_TEXTURE2D_DESC DescOf(REX::W32::ID3D11Texture2D* a_texture)
@@ -1486,6 +1485,45 @@ namespace
 		return true;
 	}
 
+	// The same for a colour target (texture, RTV, SRV, UAV; no copy texture).
+	bool EnsureOwnColor(RE::BSGraphics::RenderTargetData& a_ours, const RE::BSGraphics::RenderTargetData& a_like, const char* a_what)
+	{
+		SEAMLESS_ASSERT(a_like.texture);
+		const auto desc = DescOf(a_like.texture);
+		if (a_ours.texture && SameTexture(DescOf(a_ours.texture), desc)) {
+			return true;
+		}
+		ReleaseColor(a_ours);
+		if (!MayCreateTargets()) {
+			return false;
+		}
+		ID3D11Device* device = nullptr;
+		reinterpret_cast<ID3D11DeviceContext*>(RE::BSGraphics::Renderer::GetSingleton()->GetRuntimeData().context)->GetDevice(&device);
+		ID3D11Texture2D* texture = nullptr;
+		HRESULT          result = device->CreateTexture2D(&desc, nullptr, &texture);
+		if (SUCCEEDED(result)) {
+			a_ours.texture = reinterpret_cast<REX::W32::ID3D11Texture2D*>(texture);
+			const auto rtv = [&](ID3D11Texture2D* t, const D3D11_RENDER_TARGET_VIEW_DESC* d, ID3D11RenderTargetView** v) { return device->CreateRenderTargetView(t, d, v); };
+			const auto srv = [&](ID3D11Texture2D* t, const D3D11_SHADER_RESOURCE_VIEW_DESC* d, ID3D11ShaderResourceView** v) { return device->CreateShaderResourceView(t, d, v); };
+			const auto uav = [&](ID3D11Texture2D* t, const D3D11_UNORDERED_ACCESS_VIEW_DESC* d, ID3D11UnorderedAccessView** v) { return device->CreateUnorderedAccessView(t, d, v); };
+			result = CloneView<ID3D11RenderTargetView, D3D11_RENDER_TARGET_VIEW_DESC>(a_ours.texture, a_like.RTV, a_ours.RTV, rtv);
+			if (SUCCEEDED(result)) {
+				result = CloneView<ID3D11ShaderResourceView, D3D11_SHADER_RESOURCE_VIEW_DESC>(a_ours.texture, a_like.SRV, a_ours.SRV, srv);
+			}
+			if (SUCCEEDED(result)) {
+				result = CloneView<ID3D11UnorderedAccessView, D3D11_UNORDERED_ACCESS_VIEW_DESC>(a_ours.texture, a_like.UAV, a_ours.UAV, uav);
+			}
+		}
+		device->Release();
+		if (FAILED(result)) {
+			ReleaseColor(a_ours);
+			TargetsFailed(a_what, result);
+			return false;
+		}
+		logger::info("portal: {} made ({}x{} format {}, {:.0f} MB)", a_what, desc.Width, desc.Height, static_cast<int>(desc.Format), Megabytes(desc));
+		return true;
+	}
+
 	// Made anew whenever the engine's targets have changed (it recreates them on a resolution change).
 	// False: there are none this frame.
 	bool EnsureOwnTargets(OwnTargets& a_set)
@@ -1497,42 +1535,7 @@ namespace
 		// The portal's darks came out in visible bands and its lights clipped.
 		const auto& engineColor = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN];
 		const auto& engineDepth = renderer->GetDepthStencilData().depthStencils[kDepthTarget];
-		SEAMLESS_ASSERT(engineColor.texture && engineDepth.texture);
-		const auto colorDesc = DescOf(engineColor.texture);
-		if (!a_set.color.texture || !SameTexture(DescOf(a_set.color.texture), colorDesc)) {
-			ReleaseView(a_set.color.RTV);
-			ReleaseView(a_set.color.SRV);
-			ReleaseView(a_set.color.UAV);
-			ReleaseView(a_set.color.texture);
-			if (!MayCreateTargets()) {
-				return false;
-			}
-			ID3D11Device* device = nullptr;
-			reinterpret_cast<ID3D11DeviceContext*>(renderer->GetRuntimeData().context)->GetDevice(&device);
-			ID3D11Texture2D* colorTexture = nullptr;
-			HRESULT          result = device->CreateTexture2D(&colorDesc, nullptr, &colorTexture);
-			if (SUCCEEDED(result)) {
-				a_set.color.texture = reinterpret_cast<REX::W32::ID3D11Texture2D*>(colorTexture);
-				const auto rtv = [&](ID3D11Texture2D* t, const D3D11_RENDER_TARGET_VIEW_DESC* d, ID3D11RenderTargetView** v) { return device->CreateRenderTargetView(t, d, v); };
-				const auto srv = [&](ID3D11Texture2D* t, const D3D11_SHADER_RESOURCE_VIEW_DESC* d, ID3D11ShaderResourceView** v) { return device->CreateShaderResourceView(t, d, v); };
-				const auto uav = [&](ID3D11Texture2D* t, const D3D11_UNORDERED_ACCESS_VIEW_DESC* d, ID3D11UnorderedAccessView** v) { return device->CreateUnorderedAccessView(t, d, v); };
-				result = CloneView<ID3D11RenderTargetView, D3D11_RENDER_TARGET_VIEW_DESC>(a_set.color.texture, engineColor.RTV, a_set.color.RTV, rtv);
-				if (SUCCEEDED(result)) {
-					result = CloneView<ID3D11ShaderResourceView, D3D11_SHADER_RESOURCE_VIEW_DESC>(a_set.color.texture, engineColor.SRV, a_set.color.SRV, srv);
-				}
-				if (SUCCEEDED(result)) {
-					result = CloneView<ID3D11UnorderedAccessView, D3D11_UNORDERED_ACCESS_VIEW_DESC>(a_set.color.texture, engineColor.UAV, a_set.color.UAV, uav);
-				}
-			}
-			device->Release();
-			if (FAILED(result)) {
-				ReleaseOwnTargets(a_set);
-				TargetsFailed("the doorway's render target", result);
-				return false;
-			}
-			logger::info("portal: own render target made ({}x{} colour format {}, {:.0f} MB)", colorDesc.Width, colorDesc.Height, static_cast<int>(colorDesc.Format), Megabytes(colorDesc));
-		}
-		return EnsureOwnDepth(a_set.depth, engineDepth, "the doorway's depth target");
+		return EnsureOwnColor(a_set.color, engineColor, "the doorway's render target") && EnsureOwnDepth(a_set.depth, engineDepth, "the doorway's depth target");
 	}
 
 	bool EnsureOwnTargets()
@@ -1608,30 +1611,28 @@ namespace
 		return true;
 	}
 
-	// a_root's shadow maps made this frame (EnsurePortalShadowMaps).
-	void RenderPortalShadows(RE::ShadowSceneNode* a_root, RE::NiCamera* a_camera)
+	// The shadow maps of a_scene's sun, of a_casters, with the cascades fitted to a_camera. The maps
+	// are there this frame (EnsurePortalShadowMaps).
+	void DrawSunMaps(RE::ShadowSceneNode* a_scene, RE::NiCamera* a_camera, const std::vector<RE::NiAVObject*>& a_casters)
 	{
-		auto* light = a_root->GetRuntimeData().sunShadowDirLight;
+		auto* light = a_scene->GetRuntimeData().sunShadowDirLight;
 		auto& table = RE::BSGraphics::Renderer::GetSingleton()->GetDepthStencilData().depthStencils;
-		// Cascades fitted to the portal camera, along the sun ApplyRemoteLighting aimed.
 		light->UpdateCamera(a_camera);
 
-		// The culling jobs take the scene's top nodes, shared out over one list per job (the world's
-		// are made by ID 106323); a light has a culling process per job.
+		// The culling jobs take the casters shared out over one list per job (the world's are made by
+		// ID 106323); a light has a culling process per job.
 		auto&                                                    lightData = light->GetRuntimeData();
 		RE::BSTArray<RE::BSTArray<RE::NiPointer<RE::NiAVObject>>> jobs;
 		jobs.resize(light->GetShadowDirectionalLightRuntimeData().fullFrustumCullingProcessArray.size());
 		std::uint32_t next = 0;
-		for (auto& child : a_root->GetChildren()) {
-			if (child) {
-				jobs[next++ % jobs.size()].push_back(child);
-			}
+		for (auto* caster : a_casters) {
+			jobs[next++ % jobs.size()].emplace_back(caster);
 		}
-		// The world's culls a last list on its own (from the main culling process); the scene has none.
+		// The world's culls a last list on its own (from the main culling process).
 		RE::BSTArray<RE::NiPointer<RE::NiAVObject>> none;
 		for (auto& descriptor : lightData.shadowmapDescriptors) {
 			// As the portal's own accumulator (see RenderPortal): passes are made against a light scene.
-			descriptor.shaderAccumulator->GetRuntimeData().activeShadowSceneNode = a_root;
+			descriptor.shaderAccumulator->GetRuntimeData().activeShadowSceneNode = a_scene;
 		}
 		using Cull = void (*)(RE::BSShadowDirectionalLight*, RE::BSTArray<RE::BSTArray<RE::NiPointer<RE::NiAVObject>>>&, RE::BSTArray<RE::NiPointer<RE::NiAVObject>>&);
 		static REL::Relocation<Cull> cull{ REL::RelocationID(101498, 108492) };
@@ -1652,7 +1653,103 @@ namespace
 		for (auto& descriptor : lightData.shadowmapDescriptors) {
 			ResetAccumulator(descriptor.shaderAccumulator.get());
 		}
-		::Render::Backend::SetPortalShadows(light, portalShadowMaps[0].depthSRV, portalShadowMaps[1].depthSRV);
+	}
+
+	// For the portal camera, along the sun ApplyRemoteLighting aimed.
+	void RenderPortalShadows(RE::ShadowSceneNode* a_root, RE::NiCamera* a_camera)
+	{
+		std::vector<RE::NiAVObject*> casters;
+		for (auto& child : a_root->GetChildren()) {
+			if (child) {
+				casters.push_back(child.get());
+			}
+		}
+		DrawSunMaps(a_root, a_camera, casters);
+		::Render::Backend::SetPortalShadows(a_root->GetRuntimeData().sunShadowDirLight, portalShadowMaps[0].depthSRV, portalShadowMaps[1].depthSRV);
+	}
+
+	// ---- the sun's shadows on the two sides of a merged city gate -------------------------------
+	// With both sides in the world's one set of shadow maps, each was shaded by the other's things
+	// too. Outside a city its land shows a low-detail copy of it, inside the city's own shows one of
+	// the land around, not where the real ones are: the street seen from outside Riften lay in the
+	// shadow of the copy, and was in the sun on walking in. And of the other side only what the gate
+	// shows was there to throw a shadow (MergedCull hides the rest). So the world's sun leaves the
+	// merged cells out (MergedCull) and they have shadow maps of their own, drawn here before the
+	// view hides anything, with their light scene's sun; Render/NativeMergedSun.cpp picks between
+	// the two pixel by pixel.
+	RE::BSGraphics::RenderTargetData mergedSunMask{};
+
+	std::vector<RE::NiAVObject*> MergedSunCasters(const std::vector<RE::TESObjectCELL*>& a_cells)
+	{
+		std::vector<RE::NiAVObject*> casters;
+
+		const auto add = [&](const RE::NiPointer<RE::NiAVObject>& a_object) {
+			if (a_object) {
+				casters.push_back(a_object.get());
+			}
+		};
+		const auto nodesOf = [](RE::TESObjectCELL* a_cell) -> RE::NiTObjectArray<RE::NiPointer<RE::NiAVObject>>* {
+			auto* loaded = a_cell ? a_cell->GetRuntimeData().loadedData : nullptr;
+			return loaded && loaded->cell3D ? &loaded->cell3D->AsNode()->GetChildren() : nullptr;
+		};
+		// What lies loose in the world: the objects root's first two, as the engine's own list has them
+		// (ID 36643). Both sides'. The distant land throws no shadow there either.
+		const auto& shared = RE::TES::GetSingleton()->objRoot->GetChildren();
+		add(shared[0]);
+		add(shared[1]);
+		// Object by object: one cell can hold half a city, and each goes to one of the jobs.
+		for (auto* cell : a_cells) {
+			auto* nodes = nodesOf(cell);
+			if (!nodes) {
+				continue;
+			}
+			for (auto& kind : *nodes) {
+				if (auto* node = kind && kind != (*nodes)[1] ? kind->AsNode() : nullptr) {  // 1: the editor's markers
+					std::ranges::for_each(node->GetChildren(), add);
+				}
+			}
+		}
+		// People throw theirs on both sides: walking through, it reaches across.
+		const auto* grid = RE::TES::GetSingleton()->gridCells;
+		for (auto* cell : std::span(grid->cells, grid->length * grid->length)) {
+			if (auto* nodes = nodesOf(cell)) {
+				add((*nodes)[0]);
+			}
+		}
+		return casters;
+	}
+
+	void RenderMergedSun()
+	{
+		::Render::Native::SetMergedSun({});
+		const auto cells = Portal::MergedCull::SeenBehindGate();
+		if (cells.empty()) {
+			return;
+		}
+		auto*       worldSun = RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0]->GetRuntimeData().sunShadowDirLight;
+		const auto& engineMask = RE::BSGraphics::Renderer::GetSingleton()->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kSHADOW_MASK];
+		if (!EnsurePortalShadowMaps() || !EnsureOwnColor(mergedSunMask, engineMask, "the shadow mask of a merged city gate's other side")) {
+			return;
+		}
+		const Perf::Scope scope("merged sun");
+		Perf::GpuBegin("gpu merged sun");
+		auto* scene = Portal::LightScene::Get();
+		auto* sun = scene->GetRuntimeData().sunShadowDirLight;
+		// Aimed from where the world's stands: the engine moves that one next, in this view (ID 107136),
+		// the same way. The two agree to the texel then, and no shadow moves at the crossing, where
+		// what the one shaded goes over to the other.
+		const auto& from = worldSun->GetShadowDirectionalLightRuntimeData();
+		auto&       to = sun->GetShadowDirectionalLightRuntimeData();
+		to.sunVector = from.sunVector;
+		to.lastSunVector = from.lastSunVector;
+		to.sunUpdate = from.sunUpdate;
+		to.sunUpdateMode = from.sunUpdateMode;
+		sun->GetRuntimeData().shadowBiasScale = worldSun->GetRuntimeData().shadowBiasScale;
+		const auto own = std::exchange(sun->light, worldSun->light);
+		DrawSunMaps(scene, RE::Main::WorldRootCamera(), MergedSunCasters(cells));
+		sun->light = own;
+		Perf::GpuEnd("gpu merged sun");
+		::Render::Native::SetMergedSun(::Render::Native::MergedSun{ sun, &portalShadowMaps[0], &portalShadowMaps[1], &mergedSunMask, RenderScale() });
 	}
 
 	// Doors standing in the far door's doorway besides the far door itself: a second, ordinary door
@@ -2945,6 +3042,7 @@ namespace
 			// Main::RenderWorld is called), then put back.
 			const auto mergedCells = Portal::Manager::MergedCells();
 			const auto hiddenActors = !mergedCells.empty() ? ShowActorsForCull(mergedCells) : std::vector<RE::NiAVObject*>{};
+			RenderMergedSun();
 			// Here, not in the manager's update: the camera has moved since, and this is the last
 			// moment before the engine culls the world.
 			Portal::MergedCull::BeforeView();
@@ -3092,8 +3190,9 @@ namespace
 				// the engine's (Belethor's: 130 degrees apart).
 				// The picture hardly changes across the doorway, but the coordinates do: the camera and
 				// the player jump by the distance between the two spaces, and the motion vectors of
-				// this frame said so; the upscaler threw its history away. For this frame the camera
-				// and the player count as not having moved.
+				// this frame said so; the upscaler threw its history away, and so did the volumetric
+				// lighting (it faded in anew over some 8 frames). For this frame the camera, the player
+				// and the sky around them count as not having moved.
 				// Frame generation's frame between the last one outside and the first one inside
 				// stayed a smear of the two seen from neither place (its own flow between the two
 				// pictures, which turn with the door pair), with or without those motion vectors: it
@@ -3104,13 +3203,16 @@ namespace
 					*reinterpret_cast<RE::NiPoint3*>(&shadow.previousPosAdjust) = *reinterpret_cast<const RE::NiPoint3*>(&shadow.posAdjust);
 					auto* view = reinterpret_cast<RE::BSGraphics::ViewData*>(&shadow.cameraData);
 					view->previousViewProjMatrixUnjittered = view->viewProjMatrixUnjittered;
+					// Community Shaders takes the view from there, now. The engine sets it again for each
+					// part of the frame (ID 77503), from what it keeps of each camera.
+					for (auto& camera : RE::BSGraphics::State::GetSingleton()->GetRuntimeData().cameraDataCacheA) {
+						camera.previousPosAdjust = camera.posAdjust;
+						camera.camViewData.previousViewProjMatrixUnjittered = camera.camViewData.viewProjMatrixUnjittered;
+					}
 					auto* player = RE::PlayerCharacter::GetSingleton();
-					for (auto* root : { player->Get3D(false), player->Get3D(true) }) {
+					for (RE::NiAVObject* root : std::initializer_list<RE::NiAVObject*>{ player->Get3D(false), player->Get3D(true), RE::Sky::GetSingleton()->root.get() }) {
 						if (root) {
-							RE::BSVisit::TraverseScenegraphObjects(root, [](RE::NiAVObject* a_object) {
-								a_object->previousWorld = a_object->world;
-								return RE::BSVisit::BSVisitControl::kContinue;
-							});
+							Portal::SettleMotion(root);
 						}
 					}
 				}

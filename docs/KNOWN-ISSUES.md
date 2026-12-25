@@ -27,6 +27,10 @@ goes into `issues/<name>.md`, linked from the line.
 - The first frame after a crossing is wrong and the frame before is shown again in its place (`FrameHooks`, `HoldOverArrival`), a workaround: lighting with every shader mod but Open Shaders 2.29.0 (fixed there; causes in ENGINE.md, not ported to or looked at on the others)
 - Open Shaders 2.29.0, Belethor's, for one frame: the weapon in hand too bright on the first walk out of a session; the sun's patch from the window missing on some walks in (likely the street's merge behind the player)
 - Route `winterhold-elements-two-rooms`: the walk from the Arcanaeum back to the Hall of the Elements gets stuck at the door (3 of 3, 2026-12-23, also without that day's changes); not looked into
+- Without Community Shaders, Alvor's house by day: the wardrobe, the fur on the wall and the basket are darker seen from the doorway than one step later (also in 0.16.0); likely lights that reach fewer shapes of a merged room. Not looked into
+- The player's body and what they hold take the light of the side they are on, so it changes at once at the crossing (a torch's wood lit by Riften's gate lamps)
+- With a Community Shaders fork, the light the player carries doesn't reach the space behind a doorway: it lights up on walking through. Fixed without Community Shaders (`PlayerLights`)
+- City gates without Community Shaders: the distant land moves 3-4 pixels at the crossing (the two gates are up to 390 units apart, there is one copy of it). Run at Riften's north and south gates on SE 1.5.97 only; not run: the other cities, AE, ENB, volumetric lighting on low or medium, No Grass In Objects
 - Light that changes at the step through (Community Shaders 1.9.1): into Whiterun by its gate ~15% darker at once (likely: the portal pass has no Skylighting); out of Belethor's the door's leaves turn from warm to blue (`issues/light-at-step-through.md`)
 - Image Based Lighting: after loading indoors the street seen from inside is warmer than outside; on the first walk out its reflections change in one frame ~20 frames later. The rest fades over 2 s; run in game on Community Shaders 1.9.1 only, 2.0, Bottled Shaders and Open Shaders compiled (`issues/ibl-street-from-inside.md`)
 - The first walk out of a session's white frame and black shade were found and fixed on Community Shaders 1.9.1 only (COMMUNITY-SHADERS-PATCH.md, `SeamlessPortal_SpaceChanged`); 2.0, Bottled Shaders and Open Shaders not checked for them
@@ -64,6 +68,10 @@ goes into `issues/<name>.md`, linked from the line.
 - Portal pass: the freed render passes are emptied whole now and none met since; the net for other ways a pass could be freed stays, and tells a freed pass only with Engine Fixes' pass cache (`PassLooksValid`; `issues/portal-pass-freed-passes.md`)
 - Memory grows with every walk through a door: 38 MB a round of the Bannered Mare, 29 MB with portals off and loading screens; ~20 MB of it textures (FasterTextures); the other 10-20 MB and the ~10 MB more with portals not found (`issues/memory-growth.md`)
 - Each new space drawn by the portal pass keeps the previous two shader accumulators, never freed (`retiredAccumulators`; code review 2026-12-03): no growth of private bytes measured over 15 attach/release cycles at Whiterun's gate
+
+- A user's, once (SE 1.5.97, 0.16.0): a crash on the loader thread (SkyrimSE.exe, ID 18472 from 13654 + 0x820, reading a large reference) just after walking out of Riften; the cell being read had become none meanwhile. One race of that kind is closed (`LoaderStopped`), this one not known to be
+- The first walk into a city after starting or arriving outside it: 70-110 ms (SE 1.5.97, Riften; later ones 22-36). The engine makes up the cells the files don't have and drops as many older ones. Next: make them up ahead while the gate is near (IDs in ENGINE.md, "Cells missing from the files")
+- SE 1.5.97: a crash report on nearly every quit to the desktop, also with doorways off (IDs 19323, 12210 from 99705, 69294); seen since November
 
 ## Startup and versions
 

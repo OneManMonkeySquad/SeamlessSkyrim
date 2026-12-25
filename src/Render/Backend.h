@@ -85,6 +85,10 @@ namespace Render::Backend
 	// the world's own shapes are masked through it only up to a_depth beyond its plane, where its far
 	// gate stands in the world; 0 when room 0 isn't a gate. Only when CanMaskGate().
 	[[nodiscard]] bool CanMaskGate();
+	// A city gate's other side can be drawn into the player's outdoors, both under one sky: what the
+	// two share (Portal::Manager::IsSharedOutdoors) is left whole. The native backend only: the fork's
+	// shaders tell the two sides apart by the pixel's place, and would cut the distant land.
+	[[nodiscard]] bool CanMergeGates();
 	void               SetGatePassage(float a_depth);
 	// What was last set by SetMergedDoor (false: no room in a_room) and SetGatePassage, for what is
 	// drawn outside the backend's shaders (the doorway pictures) to be masked the same way.

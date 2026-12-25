@@ -246,8 +246,8 @@ namespace
 		RE::BSLight* light;
 	};
 
-	// The nearest lights of a_scene whose radius reaches the shape.
-	int PickLights(RE::ShadowSceneNode* a_scene, const RE::BSGeometry* a_shape, RE::BSLight** a_out)
+	// The nearest lights of a_scene, and of a_more, whose radius reaches the shape.
+	int PickLights(RE::ShadowSceneNode* a_scene, std::span<const RE::NiPointer<RE::BSLight>> a_more, const RE::BSGeometry* a_shape, RE::BSLight** a_out)
 	{
 		static std::vector<Candidate> candidates;
 		candidates.clear();
@@ -267,6 +267,9 @@ namespace
 			consider(light.get());
 		}
 		for (auto& light : data.activeShadowLights) {
+			consider(light.get());
+		}
+		for (auto& light : a_more) {
 			consider(light.get());
 		}
 		const auto count = std::min<std::size_t>(candidates.size(), kMaxPointLights);
@@ -350,12 +353,13 @@ namespace Render::Native
 
 		if (portalScene) {
 			s.lights[0] = a_pass->sceneLights[0];
-			const int count = PickLights(portalScene, a_pass->geometry, s.lights + 1);
+			const auto playerLights = merged ? std::span(Portal::Manager::PlayerLights()) : std::span<const RE::NiPointer<RE::BSLight>>{};
+			const int  count = PickLights(portalScene, playerLights, a_pass->geometry, s.lights + 1);
 			// No shadow maps for these: a shadow-casting light would shine through walls, so it is
 			// dimmed by how much of it reaches the shape (LightOcclusion), as the fork does.
 			for (int i = 0; i < count; ++i) {
 				auto* ni = s.lights[1 + i]->light.get();
-				float factor = scale;
+				float factor = std::ranges::contains(playerLights, s.lights[1 + i], [](const auto& a_light) { return a_light.get(); }) ? 1.0f : scale;
 				if (s.lights[1 + i]->IsShadowLight()) {
 					factor *= Portal::LightOcclusion::Visibility(a_pass->geometry, ni);
 				}

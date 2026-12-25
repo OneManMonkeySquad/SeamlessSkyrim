@@ -70,8 +70,18 @@ world space and clip distances interpolate perspective-correctly, so the cut is 
 - The particle shader too, for the weather's rain and snow (the street's while it is merged into
   an interior). Their bound is a point at the camera (ENGINE.md), so they are always cut, never
   judged by it: by it, the street's rain lay wholly in the room and was left out.
+- Grass and distant trees too, by their groups' boxes: one shape holds a block of 12 by 12 cells.
+- The geometry shaders are made ahead by threads of their own (`BuildAhead`), ~15 ms each: made at first
+  use, they were the stutter of a session's first doorway.
 
 ## Native: light, ambient and fog
+
+- A merged gate: each side has the sun's shadow maps, a shadow mask and the light in the air of its own
+  (`NativeMergedSun.cpp`). The merged side's maps are drawn before the player's view with a shadow light
+  aimed as the world's (`RenderMergedSun`). The mask and the light in the air are made once more by the
+  engine's own shaders with them, and what of that lies on the merged side goes into the engine's.
+- A merged shape gets its own space's lights and the player's (`PlayerLights`), these not scaled by
+  `RoomLightScale`.
 
 `BSLightingShader::SetupGeometry` (ID 107300) reads, per draw: the pass's lights (sceneLights[0]
 the sun, then point lights), how many to upload from bits 3-5 / 6-8 of the shader's raw technique

@@ -19,6 +19,9 @@ namespace Portal::MergedCull
 		// culled at most as far as SetStreetMode allows.
 		bool                                        street = false;
 		std::vector<RE::NiPointer<RE::NiAVObject>> roots;
+		// A city gate's other side: only its cells where the engine shows the player's side in full
+		// too. Beyond, the distant land they share is drawn, as after walking through.
+		bool                                        gate = false;
 	};
 
 	enum class Mode
@@ -35,6 +38,14 @@ namespace Portal::MergedCull
 	// Main thread, every frame: the rooms merged now (the shown one and those merged beside it),
 	// none when nothing is.
 	void Set(std::vector<Room> a_rooms);
+	// Main thread, before BeforeView: a room's doorway as it is by now (Room::door).
+	void SetDoor(RE::FormID a_sourceDoor, const std::array<float, 12>& a_door);
+	// Main thread, before BeforeView: the cells of the merged city gate's other side, if this view
+	// sees any of it.
+	[[nodiscard]] std::vector<RE::TESObjectCELL*> SeenBehindGate();
+	// Grass and distant trees keep the boxes of their groups in the coordinates of the land they stand
+	// on. Where that is drawn, if elsewhere; else null.
+	[[nodiscard]] const RE::NiTransform* GroupsMovedBy(const RE::BSMultiStreamInstanceTriShape& a_shape);
 
 	// Main thread, every frame: the cells kept attached that are not drawn (a room kept out of sight
 	// behind its door, a space not yet merged). Their candles' flames are put out: the cells lie at

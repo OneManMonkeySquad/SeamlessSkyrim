@@ -292,13 +292,13 @@ namespace Portal
 
 	namespace
 	{
-		// One of the nine cells round the gate walked through (RemoteCell::keepGateSide).
+		// One of the cells kept round the gate walked through (RemoteCell::keepGateSide).
 		bool OnGateSide(const RE::TESWorldSpace* a_world, std::int32_t a_x, std::int32_t a_y)
 		{
 			auto* gate = RemoteCell::keepGateSide;
 			const auto* at = gate ? gate->GetCoordinates() : nullptr;
-			return at && a_world == gate->GetRuntimeData().worldSpace && std::abs(a_x - at->cellX) <= RemoteCell::kNeighbourRadius &&
-			       std::abs(a_y - at->cellY) <= RemoteCell::kNeighbourRadius;
+			return at && a_world == gate->GetRuntimeData().worldSpace && std::abs(a_x - at->cellX) <= RemoteCell::keepGateRadius &&
+			       std::abs(a_y - at->cellY) <= RemoteCell::keepGateRadius;
 		}
 
 		bool OnGateSide(RE::TESObjectCELL* a_cell)
@@ -342,6 +342,26 @@ namespace Portal
 		LightScene::Dispose(handedLights);
 		lightsToRefresh.clear();
 		handedLights = TakeGridLights([](RE::TESObjectCELL* a_cell) { return OnGateSide(a_cell); });
+	}
+
+	void RemoteCell::InstallHandedGraph()
+	{
+		REL::Relocation<RE::BSPortalGraph* (*)(RE::TESWorldSpace*)> worldGraph{ REL::RelocationID(20070, 20513) };
+		auto* graph = worldGraph(handedOver.front()->GetRuntimeData().worldSpace);
+		SEAMLESS_ASSERT(graph);
+		auto* scene = RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0];
+		// The change frees the list of occlusion planes of the graph taken out, which only the attach of
+		// its cells fills. Those at a city gate stay attached for the way back: kept aside for the call.
+		auto*                                                left = scene->GetRuntimeData().portalGraph;
+		std::array<std::byte, sizeof(left->occlusionShapes)> planes{};
+		if (left) {
+			std::memcpy(planes.data(), &left->occlusionShapes, planes.size());
+			std::memset(&left->occlusionShapes, 0, planes.size());
+		}
+		scene->SetPortalGraph(graph);
+		if (left) {
+			std::memcpy(&left->occlusionShapes, planes.data(), planes.size());
+		}
 	}
 
 	void RemoteCell::GiveStreetLights()
@@ -667,7 +687,108 @@ namespace Portal
 		}
 	}
 
-	bool RemoteCell::Read(RE::TESObjectCELL* a_cell)
+	int RemoteCell::GridRadius()
+	{
+		// Not the setting: looked up by name for every shape drawn, it doubled the frame.
+		return static_cast<int>(RE::TES::GetSingleton()->gridCells->length) / 2;
+	}
+
+	namespace
+	{
+		// The game's loader thread, held between two of its tasks while the main thread reads from the
+		// files: both note what they are reading in the same globals.
+		class LoaderStopped
+		{
+		public:
+			LoaderStopped()
+			{
+				static REL::Relocation<void (*)(void*)> pause{ REL::RelocationID(73976, 75712) };
+				pause(Loader());
+			}
+			~LoaderStopped()
+			{
+				static REL::Relocation<void (*)(void*)> resume{ REL::RelocationID(73977, 75713) };
+				resume(Loader());
+			}
+			LoaderStopped(const LoaderStopped&) = delete;
+			LoaderStopped& operator=(const LoaderStopped&) = delete;
+
+		private:
+			static void* Loader()
+			{
+				static REL::Relocation<void**> loader{ REL::RelocationID(524542, 411121) };
+				return *loader;
+			}
+		};
+	}
+
+	RE::TESObjectCELL* RemoteCell::CellAt(RE::TESWorldSpace* a_world, int a_x, int a_y)
+	{
+		struct Place
+		{
+			const RE::TESWorldSpace* world;
+			int                      x, y;
+			bool                     operator==(const Place&) const = default;
+		};
+		// Asked for a cell the files don't have, the engine goes through all of them each time, 0.5 ms and
+		// more: at a gate walked out of, the city's edge kept the city from being there in the first frame.
+		static std::vector<Place> without;
+		const Place               place{ a_world, a_x, a_y };
+		const bool                empty = std::ranges::contains(without, place);
+		const auto                x = static_cast<std::int16_t>(a_x), y = static_cast<std::int16_t>(a_y);
+		const auto                known = a_world->cellMap.find(RE::CellID{ y, x });
+		RE::TESObjectCELL*        cell = nullptr;
+		if (known != a_world->cellMap.end() && known->second->cellFlags.any(RE::TESObjectCELL::Flag::kHasTempData)) {
+			cell = known->second;
+		} else if (!empty) {
+			// LoadCell notes the worldspace it reads for in a global (ID 400462) before it stops the loader
+			// thread, not after. That thread files the large references it is reading by the same global:
+			// those of the land just walked out into, under the city whose cells were looked up meanwhile.
+			const LoaderStopped stopped;
+			cell = a_world->LoadCell(x, y);
+		}
+		// In the player's worldspace the engine makes one up to fill the grid, gone once the player leaves.
+		if (!empty && (!cell || cell->IsDynamicForm())) {
+			without.push_back(place);
+		}
+		return cell;
+	}
+
+	namespace
+	{
+		// A trip the engine's way deletes the large references of the worldspace left (ID 18237), while their
+		// cells stay in memory. The engine has them read again once the player is back in that worldspace; a
+		// cell attached behind a gate before that was without them, Riften's outer gatehouse and road missing
+		// until a moment after the player had walked out. Read into their cell with what its loader thread
+		// reads them with (ID 15360 ({ reference, cell, place }, result)). Unloading the cell to have it read
+		// anew would do too, but one the engine's buffer holds came back without its ground.
+		void ReadDeletedLargeRefs(RE::TESObjectCELL* a_cell)
+		{
+			struct Wanted
+			{
+				RE::FormID ref, cell;
+				RE::CellID place;
+			};
+			static REL::Relocation<void (*)(const Wanted&, RE::TESObjectREFRPtr&)> read{ REL::RelocationID(15187, 15360) };
+			const auto* at = a_cell->GetCoordinates();
+			const RE::CellID place{ static_cast<std::int16_t>(at->cellY), static_cast<std::int16_t>(at->cellX) };
+			const auto&      byCell = a_cell->GetRuntimeData().worldSpace->largeRefData.cellFormIDMapFiltered;
+			const auto       entry = byCell.find(place);
+			if (entry == byCell.end() || a_cell->cellState.get() != CellState::kUnattached) {
+				return;
+			}
+			// The array's first number is how many follow.
+			for (const auto id : std::span(entry->second + 1, *entry->second)) {
+				if (!RE::TESForm::LookupByID(id)) {
+					const LoaderStopped  stopped;
+					RE::TESObjectREFRPtr ref;
+					read(Wanted{ id, a_cell->GetFormID(), place }, ref);
+				}
+			}
+		}
+	}
+
+	bool RemoteCell::Read(RE::TESObjectCELL* a_cell, int a_radius)
 	{
 		if (a_cell->IsInteriorCell()) {
 			// Being read on the cell loader's thread (Preload): attached once that is done, and its
@@ -681,12 +802,14 @@ namespace Portal
 		if (std::exchange(of, a_cell->GetFormID()) != a_cell->GetFormID()) {
 			next = 0;
 		}
-		constexpr int side = 2 * kNeighbourRadius + 1;
-		auto*         world = a_cell->GetRuntimeData().worldSpace;
-		const auto*   coordinates = a_cell->GetCoordinates();
+		const int   side = 2 * a_radius + 1;
+		auto*       world = a_cell->GetRuntimeData().worldSpace;
+		const auto* coordinates = a_cell->GetCoordinates();
 		while (next < side * side) {
 			const auto started = std::chrono::steady_clock::now();
-			std::ignore = world->LoadCell(static_cast<std::int16_t>(coordinates->cellX + next % side - kNeighbourRadius), static_cast<std::int16_t>(coordinates->cellY + next / side - kNeighbourRadius));
+			if (auto* cell = CellAt(world, coordinates->cellX + next % side - a_radius, coordinates->cellY + next / side - a_radius)) {
+				ReadDeletedLargeRefs(cell);
+			}
 			++next;
 			// A cell in memory is only looked up.
 			if (std::chrono::steady_clock::now() - started > std::chrono::microseconds(500)) {
@@ -697,7 +820,7 @@ namespace Portal
 		return true;
 	}
 
-	bool RemoteCell::Attach(RE::TESObjectCELL* a_cell, bool a_toMerge, bool a_show)
+	bool RemoteCell::Attach(RE::TESObjectCELL* a_cell, bool a_toMerge, bool a_show, int a_radius)
 	{
 		if (!cells.empty() || !Attachable(a_cell)) {
 			return false;
@@ -735,7 +858,7 @@ namespace Portal
 		if (!a_cell->IsInteriorCell() && !(debugSkip & 8)) {
 			auto* world = a_cell->GetRuntimeData().worldSpace;
 			auto* coordinates = a_cell->GetCoordinates();
-			if (world && coordinates && world->LoadCell(static_cast<std::int16_t>(coordinates->cellX), static_cast<std::int16_t>(coordinates->cellY)) != a_cell) {
+			if (world && coordinates && CellAt(world, coordinates->cellX, coordinates->cellY) != a_cell) {
 				logger::warn("portal: {} is not the worldspace's cell at its coordinates", Probe::DescribeCell(a_cell));
 			}
 		}
@@ -746,14 +869,25 @@ namespace Portal
 			auto* world = a_cell->GetRuntimeData().worldSpace;
 			auto* coordinates = a_cell->GetCoordinates();
 			if (world && coordinates) {
-				for (int dy = -kNeighbourRadius; dy <= kNeighbourRadius; ++dy) {
-					for (int dx = -kNeighbourRadius; dx <= kNeighbourRadius; ++dx) {
+				for (int dy = -a_radius; dy <= a_radius; ++dy) {
+					for (int dx = -a_radius; dx <= a_radius; ++dx) {
 						if (!dx && !dy) {
+							continue;
+						}
+						const auto x = static_cast<std::int16_t>(coordinates->cellX + dx), y = static_cast<std::int16_t>(coordinates->cellY + dy);
+						// Beyond the nine only what is attached already (keepGateSide), the rest one a
+						// frame (Update): all in one frame they were most of a hitch at the gate.
+						const bool kept = std::ranges::any_of(keptGrid, [&](RE::TESObjectCELL* a_kept) {
+							const auto* at = a_kept->GetRuntimeData().worldSpace == world ? a_kept->GetCoordinates() : nullptr;
+							return at && at->cellX == x && at->cellY == y;
+						});
+						if (!kept && std::max(std::abs(dx), std::abs(dy)) > kNeighbourRadius) {
+							ringPending.emplace_back(x, y);
 							continue;
 						}
 						// Loaded from disk if needed (a game loaded indoors); the 3D then loads like
 						// the door's own cell's, and the portal waits for all of them.
-						auto* neighbour = world->LoadCell(static_cast<std::int16_t>(coordinates->cellX + dx), static_cast<std::int16_t>(coordinates->cellY + dy));
+						auto* neighbour = CellAt(world, x, y);
 						if (neighbour && Attachable(neighbour)) {
 							preloaded &= Cell3D(neighbour) != nullptr;
 							AttachOne(neighbour);
@@ -792,7 +926,7 @@ namespace Portal
 		prewarmModel = !a_cell->IsInteriorCell();
 		if (prewarmModel) {
 			const auto* coordinates = a_cell->GetCoordinates();
-			const int   radius = static_cast<int>(RE::GetINISetting("uGridsToLoad:General")->data.u) / 2;
+			const int   radius = GridRadius();
 			for (int dy = -radius; dy <= radius; ++dy) {
 				for (int dx = -radius; dx <= radius; ++dx) {
 					prewarmCells.emplace_back(static_cast<std::int16_t>(coordinates->cellX + dx), static_cast<std::int16_t>(coordinates->cellY + dy));
@@ -891,13 +1025,10 @@ namespace Portal
 	// draws warped, layered copies of it. The previous transform is set to the current one.
 	void SettleMotion(RE::NiAVObject* a_root)
 	{
-		int stale = 0;
 		RE::BSVisit::TraverseScenegraphObjects(a_root, [&](RE::NiAVObject* a_object) {
-			stale += a_object->previousWorld.translate.GetDistance(a_object->world.translate) > 10.0f ? 1 : 0;
 			a_object->previousWorld = a_object->world;
 			return RE::BSVisit::BSVisitControl::kContinue;
 		});
-		logger::info("portal: {} object(s) had a previous transform from before the move", stale);
 	}
 
 	void ShowFadedIn(RE::NiAVObject* a_root)
@@ -951,10 +1082,13 @@ namespace Portal
 		// The passage: from well in front of the doorway (the player's side) to a little past it,
 		// as wide and high as the doorway with some room.
 		constexpr float kFront = 200.0f, kBehind = 30.0f, kMargin = 60.0f;
-		const RE::NiPoint3 side{ a_inward.y, -a_inward.x, 0.0f };
+		// Told by the 3D's bounds, which stand moved while merged, the bodies where they always are.
+		const auto         center = merged ? placed.toSource * a_center : a_center;
+		const auto         inward = merged ? placed.toSource.rotate * a_inward : a_inward;
+		const RE::NiPoint3 side{ inward.y, -inward.x, 0.0f };
 		const auto         touches = [&](const RE::NiBound& a_bound) {
-			const auto  offset = a_bound.center - a_center;
-			const float depth = offset.x * a_inward.x + offset.y * a_inward.y;
+			const auto  offset = a_bound.center - center;
+			const float depth = offset.x * inward.x + offset.y * inward.y;
 			const float across = std::abs(offset.x * side.x + offset.y * side.y);
 			const float up = std::abs(offset.z);
 			const float r = a_bound.radius;
@@ -967,8 +1101,8 @@ namespace Portal
 				// Only what stands on the player's side. A piece reaching into the passage from the far
 				// side is what the far side's people stand on: Whiterun's road and gate wall, taken out
 				// for their bounds touching the passage, let the guards behind the gate fall through.
-				const auto  offset = a_object->worldBound.center - a_center;
-				const float depth = offset.x * a_inward.x + offset.y * a_inward.y;
+				const auto  offset = a_object->worldBound.center - center;
+				const float depth = offset.x * inward.x + offset.y * inward.y;
 				if (body && body->GetWorld1() && depth < 0.0f && touches(a_object->worldBound)) {
 					passageCleared.emplace_back(body);
 					body->RemoveFromCurrentWorld();
@@ -1145,6 +1279,13 @@ namespace Portal
 		ItemTravel::SpaceLetGo(*this);
 		ShotTravel::SpaceLetGo(*this);
 		UnmergeCollision();
+		static REL::Relocation<void (*)(RE::BSPortalGraph*, RE::NiAVObject*)> unlist{ REL::RelocationID(74416, 76140) };
+		for (auto& node : listedNodes) {
+			unlist(listedWith.get(), node.get());
+		}
+		listedNodes.clear();
+		listedWith.reset();
+		listedCells = 0;
 		if (std::exchange(merged, false)) {
 			const Perf::Scope scope("release: unmerge cells");
 			for (auto& holder : sharedHolders) {
@@ -1163,6 +1304,13 @@ namespace Portal
 					SettleMotion(cell3D.get());
 				}
 			}
+			for (auto& [node, holder] : hungInCells) {
+				if (node->parent == holder.get()) {
+					holder->DetachChild(node.get());
+					root->AttachChild(node.get(), true);
+				}
+			}
+			hungInCells.clear();
 		}
 		// Only once the cells are back in place. Driven by their bodies again before the move back,
 		// the update above read each loose item's body where the merge had put it, thousands of units
@@ -1232,6 +1380,100 @@ namespace Portal
 		a_collision->flags.reset(RE::bhkNiCollisionObject::Flag::kActive, RE::bhkNiCollisionObject::Flag::kSyncOnUpdate);
 	}
 
+	// Loose objects (a mace on a shelf, cheese, plates) take their place from their physics body, in
+	// the cell's own coordinates: they stayed behind, tens of thousands of units away, and the shelves
+	// of the merged room were empty. While merged their collision objects don't drive the 3D, which
+	// then follows the cell like the rest.
+	void RemoteCell::StillUnder(RE::NiAVObject* a_root)
+	{
+		RE::BSVisit::TraverseScenegraphObjects(a_root, [&](RE::NiAVObject* a_object) {
+			auto* collision = a_object->collisionObject ? netimmerse_cast<RE::bhkNiCollisionObject*>(a_object->collisionObject.get()) : nullptr;
+			bool  ofActor = false;
+			for (auto* up = a_object; collision && up && up != a_root->parent; up = up->parent) {
+				if (auto* owner = up->GetUserData(); owner && owner->Is(RE::FormType::ActorCharacter)) {
+					ofActor = true;  // skeletons keep their ragdoll and controller ties
+					break;
+				}
+			}
+			if (collision && !ofActor && collision->flags.any(RE::bhkNiCollisionObject::Flag::kActive)) {
+				Still(a_object, collision);
+			}
+			return RE::BSVisit::BSVisitControl::kContinue;
+		});
+	}
+
+	void RemoteCell::HangPersistentInCells()
+	{
+		int taken = 0;
+		for (auto& node : borrowedPersistent) {
+			if (node->parent != scene.get()) {
+				continue;  // in a cell already, or hung there by the engine since
+			}
+			const auto key = CellKeyAt(node->world.translate);
+			const auto standsIn = std::ranges::find_if(cells, [&](RE::TESObjectCELL* a_cell) {
+				const auto* at = a_cell->GetCoordinates();
+				return CellKey(at->cellX, at->cellY) == key;
+			});
+			auto* cell3D = Cell3D(standsIn != cells.end() ? *standsIn : cells.front())->AsNode();
+			// People in the cell's node for them, its first; the rest where it keeps its statics, the node
+			// holding the most.
+			auto* owner = node->GetUserData();
+			auto* holder = cell3D;
+			if (owner && owner->As<RE::Actor>()) {
+				holder = cell3D->GetChildren()[0]->AsNode();
+			} else {
+				for (auto& child : cell3D->GetChildren()) {
+					auto* branch = child ? child->AsNode() : nullptr;
+					if (branch && (holder == cell3D || branch->GetChildren().size() > holder->GetChildren().size())) {
+						holder = branch;
+					}
+				}
+			}
+			if (merged) {
+				movedBounds.Capture(node.get());
+				movedBounds.UnfixBeforeMove(node.get());
+			}
+			scene->DetachChild(node.get());
+			holder->AttachChild(node.get(), true);
+			hungInCells.push_back({ node, RE::NiPointer<RE::NiNode>(holder) });
+			if (merged) {
+				StillUnder(node.get());
+				UpdateMoved(node.get());
+				movedBounds.Move(node.get(), placed.toSource);
+				SettleMotion(node.get());
+			}
+			++taken;
+		}
+		if (taken) {
+			logger::info("portal: {} node(s) of persistent references hung in their cells", taken);
+		}
+	}
+
+	void RemoteCell::ListAlwaysDrawn()
+	{
+		static REL::Relocation<void (*)(RE::BSPortalGraph*, RE::NiAVObject*)> list{ REL::RelocationID(74415, 76139) };
+		auto* graph = RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0]->GetRuntimeData().portalGraph;
+		SEAMLESS_ASSERT(!listedWith || listedWith.get() == graph);
+		listedWith.reset(graph);
+		const auto add = [&](RE::NiAVObject* a_node) {
+			list(graph, a_node);
+			listedNodes.emplace_back(a_node);
+		};
+		// In a worldspace of fixed dimensions the main view leaves out the land of every cell as well
+		// (ID 36643), its quads being on the list.
+		const bool land = RE::TES::GetSingleton()->GetRuntimeData2().worldSpace->flags.any(RE::TESWorldSpace::Flag::kFixedDimensions);
+		for (; listedCells < cells.size(); ++listedCells) {
+			auto& nodes = Cell3D(cells[listedCells])->AsNode()->GetChildren();
+			add(nodes[0].get());
+			add(nodes[4].get());
+			if (land) {
+				for (auto& quad : nodes[2]->AsNode()->GetChildren()) {
+					add(quad.get());
+				}
+			}
+		}
+	}
+
 	void RemoteCell::Adopt(RE::NiAVObject* a_object, std::uint32_t a_flags)
 	{
 		stilledClutter.push_back({ RE::NiPointer<RE::NiAVObject>(a_object),
@@ -1261,6 +1503,7 @@ namespace Portal
 			std::ranges::for_each(landPending, BuildLand);
 		}
 		landPending.clear();
+		ringPending.clear();
 		// Before the cells go: handed over, they are the player's own again.
 		RestorePassage();
 		UnhangAlwaysRender();
@@ -1482,6 +1725,16 @@ namespace Portal
 			BuildLand(landPending.back());
 			landPending.pop_back();
 		}
+		// The places with no cell (round a city's edge) don't take a frame each: coming out of a gate, they
+		// alone kept the side left, attached already, from being merged at once.
+		for (bool attached = false; !attached && !ringPending.empty();) {
+			const auto [x, y] = ringPending.back();
+			ringPending.pop_back();
+			if (auto* cell = CellAt(cells.front()->GetRuntimeData().worldSpace, x, y); cell && Attachable(cell)) {
+				AttachOne(cell);
+				attached = true;
+			}
+		}
 		// Readiness. refsFullyLoaded is useless here: the engine sets it (ID 19146, which also fires
 		// TESCellFullyLoadedEvent) only from its per-frame update of *current* cells (ID 18895). The
 		// load queues alone aren't enough either: right after the attach they are still 0 because
@@ -1511,7 +1764,7 @@ namespace Portal
 		// Ready once, ready until released. References loading later (someone walking into the
 		// street) are drawn once the engine has attached their finished 3D; counting them as "not
 		// loaded" again blanked the whole doorway until the queues had been quiet for a while.
-		if (!ready && landPending.empty() && quietSeconds >= quietRequired) {
+		if (!ready && landPending.empty() && ringPending.empty() && quietSeconds >= quietRequired) {
 			ready = true;
 			logger::info("portal: remote cell ready");
 		}
@@ -1553,6 +1806,7 @@ namespace Portal
 			checked = street[street.size() - roundNext--];
 			AdoptPersistent(checked, roundPersistent);
 		}
+		int stilled = 0, replaced = 0;
 		for (auto* cell : cells) {
 			// The engine fades references in only in the cells the player is in; in a remote cell
 			// freshly loaded 3D would stay invisible (after loading a game indoors, most of the
@@ -1566,7 +1820,7 @@ namespace Portal
 					ShowFadedIn(cell3D);
 				}
 				if (!cell->IsInteriorCell()) {
-					StillLooseObjects(cell);
+					StillLooseObjects(cell, stilled, replaced);
 					ShowLand(cell);
 				}
 			}
@@ -1593,6 +1847,9 @@ namespace Portal
 				}
 				return RE::BSContainer::ForEachResult::kContinue;
 			});
+		}
+		if (stilled || replaced) {
+			logger::info("portal: {} collision object(s) made visual only, {} reference(s) placed where they are recorded", stilled, replaced);
 		}
 		if (late) {
 			adoptedLights += late;
@@ -1665,7 +1922,7 @@ namespace Portal
 		}
 		const auto [x, y] = prewarmCells.back();
 		prewarmCells.pop_back();
-		auto* cell = world->LoadCell(x, y);
+		auto* cell = CellAt(world, x, y);
 		if (!cell) {
 			return;  // beyond the worldspace's edge
 		}
@@ -1873,9 +2130,8 @@ namespace Portal
 			{ "ownFade", ownFade }, { "otherFade", otherFade }, { "sample", sample } };
 	}
 
-	void RemoteCell::StillLooseObjects(RE::TESObjectCELL* a_cell)
+	void RemoteCell::StillLooseObjects(RE::TESObjectCELL* a_cell, int& a_stilled, int& a_replaced)
 	{
-		int stilled = 0, replaced = 0;
 		a_cell->ForEachReference([&](RE::TESObjectREFR* a_ref) {
 			auto* object = a_ref ? a_ref->Get3D() : nullptr;
 			if (!object || a_ref->As<RE::Actor>()) {
@@ -1887,7 +2143,7 @@ namespace Portal
 				if (collision && collision->flags.any(RE::bhkNiCollisionObject::Flag::kActive)) {
 					Still(a_object, collision);
 					newlyStilled = true;
-					++stilled;
+					++a_stilled;
 				}
 				return RE::BSVisit::BSVisitControl::kContinue;
 			});
@@ -1897,13 +2153,10 @@ namespace Portal
 			// Merged (into an interior), the 3D stands at the mapped place, never at the recorded one.
 			if (newlyStilled || (!merged && object->world.translate.GetDistance(a_ref->GetPosition()) > 50.0f)) {
 				a_ref->Update3DPosition(true);
-				++replaced;
+				++a_replaced;
 			}
 			return RE::BSContainer::ForEachResult::kContinue;
 		});
-		if (stilled || replaced) {
-			logger::info("portal: {} collision object(s) in {:08X} made visual only, {} reference(s) placed where they are recorded", stilled, a_cell->GetFormID(), replaced);
-		}
 	}
 
 	void RemoteCell::CheckLooseItems()
@@ -1925,7 +2178,7 @@ namespace Portal
 				const auto pos = a_ref->GetPosition();
 				if (object) {
 					++with3D;
-					if (object->world.translate.GetDistance(pos) > 200.0f) {
+					if (!merged && object->world.translate.GetDistance(pos) > 200.0f) {
 						++fallen;
 						if (details++ < 10) {
 							logger::info("portal:   item {:08X} '{}': 3D at ({:.0f},{:.0f},{:.0f}), the item at ({:.0f},{:.0f},{:.0f})", a_ref->GetFormID(), base->GetName(),
@@ -2617,24 +2870,7 @@ namespace Portal
 				root->DetachChild(cell3D.get());
 				worldParent->AttachChild(cell3D.get(), true);
 				cell3D->local = a_toSource;
-				// Loose objects (a mace on a shelf, cheese, plates) take their place from their
-				// physics body, in the cell's own coordinates: they stayed behind, tens of thousands
-				// of units away, and the shelves of the merged room were empty. While merged their
-				// collision objects don't drive the 3D, which then follows the cell like the rest.
-				RE::BSVisit::TraverseScenegraphObjects(cell3D.get(), [&](RE::NiAVObject* a_object) {
-					auto* collision = a_object->collisionObject ? netimmerse_cast<RE::bhkNiCollisionObject*>(a_object->collisionObject.get()) : nullptr;
-					bool ofActor = false;
-					for (auto* up = a_object; collision && up && up != cell3D.get(); up = up->parent) {
-						if (auto* owner = up->GetUserData(); owner && owner->Is(RE::FormType::ActorCharacter)) {
-							ofActor = true;  // skeletons keep their ragdoll and controller ties
-							break;
-						}
-					}
-					if (collision && !ofActor && collision->flags.any(RE::bhkNiCollisionObject::Flag::kActive)) {
-						Still(a_object, collision);
-					}
-					return RE::BSVisit::BSVisitControl::kContinue;
-				});
+				StillUnder(cell3D.get());
 				UpdateMoved(cell3D.get());
 				SettleMotion(cell3D.get());
 				++moved;
@@ -2832,6 +3068,26 @@ namespace Portal
 			REL::safe_write(site.address() + 14, cellWorldIntoRcx.data(), cellWorldIntoRcx.size());
 		}
 
+		// Counts the loaded doors elsewhere that lead into a cell, under one lock for all cells, and for
+		// a cell's first takes the cell's own lock inside that. A cell's unload (ID 19056) takes them the
+		// other way round: it holds its cell's lock while its doors are released and counted off. With
+		// one of two cells linked by a door unloaded while the model loader read the other's doors, each
+		// thread waited for the other for good (Riften's jail, its second cell read ahead behind a door
+		// as the first was dropped). The game reads only behind a loading screen, after the unloading.
+		// The cell's lock is taken first here too; its owner can take it again.
+		struct DoorsIntoCellHook
+		{
+			// push rbp; push rsi; push rdi; push r12, in every version.
+			static constexpr std::array<std::uint8_t, 6> kEntry{ 0x40, 0x55, 0x56, 0x57, 0x41, 0x54 };
+
+			static void Thunk(RE::TESObjectCELL* a_cell, bool a_loaded)
+			{
+				RE::BSSpinLockGuard guard(a_cell->GetRuntimeData().spinLock);
+				original(a_cell, a_loaded);
+			}
+
+			static inline void (*original)(RE::TESObjectCELL*, bool) = nullptr;
+		};
 	}
 
 	// TES::SetCurrentCell (ID 13316) + 0x50E: going indoors, each attached cell of the grid is
@@ -2857,7 +3113,7 @@ namespace Portal
 	};
 
 	// TES::SetWorldSpace (ID 13315) + 0x22E -> ID 15939 -> ID 15955 + 0x3F: through a city gate, each
-	// cell of the grid left is detached and its 3D let go (ID 19130 (cell, true)). The nine round the
+	// cell of the grid left is detached and its 3D let go (ID 19130 (cell, true)). Those round the
 	// gate walked through stay attached for the view back (RemoteCell::keepGateSide).
 	struct GateSideDetachHook
 	{
@@ -2875,20 +3131,67 @@ namespace Portal
 		static inline REL::Relocation<decltype(Thunk)> func;
 	};
 
-	// + 0x162 -> ID 18233 + 0x201: before that, the worldspace's persistent references standing in
-	// each cell of its (11 by 11 round Whiterun's gate) let go of their 3D and leave it (ID 18237
-	// (worldspace + 0x250, x, y)): the city's road and houses gone from the cells kept, the player
-	// walking back in fell through the road. Not in those nine.
-	struct GateSidePersistentHook
+	// + 0x162 -> ID 18233 + 0x201: before that, the worldspace's large references standing in each
+	// cell round the player (11 by 11) let go of their 3D and leave it (ID 18237 (worldspace + 0x250,
+	// x, y)): the city's road and houses gone from the cells kept, the player walking back in fell
+	// through the road. Not in the cells kept; those outside them later (RemoteCell::deferLargeRefs).
+	struct GateSideLargeRefHook
 	{
-		static void Thunk(std::byte* a_persistent, std::int16_t a_x, std::int16_t a_y)
+		static void Thunk(RE::BGSLargeRefData* a_largeRefs, std::int16_t a_x, std::int16_t a_y)
 		{
-			if (OnGateSide(reinterpret_cast<RE::TESWorldSpace*>(a_persistent - kWorldPersistentOffset), a_x, a_y)) {
+			// TES::SetWorldSpace + 0x156
+			auto* world = reinterpret_cast<RE::TESWorldSpace*>(reinterpret_cast<std::byte*>(a_largeRefs) - offsetof(RE::TESWorldSpace, largeRefData));
+			if (OnGateSide(world, a_x, a_y)) {
 				return;
 			}
-			func(a_persistent, a_x, a_y);
+			if (RemoteCell::deferLargeRefs) {
+				largeRefsLeft.push_back({ world, a_x, a_y });
+				return;
+			}
+			func(a_largeRefs, a_x, a_y);
 		}
-		static constexpr std::ptrdiff_t                 kWorldPersistentOffset = 0x250;  // TES::SetWorldSpace + 0x156
+		static inline REL::Relocation<decltype(Thunk)> func;
+
+		struct Left
+		{
+			RE::TESWorldSpace* world;
+			std::int16_t       x, y;
+
+			void LetGo() const
+			{
+				func(&world->largeRefData, x, y);
+				// The occlusion planes among them: the engine takes those off the graph of the sky cell they
+				// are filed under, by now the entered worldspace's. Left on their own, the view stopped at a
+				// deleted one when the player came back.
+				using Entry = RE::BSPortalGraph::ListEntry<RE::BSOcclusionShape>;
+				static REL::Relocation<void (*)(RE::BSPortalGraph*, RE::BSOcclusionShape*)> takeOff{ REL::RelocationID(74404, 76128) };
+				auto* graph = world->portalGraph.get();
+				for (auto* entry = *reinterpret_cast<Entry**>(&graph->occlusionShapes); entry;) {
+					auto* plane = entry->value;
+					entry = entry->next;  // freed with its plane taken off
+					if (std::floor(plane->translation.x / 4096.0f) == x && std::floor(plane->translation.y / 4096.0f) == y) {
+						takeOff(graph, plane);
+					}
+				}
+			}
+		};
+		static inline std::vector<Left> largeRefsLeft;
+	};
+
+	// + 0x1D8 -> ID 19079 + 0x10F: next, whatever of the left worldspace is still in the sky cell the
+	// two share goes back to that worldspace (ID 20542 (worldspace, reference)): into its own cell where
+	// that is attached, as the cells kept are, else its 3D is let go. What is shown from everywhere
+	// stays, so these are the large references, 670 near Riften, and all those just put off with them:
+	// 15 ms of the frame of walking in.
+	struct GateSideSkyCellHook
+	{
+		static void Thunk(RE::TESWorldSpace* a_world, RE::TESObjectREFR* a_ref)
+		{
+			const auto at = a_ref->GetPosition();
+			if (!RemoteCell::deferLargeRefs || OnGateSide(a_world, static_cast<int>(std::floor(at.x / 4096.0f)), static_cast<int>(std::floor(at.y / 4096.0f)))) {
+				func(a_world, a_ref);
+			}
+		}
 		static inline REL::Relocation<decltype(Thunk)> func;
 	};
 
@@ -3013,6 +3316,7 @@ namespace Portal
 		for (auto* cell : handedOver) {
 			scriptsToTell.push_back(cell->GetFormID());
 		}
+		handedOver.clear();  // in the engine's grid now, its own to unload (Holds)
 		toldOfStreet = 0;
 		TellScriptsPending();
 	}
@@ -3063,10 +3367,7 @@ namespace Portal
 		static void Thunk(RE::ShadowSceneNode* a_scene)
 		{
 			if (!RemoteCell::HandedOver().empty()) {
-				REL::Relocation<RE::BSPortalGraph* (*)(RE::TESWorldSpace*)> worldGraph{ REL::RelocationID(20070, 20513) };
-				auto* graph = worldGraph(RemoteCell::HandedOver().front()->GetRuntimeData().worldSpace);
-				SEAMLESS_ASSERT(graph);
-				a_scene->SetPortalGraph(graph);
+				RemoteCell::InstallHandedGraph();
 			}
 			func(a_scene);
 			RemoteCell::GiveStreetLights();
@@ -3264,6 +3565,8 @@ namespace Portal
 		// stood in, its Havok world with it, and the player's animation graph, still pointing at that
 		// world, crashed the game on its next event (BShkbAnimationGraph + 0x238, ID 63591 + 0xED).
 		// The player's interior is left loaded too then; the engine buffers it again when they leave.
+		int keptHeld = 0;  // since TellKept
+
 		bool KeepHeld(RE::TESObjectCELL* a_cell)
 		{
 			if (detachingRemote && a_cell == RE::PlayerCharacter::GetSingleton()->GetParentCell()) {
@@ -3281,7 +3584,7 @@ namespace Portal
 			if (!RemoteCell::Holds(a_cell)) {
 				return false;
 			}
-			logger::info("portal: {} kept loaded, not unloaded by the engine (held behind a door)", Probe::DescribeCell(a_cell));
+			++keptHeld;
 			return true;
 		}
 
@@ -3322,7 +3625,46 @@ namespace Portal
 
 	bool RemoteCell::Holds(const RE::TESObjectCELL* a_cell)
 	{
-		return a_cell && (std::ranges::find(held, a_cell) != held.end() || std::ranges::find(keptGrid, a_cell) != keptGrid.end() || a_cell == handedRoom);
+		// Handed over, until the engine's grid has them: with more cells between the two than its buffer
+		// has slots (25 round each side of a city gate, 36), setting the grid up pushed cells still to
+		// come off the buffer's end. Freed there, the one the player had been sent to was read by the
+		// distant land's update in the same teleport (ID 31802 + 0x12F, a crash walking into Riften).
+		return a_cell && (std::ranges::find(held, a_cell) != held.end() || std::ranges::find(keptGrid, a_cell) != keptGrid.end() || a_cell == handedRoom ||
+						  std::ranges::find(handedOver, a_cell) != handedOver.end());
+	}
+
+	bool RemoteCell::LetGoLargeRefs()
+	{
+		// Not while the gate walked through shows where they are: the mountains fell back to their distant
+		// shapes in full view.
+		auto&      left = GateSideLargeRefHook::largeRefsLeft;
+		const auto ofTheirs = [&](RE::TESObjectCELL* a_cell) { return a_cell->GetRuntimeData().worldSpace == left.back().world; };
+		if (left.empty() || std::ranges::any_of(held, ofTheirs) || std::ranges::any_of(keptGrid, ofTheirs)) {
+			return false;
+		}
+		const Perf::Scope scope("large references");
+		constexpr std::chrono::microseconds kEachFrame{ 700 };
+		for (const auto until = std::chrono::steady_clock::now() + kEachFrame; !left.empty() && std::chrono::steady_clock::now() < until;) {
+			left.back().LetGo();
+			left.pop_back();
+		}
+		return true;
+	}
+
+	void RemoteCell::TellKept()
+	{
+		if (keptHeld) {
+			logger::info("portal: {} cell(s) held behind a door kept loaded, not unloaded by the engine", std::exchange(keptHeld, 0));
+		}
+	}
+
+	void RemoteCell::SettleLargeRefs(const RE::TESWorldSpace* a_to)
+	{
+		for (const auto& cell : std::exchange(GateSideLargeRefHook::largeRefsLeft, {})) {
+			if (cell.world != a_to) {
+				cell.LetGo();
+			}
+		}
 	}
 
 	void RemoteCell::InstallGridHook()
@@ -3336,6 +3678,7 @@ namespace Portal
 		Hooks::RequireCall(largeRefWorld.address(), REL::RelocationID(13169, 13314), "portal: worldspace of a cell's large references");
 		SKSE::GetTrampoline().write_call<5>(largeRefWorld.address(), LargeRefCellHook::WorldSpace);
 		InstallLargeRefTaskFix();
+		Hooks::AtEntry(DoorsIntoCellHook::original, REL::RelocationID(18475, 18906), DoorsIntoCellHook::kEntry, DoorsIntoCellHook::Thunk, "portal: doors leading into a cell counted");
 		REL::Relocation<std::uintptr_t> site{ REL::RelocationID(13172, 13317), REL::Relocate(0x104, 0xF4) };
 		Hooks::RequireCall(site.address(), REL::RelocationID(15716, 15951), "portal: grid ready check");
 		Hooks::RedirectCall(GridReadyHook::func, site.address(), GridReadyHook::Thunk);
@@ -3367,17 +3710,15 @@ namespace Portal
 		REL::Relocation<std::uintptr_t> clearedSite{ REL::RelocationID(13172, 13317), REL::Relocate(0x29F, 0x34C) };
 		Hooks::RequireCall(clearedSite.address(), REL::RelocationID(99704, 106338), "portal: world lights cleared on walking out");
 		Hooks::RedirectCall(WorldLightsClearedHook::func, clearedSite.address(), WorldLightsClearedHook::Thunk);
-		// Read off AE 1.7.104 only: elsewhere the sites aren't checked out, and a gate's side is purged
-		// and loaded again after the trip, as before.
-		if (REL::Module::IsAE() && REL::Module::get().version() >= SKSE::RUNTIME_SSE_1_7_99) {
-			REL::Relocation<std::uintptr_t> gateDetach{ REL::ID(15955), 0x3F };
-			REL::Relocation<std::uintptr_t> gatePersistent{ REL::ID(18233), 0x201 };
-			Hooks::RequireCall(gateDetach.address(), REL::RelocationID(18655, 19130), "portal: grid detach on a change of worldspace");
-			Hooks::RequireCall(gatePersistent.address(), REL::RelocationID(18237, 18237), "portal: persistent references let go on a change of worldspace");
-			Hooks::RedirectCall(GateSideDetachHook::func, gateDetach.address(), GateSideDetachHook::Thunk);
-			Hooks::RedirectCall(GateSidePersistentHook::func, gatePersistent.address(), GateSidePersistentHook::Thunk);
-			gateHooks = true;
-		}
+		REL::Relocation<std::uintptr_t> gateDetach{ REL::RelocationID(15720, 15955), 0x3F };
+		REL::Relocation<std::uintptr_t> gateLargeRefs{ REL::RelocationID(17818, 18233), REL::Relocate(0x151, 0x201) };
+		Hooks::RequireCall(gateDetach.address(), REL::RelocationID(18655, 19130), "portal: grid detach on a change of worldspace");
+		Hooks::RequireCall(gateLargeRefs.address(), REL::RelocationID(17822, 18237), "portal: large references let go on a change of worldspace");
+		Hooks::RedirectCall(GateSideDetachHook::func, gateDetach.address(), GateSideDetachHook::Thunk);
+		Hooks::RedirectCall(GateSideLargeRefHook::func, gateLargeRefs.address(), GateSideLargeRefHook::Thunk);
+		REL::Relocation<std::uintptr_t> gateSkyCell{ REL::RelocationID(18610, 19079), 0x10F };
+		Hooks::RequireCall(gateSkyCell.address(), REL::RelocationID(20094, 20542), "portal: sky cell's references on a change of worldspace");
+		Hooks::RedirectCall(GateSideSkyCellHook::func, gateSkyCell.address(), GateSideSkyCellHook::Thunk);
 		for (const auto offset : REL::Relocate(std::array{ 0x38E, 0x40C }, std::array{ 0x50E, 0x58E })) {
 			REL::Relocation<std::uintptr_t> detachSite{ REL::RelocationID(13171, 13316), offset };
 			Hooks::RequireCall(detachSite.address(), REL::RelocationID(18655, 19130), "portal: grid detach on walking in");

@@ -107,6 +107,12 @@ namespace ActorTrace
 				row["target"] = std::format("{:08X}", state.target);
 				row["movement"] = state.movement;
 			}
+			if (actor->IsPlayerRef()) {
+				if (auto* camera = RE::Main::WorldRootCamera()) {
+					const auto& eye = camera->world.translate;
+					row["eye"] = { std::round(eye.x * 10.0f) / 10.0f, std::round(eye.y * 10.0f) / 10.0f, std::round(eye.z * 10.0f) / 10.0f };
+				}
+			}
 			if (jumped) {
 				row["jumped"] = std::round(position.GetDistance(trace->lastPosition));
 			}

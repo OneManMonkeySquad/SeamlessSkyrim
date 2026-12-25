@@ -19,6 +19,7 @@
 #include "Portal/LightScene.h"
 #include "Portal/MergedCull.h"
 #include "Portal/NpcTravel.h"
+#include "Portal/ParticleTravel.h"
 #include "Portal/PortalRender.h"
 #include "Portal/Preload.h"
 #include "Portal/Travel.h"
@@ -162,6 +163,10 @@ namespace
 	// drawn by the portal pass, whose reduced render (no deferred lighting, ambient occlusion or
 	// fog) set it apart from the room around the doorway. [Portals] bMergeInteriors.
 	bool                                   mergeInteriors = true;
+	// A city seen through its gate, and the land seen from inside it, merged into the player's
+	// outdoors. The portal pass has none of the haze, grass, torch flames and trees of the main one:
+	// all of it changed at the step through the gate. [Portals] bMergeGates.
+	bool                                   mergeGates = true;
 	Portal::RemoteCell                     remote;  // the space shown behind the portal's door
 	// Interiors behind other doors near the player, attached out of sight, so that their doorway
 	// opens at once when it becomes the nearest instead of waiting for the space to load. Only
@@ -221,7 +226,9 @@ namespace
 	// (or back) is drawn on as it was: nothing swung shut, listed again or unlit for a frame.
 	struct MergedRoom
 	{
+		bool                    gate = false;  // a city gate's other side: both spaces are outdoors (GateMergeable)
 		bool                    marked = false;  // listed at least once in this merge (MarkMergedShapes)
+		bool                    ownSideRead = false;  // a gate's: the cells round it on the player's side
 		float                   markTimer = 0.0f;
 		std::optional<MarkPass> markPass;
 		Portal::ShapeSet        shapes;  // main thread only (see roomsBySlot)
@@ -276,7 +283,8 @@ namespace
 		// door, so that the two doorways are one. Far off it looks the same (as much larger as it is
 		// further away); close to the doorway it shrinks back on walking out. Only the street: a room
 		// seen from outside is walked into on its collision, which can't be scaled.
-		if (!a_portal.cell->IsInteriorCell() && source->GetBaseObject() == linked->GetBaseObject()) {
+		// (Through a gate the mapping has the ratio already, Doors::Compute.)
+		if (!a_portal.cell->IsInteriorCell() && source->GetParentCell()->IsInteriorCell() && source->GetBaseObject() == linked->GetBaseObject()) {
 			const float ratio = Portal::Doors::Size(source).halfHeight / Portal::Doors::Size(linked).halfHeight;
 			if (std::abs(ratio - 1.0f) > 0.01f) {
 				const auto      center = Portal::Doors::Center(linked);
@@ -602,7 +610,7 @@ namespace
 			auto* world = best->linked->GetWorldspace();
 			SEAMLESS_ASSERT(world);  // chosen above only with a worldspace when it has no cell
 			const auto pos = best->linked->GetPosition();
-			cell = world->LoadCell(static_cast<std::int16_t>(std::floor(pos.x / 4096.0f)), static_cast<std::int16_t>(std::floor(pos.y / 4096.0f)));
+			cell = Portal::RemoteCell::CellAt(world, static_cast<int>(std::floor(pos.x / 4096.0f)), static_cast<int>(std::floor(pos.y / 4096.0f)));
 			if (!cell) {
 				return std::nullopt;
 			}
@@ -1048,9 +1056,10 @@ namespace
 			remote.RestorePassage();
 		}
 		if (farSwings) {
-			// Into the space behind, in its own coordinates (the portal pass draws it where it is).
+			// Into the space behind: in its own coordinates while the portal pass draws it where it is,
+			// merged as it stands in the player's space.
 			if (const auto mapping = Portal::Doors::TryCompute(*portal)) {
-				Portal::Doors::Swing(linked, mapping->toLinked.rotate * mapping->inward, swingAmount, settings);
+				Portal::Doors::Swing(linked, remote.merged ? mapping->inward : mapping->toLinked.rotate * mapping->inward, swingAmount, settings);
 			}
 		} else if (!hide) {
 			const bool away = !gate && linked && OpensAway(a_door, linked);
@@ -1093,6 +1102,18 @@ namespace
 		return (!hereInside && behindInside) || (mergeOutdoors && hereInside && !behindInside) || (mergeInteriors && hereInside && behindInside);
 	}
 
+	// The other side of a city gate can be merged into this one: they are two views of one land, with
+	// the same coordinates, distant land, sky and weather. Not a dungeon built as a worldspace: its
+	// doors stand far apart, and the player's own sky and land are in the way of its.
+	bool GateMergeable(const Portal::Manager::Active& a_portal)
+	{
+		constexpr float kOneGatehouse = 1000.0f;
+		auto*           door = Lookup(a_portal.sourceDoor);
+		auto*           linked = Lookup(a_portal.linkedDoor);
+		return mergeGates && mergeEnabled && ::Render::Backend::CanMergeGates() && door && linked && Gate(door, linked) &&
+		       door->GetPosition().GetDistance(linked->GetPosition()) < kOneGatehouse;
+	}
+
 	// The portal's room is to be merged and isn't yet (its picture still being taken, or the player
 	// not near enough): its doorway keeps its stand-in, and the portal pass draws only the capture
 	// camera's picture. Shown meanwhile, the portal pass's room was flat and far brighter than merged
@@ -1112,11 +1133,17 @@ namespace
 		return remote.merged && remote.Cell() && remote.Cell()->IsInteriorCell() && here && here->IsInteriorCell();
 	}
 
+	// The other side of a city gate merged into the player's outdoors.
+	bool MergedGate()
+	{
+		return remote.merged && primaryRoom->gate;
+	}
+
 	// The street merged into the interior the player is in (mergeOutdoors), as opposed to a room
 	// merged into the street.
 	bool MergedOutdoors()
 	{
-		return remote.merged && remote.Cell() && !remote.Cell()->IsInteriorCell();
+		return remote.merged && !primaryRoom->gate && remote.Cell() && !remote.Cell()->IsInteriorCell();
 	}
 
 	// A door into a room has its doorway picture taken with a camera of its own
@@ -1618,6 +1645,48 @@ namespace
 			if (const auto fog = mergedLOD ? Portal::Render::MergedFog() : std::nullopt) {
 				a_sky->skyColor[RE::TESWeather::ColorTypes::kFogFar] = { (*fog)[7], (*fog)[8], (*fog)[9] };
 			}
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+
+	// The engine's grid of cells trails the player: it moves on once they are a cell's width from the
+	// middle of its middle cell. Walking up to a gate it was often a row behind, while the side walked
+	// into gets its grid round the place of arrival: the farthest row beyond the gate, distant land
+	// until then, stood there in full from the frame of the crossing on, with trees and fences that
+	// hadn't been there. With the gate's two sides in one scene the engine is told of a place in the
+	// gate's cell instead of the player's: it loads the row, waits for it and moves the grid as for a
+	// player who has walked on, and the crossing changes nothing about it.
+	struct GridMoveHook
+	{
+		static std::optional<RE::NiPoint3> InGatesCell(RE::NiPoint3 a_place)
+		{
+			if (!MergedGate()) {
+				return std::nullopt;
+			}
+			const auto* tes = RE::TES::GetSingleton();
+			const auto* gate = remote.Cell()->GetCoordinates();
+			// The engine asks for a row when the player enters a cell, and moves the grid at the middle
+			// of the next: told of the middle first, it loaded the row there and then.
+			const bool asked = tes->currentQueuedX == gate->cellX && tes->currentQueuedY == gate->cellY;
+			const auto move = [&](float& a_at, int a_gate, int a_grid) {
+				constexpr float kCell = 4096.0f;
+				// Short of where the engine would move the grid back for the player's own place.
+				constexpr float kReach = kCell - 256.0f;
+				const float     middle = (static_cast<float>(a_gate) + 0.5f) * kCell;
+				// Two cells off, the grid is still on its way to the player.
+				const bool inReach = std::abs(a_at - middle) < kReach && std::abs(a_gate - a_grid) <= 1;
+				a_at = asked ? middle : middle + static_cast<float>(a_grid - a_gate) * (kCell * 0.5f - 1.0f);
+				return inReach;
+			};
+			const bool x = move(a_place.x, gate->cellX, tes->currentGridX);
+			const bool y = move(a_place.y, gate->cellY, tes->currentGridY);
+			return x && y ? std::optional(a_place) : std::nullopt;
+		}
+
+		static std::uint32_t Thunk(RE::TES* a_tes, const RE::NiPoint3* a_player, bool a_arg3)
+		{
+			const auto place = InGatesCell(*a_player);
+			return func(a_tes, place ? &*place : a_player, a_arg3);
 		}
 		static inline REL::Relocation<decltype(Thunk)> func;
 	};
@@ -2277,7 +2346,8 @@ namespace
 		// furniture there yet), so not for long, even with the camera turned to look back out.
 		constexpr float kMergedMaxDepth = 250.0f;
 		// The street merged into the interior: crossing out is as without merging; the doors are the merge's.
-		const bool      merged = remote.merged && !MergedOutdoors();
+		// So is a city gate's, the doors OpenDoor's.
+		const bool      merged = remote.merged && !MergedOutdoors() && !MergedGate();
 		if (!merged && !MergedOutdoors() && openDoor.door != a_portal.sourceDoor) {
 			return std::nullopt;
 		}
@@ -2378,7 +2448,7 @@ namespace
 			return std::nullopt;
 		}
 		const float cameraDepth = DepthOf(CameraPosition());
-		const bool  pullIn = !merged && !Mergeable(a_portal.cell, a_player->GetParentCell());
+		const bool  pullIn = !merged && !Mergeable(a_portal.cell, a_player->GetParentCell()) && !GateMergeable(a_portal);
 		// Only right at the threshold: the building's collision is also the porch and the steps in
 		// front of the door, and with it gone earlier the player sank into the ground on the way up.
 		// Whatever the mode: a door can stand against a wall that closes the void behind it
@@ -2435,7 +2505,10 @@ namespace
 		// The portal quad lies on the door's face, half its thickness in front of the centre the
 		// depth is measured from: a thick door (a city gate) is crossed that much earlier, or the
 		// camera would be through the quad, looking at the gate's planks, before the player is.
-		const float     lead = kCrossLead + mapping.halfDepth;
+		// A gate whose other side is merged has no quad and is crossed just past its plane: short of it,
+		// the player came out on the wrong side of the far gate.
+		const bool      openGate = MergedGate();
+		const float     lead = openGate ? -2.0f : kCrossLead + mapping.halfDepth;
 		// A gate's arrival marker can be within that distance of it: the player, just arrived and
 		// standing there, was carried straight back, every two seconds. Only someone walking
 		// towards the doorway is carried through.
@@ -2461,7 +2534,7 @@ namespace
 		// every step close to the door. The player is carried through as soon as the camera's near
 		// plane would reach the picture (behind the panel for a swinging door, in front for a gate).
 		bool cameraAtPicture = false;
-		if (auto* playerCamera = RE::PlayerCamera::GetSingleton(); !merged && playerCamera && playerCamera->IsInFirstPerson()) {
+		if (auto* playerCamera = RE::PlayerCamera::GetSingleton(); !merged && !openGate && playerCamera && playerCamera->IsInFirstPerson()) {
 			const auto* worldCamera = RE::Main::WorldRootCamera();
 			const float nearPlane = worldCamera ? worldCamera->GetRuntimeData2().viewFrustum.fNear : 15.0f;
 			// A city gate (outdoors to outdoors) keeps its picture in front of its panel (PortalRender's IsGate).
@@ -3244,6 +3317,7 @@ namespace Portal::Manager
 		walkIntoRooms = ::GetPrivateProfileIntW(L"Portals", L"bWalkIntoRooms", 0, ini.c_str()) != 0;
 		mergeOutdoors = ::GetPrivateProfileIntW(L"Portals", L"bMergeOutdoors", 1, ini.c_str()) != 0;
 		mergeInteriors = ::GetPrivateProfileIntW(L"Portals", L"bMergeInteriors", 1, ini.c_str()) != 0;
+		mergeGates = ::GetPrivateProfileIntW(L"Portals", L"bMergeGates", 1, ini.c_str()) != 0;
 		{
 			wchar_t buffer[32]{};
 			::GetPrivateProfileStringW(L"Portals", L"fDoorwayLight", L"4", buffer, static_cast<DWORD>(std::size(buffer)), ini.c_str());
@@ -3304,6 +3378,7 @@ namespace Portal::Manager
 		Portal::Preload::InstallSearchHook();
 		Portal::Ranged::Install();
 		Portal::ShotTravel::Install();
+		Portal::ParticleTravel::Install();
 		Portal::StreetLOD::Install();
 		Portal::StreetGrass::Install();
 		REL::Relocation<std::uintptr_t> atmosphere{ RE::VTABLE_Atmosphere[0] };
@@ -3335,6 +3410,11 @@ namespace Portal::Manager
 			REL::Relocation<std::uintptr_t> autoDoorSite{ REL::RelocationID(17532, 17934), 0xE4 };
 			Hooks::RequireCall(autoDoorSite.address(), REL::RelocationID(39141, 40200), "portal: automatic door's distance callback");
 			Hooks::RedirectCall(AutoDoorHook::func, autoDoorSite.address(), AutoDoorHook::Thunk);
+		}
+		{
+			REL::Relocation<std::uintptr_t> gridSite{ REL::RelocationID(35565, 36564), Hooks::Offset(0x47B, 0x825, 0x825, 0x837) };
+			Hooks::RequireCall(gridSite.address(), REL::RelocationID(13148, 13288), "portal: the grid's move with the player");
+			Hooks::RedirectCall(GridMoveHook::func, gridSite.address(), GridMoveHook::Thunk);
 		}
 		ResetGameHook::Install();
 		// Not CommonLib's AsBGSActorCellEventSource: it says +0x2D8 for every AE before 1.7.99, but
@@ -3407,6 +3487,7 @@ namespace Portal::Manager
 
 		void UpdateMerged(MergedRoom& a_room, Portal::RemoteCell& a_space, const Active& a_portal, int a_slot, bool a_wanted, float a_delta,
 			std::vector<MergedCull::Room>& a_culls);
+		void UpdateMergedGate(MergedRoom& a_room, const Active& a_portal, float a_delta, std::vector<MergedCull::Room>& a_culls);
 		void EndMerged(MergedRoom& a_room, int a_slot);
 		void SetShownCells(bool a_shown);
 		bool DoorShut();
@@ -3714,6 +3795,7 @@ namespace Portal::Manager
 		// Cells kept attached across a crossing (for up to 3 s) stayed attached through a load,
 		// which crashed it (ENGINE.md, Crossing).
 		Portal::RemoteCell::DropKeptGrid();
+		Portal::RemoteCell::SettleLargeRefs(nullptr);
 		Portal::RemoteCell::UnloadDetachedExteriors();
 		ForgetDoors();
 		Portal::Travel::ForgetTrip();
@@ -3728,7 +3810,6 @@ namespace Portal::Manager
 		approachLimit.reset();
 		Portal::Doors::UpdatePrompt();
 		ExpireLetGo(a_delta);
-		Portal::StreetGrass::Update();
 		if (pendingUse) {
 			FinishPendingUse();
 		}
@@ -3870,7 +3951,10 @@ namespace Portal::Manager
 		// Before the portal's own door handling: a door a stand-in held is handed over this frame.
 		UpdateStandIns(player, here, a_delta);
 		WalkIntoStandIns(player, here, a_delta);
-		if (!GetActive() && candidate && attachHoldoff <= 0.0f && !(candidate->cell->GetFormID() == failedCell && failedCooldown > 0.0f) && Portal::RemoteCell::Read(candidate->cell)) {
+		const auto next = candidate ? Active{ candidate->door->GetFormID(), candidate->linkedDoor, candidate->cell } : Active{};
+		const int  radius = candidate ? GateRadius(next) : 0;
+		if (!GetActive() && candidate && attachHoldoff <= 0.0f && !(candidate->cell->GetFormID() == failedCell && failedCooldown > 0.0f) &&
+			Portal::RemoteCell::Read(candidate->cell, radius)) {
 			const auto attachStarted = std::chrono::steady_clock::now();
 			bool       attached = false;
 			if (const auto kept = std::ranges::find(warm, candidate->cell, &Portal::RemoteCell::Cell); kept != warm.end()) {
@@ -3886,7 +3970,7 @@ namespace Portal::Manager
 				logger::info("portal: {} was kept behind its door{}", Probe::DescribeCell(candidate->cell), remote.FullyLoaded() ? ", loaded" : ", still loading");
 			} else {
 				const Perf::Scope scope("attach");
-				attached = remote.Attach(candidate->cell, here->IsInteriorCell() && Mergeable(here, candidate->cell));
+				attached = remote.Attach(candidate->cell, here->IsInteriorCell() ? Mergeable(here, candidate->cell) : GateMergeable(next), true, radius);
 			}
 			logger::info("portal: attach took {:.1f} ms", std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - attachStarted).count());
 			if (attached) {
@@ -3928,7 +4012,8 @@ namespace Portal::Manager
 		if (const auto portal = GetActive()) {
 			remote.Update(a_delta);
 			// Also while the door is still swinging shut after the portal stopped being ready.
-			if (const auto mapping = Doors::TryCompute(*portal); mapping && ((ActivePortal() && !MergePending()) || (openDoor.door == portal->sourceDoor && openDoorSwing > 0.0f))) {
+			if (const auto mapping = Doors::TryCompute(*portal);
+				mapping && ((ActivePortal() && !MergePending()) || MergedGate() || (openDoor.door == portal->sourceDoor && openDoorSwing > 0.0f))) {
 				OpenDoor(Lookup(portal->sourceDoor), mapping->inward, a_delta);
 			}
 			// Loaded from further out than usual (farActivate), the space is only merged where it would
@@ -3936,12 +4021,17 @@ namespace Portal::Manager
 			// casts the sun's shadows, MergedCull), 2.6 ms a frame in Honningbrew Meadery's cellar.
 			auto*      shownDoor = Lookup(portal->sourceDoor);
 			const bool closeBy = shownDoor && player->GetPosition().GetDistance(shownDoor->GetPosition()) <= NearRadius();
-			const bool mergeable = !remote.merged && closeBy && remote.Healthy() && remote.FullyLoaded() && Mergeable(here, portal->cell) && !MergeFailedLately(portal->cell);
+			// Through a gate from as far as it is seen: culled at the gateway, and drawn by the portal pass
+			// first the city changed as the player came near.
+			const bool gate = GateMergeable(*portal);
+			const bool mergeable = !remote.merged && remote.Healthy() && remote.FullyLoaded() && (gate || (closeBy && Mergeable(here, portal->cell))) && !MergeFailedLately(portal->cell);
 			// Not while the player is held at the doorway (WalkIntoStandIns): the picture is for later
 			// visits, the room is wanted now.
 			const bool waiting = WaitForPicture(*portal, mergeable) && gateHeld <= 0.0f;
 			if (mergeable && !waiting) {
-				CloseDoor();
+				if (!gate) {
+					CloseDoor();  // the merge's own from here on (UpdateMerged)
+				}
 				try {
 					FrameHooks::CaptureEventFrames(L"merge", 40);
 					const auto mergeStarted = std::chrono::steady_clock::now();
@@ -3950,9 +4040,15 @@ namespace Portal::Manager
 					const Perf::Scope scope("merge");
 					std::size_t       children = 0;
 					auto*             parent = here->IsInteriorCell() && portal->cell->IsInteriorCell() ? InteriorBranch(Lookup(portal->sourceDoor), children) : nullptr;
+					primaryRoom->gate = gate;
+					if (gate) {
+						remote.HangPersistentInCells();
+					}
 					const auto        result = remote.Merge(placement, parent);
-					Reveal(*primaryRoom, remote, portal->sourceDoor);
-					if (walkIntoRooms && !MergedOutdoors()) {
+					if (!gate) {
+						Reveal(*primaryRoom, remote, portal->sourceDoor);
+					}
+					if (walkIntoRooms && portal->cell->IsInteriorCell()) {
 						MergeRoomCollision(*portal, here->GetbhkWorld());
 					}
 					if (MergedOutdoors()) {
@@ -3974,7 +4070,11 @@ namespace Portal::Manager
 			}
 			if (remote.merged) {
 				PublishRooms();
-				UpdateMerged(*primaryRoom, remote, *portal, 0, doorWanted, a_delta, culls);
+				if (MergedGate()) {
+					UpdateMergedGate(*primaryRoom, *portal, a_delta, culls);
+				} else {
+					UpdateMerged(*primaryRoom, remote, *portal, 0, doorWanted, a_delta, culls);
+				}
 				if (remote.CollisionMerged() && (Portal::RemoteCell::debugSkip & 8192)) {
 					remote.ClearStandIns();  // diagnostics: without stand-ins
 				} else if (const auto mapping = Doors::TryCompute(*portal); mapping && remote.CollisionMerged()) {
@@ -4058,7 +4158,8 @@ namespace Portal::Manager
 		NpcTravel::KeepOnGround(remote.Cells());
 		{
 			std::vector<ItemTravel::Doorway> doorways;
-			if (const auto portal = ReadyPortal(); portal && remote.merged) {
+			// Not a gate's: its two sides share a Havok world, and what flies through goes on in it.
+			if (const auto portal = ReadyPortal(); portal && remote.merged && !MergedGate()) {
 				doorways.push_back({ *portal, &remote, primaryRoom->swing >= kPassableSwing });
 			}
 			for (const auto& beside : besideRooms) {
@@ -4085,12 +4186,14 @@ namespace Portal::Manager
 			// space it is in (UpdateMerged's cameraInside), it collides with that space.
 			if (mapping && remote.merged) {
 				Portal::CameraLimit::SetMergedRoom(mapping->sourceCenter, mapping->inward, mapping->halfWidth, mapping->halfHeight, remote.Cells(), mapping->toLinked,
-					remote.Cell()->GetbhkWorld());
+					remote.Cell()->GetbhkWorld(), portal->linkedDoor);
 				roomSet = true;
 			} else if (mapping) {
 				Portal::CameraLimit::SetPlane(mapping->sourceCenter - mapping->inward * mapping->halfDepth, mapping->inward, mapping->halfWidth);
 				planeSet = true;
 			}
+			// (Not at a merged gate, which has no picture: held there and let go on the other side, the view
+			// leapt forward by half a step in the frame of arrival.)
 			if (mapping && (!remote.merged || MergedOutdoors())) {
 				// Short of the doorway's picture by the camera's near distance (and a unit beyond
 				// where walking in carries the player through, Approach, so that still happens).
@@ -4337,6 +4440,17 @@ namespace Portal::Manager
 
 	std::optional<RE::NiTransform> StreetNodePlacement(const RE::NiAVObject* a_object)
 	{
+		// A gate's side: its persistent references hang in the cells (RemoteCell::HangPersistentInCells),
+		// also those filed under the worldspace's persistent cell.
+		if (MergedGate()) {
+			for (auto* up = a_object; up; up = up->parent) {
+				for (auto* cell : remote.Cells()) {
+					if (up == cell->GetRuntimeData().loadedData->cell3D.get()) {
+						return up->world;
+					}
+				}
+			}
+		}
 		if (mergedLOD) {
 			for (auto* up = a_object; up; up = up->parent) {
 				for (const auto& moved : mergedLOD->persistent) {
@@ -4442,6 +4556,16 @@ namespace Portal::Manager
 		streetDoorwayLight = a_scale;
 	}
 
+	void SetMergeGates(bool a_on)
+	{
+		mergeGates = a_on;
+	}
+
+	bool MergeGates()
+	{
+		return mergeGates;
+	}
+
 	void SetMergeInteriors(bool a_on)
 	{
 		mergeInteriors = a_on;
@@ -4459,7 +4583,8 @@ namespace Portal::Manager
 	{
 		auto* here = RE::PlayerCharacter::GetSingleton()->GetParentCell();
 		std::vector<Active> rooms;
-		if (const auto portal = ReadyPortal(); portal && remote.merged) {
+		// Not a gate's: the same sun and sky light both its sides.
+		if (const auto portal = ReadyPortal(); portal && remote.merged && !MergedGate()) {
 			rooms.push_back(*portal);
 		}
 		for (const auto& beside : besideRooms) {
@@ -4789,6 +4914,11 @@ namespace Portal::Manager
 		// outline, the part of it beyond the far gate's plane.
 		void UpdateGateMask(RE::TESObjectCELL* a_here)
 		{
+			// The gate's own merge masks it (UpdateMergedGate).
+			if (MergedGate()) {
+				gateMasked = false;
+				return;
+			}
 			std::optional<float> passage;
 			float                door[12];
 			const auto           portal = ActivePortal();
@@ -4899,6 +5029,7 @@ namespace Portal::Manager
 			}
 		}
 		std::unordered_set<const RE::BSGeometry*> playerShapes;
+		std::vector<RE::NiPointer<RE::BSLight>>   playerLights;  // this view's (BeforePlayerView)
 
 		// Skinned shapes whose bones are driven by something that doesn't know about the merge (SMP
 		// hair and cloth physics keep simulating where the cell used to be) are stretched from the
@@ -4926,7 +5057,8 @@ namespace Portal::Manager
 			a_room.strays.clear();
 		}
 
-		// a_street: the street merged into an interior, whose distant land and objects belong to it.
+		// a_street: outdoors merged, a street into an interior (whose distant land and objects belong to
+		// it) or a city gate's other side.
 		MarkPass StartMarkPass(const MergedRoom& a_room, const Portal::RemoteCell& a_space, bool a_street)
 		{
 			MarkPass pass;
@@ -5017,7 +5149,7 @@ namespace Portal::Manager
 			// it: it cast the sun's shadow onto the street. It has its own lighting and no part in the
 			// world's shadows: its shapes don't cast any while merged. (Leaving their shadow passes out
 			// at the shader property, vfunc 0x2B, instead left the room undrawn altogether.)
-			// The street merged into an interior keeps its shadows: they are the sun's shadows on it.
+			// What is outdoors keeps its shadows: they are the sun's shadows on it.
 			if (!a_street && !(Portal::RemoteCell::debugSkip & 4096)) {  // 4096: diagnostics, the room's shadows kept
 				for (const auto* shape : shapes) {
 					auto* property = shape->GetGeometryRuntimeData().shaderProperty.get();
@@ -5066,6 +5198,86 @@ namespace Portal::Manager
 				return world ? std::optional(door->GetPositionZ() - world->GetDefaultWaterHeight()) : std::nullopt;
 			};
 			return atDoor(a_portal.linkedDoor).value_or(atDoor(a_portal.sourceDoor).value_or(0.0f));
+		}
+
+		// The NPCs of a merged room. Their 3D hangs in the cell's actor node, which the scene's
+		// cull leaves out: the engine draws that node from the list of the scene's portal graph,
+		// where a room's isn't. Hung directly under the cell's 3D they are culled and drawn like
+		// everything else in the room; they go back where they were when the merge ends (a city
+		// gate's other side: RemoteCell::ListAlwaysDrawn). The engine's "not visible"
+		// flag and drawn bits are overridden as well (see ActorCullHook in PortalRender).
+		// The engine would hang them back into the actors' node every frame (ActorHangHook keeps
+		// it from doing so). Listed once each: listed every time they were hung, the list grew by
+		// the room's people every frame (28000 entries after a minute in Whiterun's market).
+		void HangActors(MergedRoom& a_room, Portal::RemoteCell& a_space)
+		{
+			for (auto* cell : a_space.Cells()) {
+				auto* loaded = cell->GetRuntimeData().loadedData;
+				auto* cellNode = loaded && loaded->cell3D ? loaded->cell3D->AsNode() : nullptr;
+				cell->ForEachReference([&](RE::TESObjectREFR* a_ref) {
+					auto* actor = a_ref ? a_ref->As<RE::Actor>() : nullptr;
+					if (auto* object = actor ? actor->Get3D() : nullptr) {
+						Render::ShowActor(actor);
+						if (cellNode && object->parent && object->parent != cellNode && object->parent->parent == cellNode) {
+							if (std::ranges::find(a_room.actors, object, [](const auto& a_entry) { return a_entry.first.get(); }) == a_room.actors.end()) {
+								a_room.actors.emplace_back(RE::NiPointer<RE::NiAVObject>(object), RE::NiPointer<RE::NiNode>(object->parent));
+							}
+							object->parent->DetachChild(object);
+							cellNode->AttachChild(object, true);
+						}
+					}
+					return RE::BSContainer::ForEachResult::kContinue;
+				});
+			}
+		}
+
+		// Is the camera in the merged space? Behind the door plane alone doesn't say so: so is
+		// the ground beside and behind the house, and from there the room was drawn in place
+		// of the world. It is in the room when it is behind the plane and either the player
+		// is in the doorway's passage (the camera follows them in), or the player is in front
+		// of the door and seen by the camera through the doorway (they just walked out). Both at
+		// the doorway's height: on the guard house's flat roof by Whiterun's gate, horizontally
+		// "in the passage", the room was drawn and the world around it left out.
+		bool CameraInside(const Doors::Mapping& a_mapping, const Portal::RemoteCell& a_space)
+		{
+			const auto depthOf = [&](const RE::NiPoint3& a_point) {
+				return (a_point.x - a_mapping.sourceCenter.x) * a_mapping.inward.x + (a_point.y - a_mapping.sourceCenter.y) * a_mapping.inward.y;
+			};
+			const auto sideOf = [&](const RE::NiPoint3& a_point) {
+				return std::abs((a_point.x - a_mapping.sourceCenter.x) * a_mapping.inward.y - (a_point.y - a_mapping.sourceCenter.y) * a_mapping.inward.x);
+			};
+			const auto  camera = CameraPosition();
+			const auto  player = RE::PlayerCharacter::GetSingleton()->GetPosition();
+			const float cameraDepth = depthOf(camera), playerDepth = depthOf(player);
+			if (cameraDepth <= 0.0f) {
+				return false;
+			}
+			if (playerDepth >= 0.0f) {
+				// Walking in the room on its copied collision: the camera, kept out of the room's walls
+				// by the same collision, is in it.
+				return a_space.CollisionMerged() || (sideOf(player) <= a_mapping.halfWidth + 40.0f && playerDepth <= 320.0f && FeetAtDoorway(player.z, a_mapping));
+			}
+			// Where the line from the camera to the player passes the door plane: in the doorway's
+			// opening, not above it.
+			const auto hit = camera + (player - camera) * (cameraDepth / (cameraDepth - playerDepth));
+			return sideOf(hit) <= a_mapping.halfWidth + 10.0f && std::abs(hit.z - a_mapping.sourceCenter.z) <= a_mapping.halfHeight + 10.0f;
+		}
+
+		// The doorway as the renderer masks it (Render::Backend::SetMergedDoor).
+		//
+		// The mask's plane lies a little beyond the door's middle (Render::Doorway::kMargin): a panel
+		// shut on it was drawn neither as the player's space nor as the merged one. Shut, the doorway
+		// is masked from just behind the panel (the player's door stands in it), or the shut panel was
+		// cut away with the space behind it, the sky showing. Not while open: the camera, walking
+		// through, came to stand beyond the plane before the crossing, and the room wasn't masked at
+		// all. (Not masked at all while shut, the renderer took the room for the world's: drawn
+		// through the house's walls once the door opened again.)
+		std::array<float, 12> MaskedDoor(const Doors::Mapping& a_mapping, bool a_shut, bool a_cameraInside)
+		{
+			const float clear = a_mapping.halfDepth + static_cast<float>(::Render::Doorway::kMargin) + 1.0f;
+			const auto  center = a_mapping.sourceCenter + a_mapping.inward * (a_shut ? clear : 0.0f);
+			return { center.x, center.y, center.z, a_mapping.inward.x, a_mapping.inward.y, 0.0f, a_mapping.inward.y, -a_mapping.inward.x, 0.0f, a_mapping.halfWidth,
+				a_mapping.halfHeight, a_cameraInside ? 1.0f : 0.0f };
 		}
 
 		// One merged room, every frame it is drawn. a_slot: its slot with the render backend, 0 for
@@ -5168,53 +5380,10 @@ namespace Portal::Manager
 				FinishMarkPass(a_room, *a_room.markPass, a_portal.sourceDoor, street);
 				a_room.markPass.reset();
 			}
-			// Is the camera in the merged room? Behind the door plane alone doesn't say so: so is
-			// the ground beside and behind the house, and from there the room was drawn in place
-			// of the world. It is in the room when it is behind the plane and either the player
-			// is in the doorway's passage (the camera follows them in), or the player is in front
-			// of the door and seen by the camera through the doorway (they just walked out). Both at
-			// the doorway's height: on the guard house's flat roof by Whiterun's gate, horizontally
-			// "in the passage", the room was drawn and the world around it left out.
 			// Only the shown room is walked into; the camera is never in one merged beside it.
-			bool cameraInside = false;
-			if (primary) {
-				const auto depthOf = [&](const RE::NiPoint3& a_point) {
-					return (a_point.x - mapping.sourceCenter.x) * mapping.inward.x + (a_point.y - mapping.sourceCenter.y) * mapping.inward.y;
-				};
-				const auto sideOf = [&](const RE::NiPoint3& a_point) {
-					return std::abs((a_point.x - mapping.sourceCenter.x) * mapping.inward.y - (a_point.y - mapping.sourceCenter.y) * mapping.inward.x);
-				};
-				const auto  camera = CameraPosition();
-				const auto  player = RE::PlayerCharacter::GetSingleton()->GetPosition();
-				const float cameraDepth = depthOf(camera), playerDepth = depthOf(player);
-				if (cameraDepth > 0.0f) {
-					if (playerDepth >= 0.0f && a_space.CollisionMerged()) {
-						// Walking in the room on its copied collision: the camera, kept out of the
-						// room's walls by the same collision, is in it.
-						cameraInside = true;
-					} else if (playerDepth >= 0.0f) {
-						cameraInside = sideOf(player) <= mapping.halfWidth + 40.0f && playerDepth <= 320.0f && FeetAtDoorway(player.z, mapping);
-					} else {
-						// Where the line from the camera to the player passes the door plane: in the
-						// doorway's opening, not above it.
-						const auto hit = camera + (player - camera) * (cameraDepth / (cameraDepth - playerDepth));
-						cameraInside = sideOf(hit) <= mapping.halfWidth + 10.0f && std::abs(hit.z - mapping.sourceCenter.z) <= mapping.halfHeight + 10.0f;
-					}
-				}
-			}
-			// The mask's plane lies a little beyond the door's middle (Render::Doorway::kMargin): a panel
-			// shut on it was drawn neither as the player's space nor as the merged one. Shut, the doorway
-			// is masked from just behind the panel (the player's door stands in it), or the shut panel was
-			// cut away with the space behind it, the sky showing. Not while open: the camera, walking
-			// through, came to stand beyond the plane before the crossing, and the room wasn't masked at
-			// all. (Not masked at all while shut, the renderer took the room for the world's: drawn
-			// through the house's walls once the door opened again.)
-			const float clear = mapping.halfDepth + static_cast<float>(::Render::Doorway::kMargin) + 1.0f;
-			const float shift = a_room.swing <= 0.0f ? clear : 0.0f;
-			const auto  center = mapping.sourceCenter + mapping.inward * shift;
-			const float door[12] = { center.x, center.y, center.z, mapping.inward.x, mapping.inward.y, 0.0f, mapping.inward.y, -mapping.inward.x, 0.0f, mapping.halfWidth,
-				mapping.halfHeight, cameraInside ? 1.0f : 0.0f };
-			SendMergedDoor(a_slot, door);
+			const bool cameraInside = primary && CameraInside(mapping, a_space);
+			const auto door = MaskedDoor(mapping, a_room.swing <= 0.0f, cameraInside);
+			SendMergedDoor(a_slot, door.data());
 			{
 				MergedCull::Room cull;
 				std::ranges::copy(door, cull.door);
@@ -5238,33 +5407,7 @@ namespace Portal::Manager
 			if ((a_room.seconds += a_delta) < 3.0f && !a_space.FadeForced()) {
 				SkipFadeIn(a_space);
 			}
-			// The NPCs of a merged room. Their 3D hangs in the cell's actor node, which the scene's
-			// cull leaves out (the engine draws the actors of the player's cells itself, one by one;
-			// for a merged cell its per-actor pass reports them visible, yet nothing is drawn). Hung
-			// directly under the cell's 3D they are culled and drawn like everything else in the
-			// room; they go back where they were when the merge ends. The engine's "not visible"
-			// flag and drawn bits are overridden as well (see ActorCullHook in PortalRender).
-			// The engine would hang them back into the actors' node every frame (ActorHangHook keeps
-			// it from doing so). Listed once each: listed every time they were hung, the list grew by
-			// the room's people every frame (28000 entries after a minute in Whiterun's market).
-			for (auto* cell : a_space.Cells()) {
-				auto* loaded = cell->GetRuntimeData().loadedData;
-				auto* cellNode = loaded && loaded->cell3D ? loaded->cell3D->AsNode() : nullptr;
-				cell->ForEachReference([&](RE::TESObjectREFR* a_ref) {
-					auto* actor = a_ref ? a_ref->As<RE::Actor>() : nullptr;
-					if (auto* object = actor ? actor->Get3D() : nullptr) {
-						Render::ShowActor(actor);
-						if (cellNode && object->parent && object->parent != cellNode && object->parent->parent == cellNode) {
-							if (std::ranges::find(a_room.actors, object, [](const auto& a_entry) { return a_entry.first.get(); }) == a_room.actors.end()) {
-								a_room.actors.emplace_back(RE::NiPointer<RE::NiAVObject>(object), RE::NiPointer<RE::NiNode>(object->parent));
-							}
-							object->parent->DetachChild(object);
-							cellNode->AttachChild(object, true);
-						}
-					}
-					return RE::BSContainer::ForEachResult::kContinue;
-				});
-			}
+			HangActors(a_room, a_space);
 			ReturnLeavers(a_room, a_space);
 			if ((a_room.lightingTimer -= a_delta) <= 0.0f) {
 				a_room.lightingTimer = 1.0f;  // the cell's lighting doesn't change, the world's state might be reset
@@ -5381,6 +5524,57 @@ namespace Portal::Manager
 			}
 		}
 
+		// A city gate's other side merged into the player's outdoors, every frame. One sun, sky, fog and
+		// weather lie over both sides, so there is no light to send, and the gates are OpenDoor's.
+		void UpdateMergedGate(MergedRoom& a_room, const Active& a_portal, float a_delta, std::vector<MergedCull::Room>& a_culls)
+		{
+			const auto mapping = Doors::TryCompute(a_portal);
+			if (!mapping) {
+				return;
+			}
+			if (const auto placement = PlacementOf(a_portal, *mapping); !remote.Placed().SamePlace(placement)) {
+				remote.Remap(placement, nullptr);
+			}
+			a_room.door = a_portal.sourceDoor;
+			a_room.swing = openDoorSwing;
+			a_room.opening = openDoorOpening;
+			remote.ListAlwaysDrawn();
+			const bool now = !std::exchange(a_room.marked, true);
+			if (now || (!a_room.markPass && (a_room.markTimer -= a_delta) <= 0.0f)) {
+				a_room.markTimer = 0.5f;
+				remote.HangPersistentInCells();
+				if (now) {
+					const Perf::Scope scope("mark shapes");
+					MarkMergedShapes(a_room, &remote, a_portal.sourceDoor, true, true);
+				} else {
+					a_room.markPass = StartMarkPass(a_room, remote, true);
+				}
+			}
+			if (a_room.markPass && StepMarkPass(remote, *a_room.markPass, 0.4)) {
+				FinishMarkPass(a_room, *a_room.markPass, a_portal.sourceDoor, true);
+				a_room.markPass.reset();
+			}
+			const bool shut = a_room.swing <= 0.0f;
+			const auto door = MaskedDoor(*mapping, shut, CameraInside(*mapping, remote));
+			SendMergedDoor(0, door.data());
+			::Render::Backend::SetGatePassage(0.0f);  // the portal pass's, before the merge
+			MergedCull::Room cull;
+			std::ranges::copy(door, cull.door);
+			cull.sourceDoor = a_portal.sourceDoor;
+			cull.cells = remote.Cells();
+			cull.doorShut = shut;
+			cull.gate = true;
+			a_culls.push_back(std::move(cull));
+			if ((a_room.seconds += a_delta) < 3.0f && !remote.FadeForced()) {
+				SkipFadeIn(remote);
+			}
+			// The side the player is on is the one behind the gate once they walk through, there in the
+			// frame of arrival: which of its places have no cell is found out before.
+			if (!a_room.ownSideRead) {
+				a_room.ownSideRead = Portal::RemoteCell::Read(RE::TESForm::LookupByID<RE::TESObjectREFR>(a_portal.sourceDoor)->GetParentCell(), GateRadius(a_portal));
+			}
+		}
+
 		// Everything the renderer keeps for a slot. Room 0 is also a gate's or an unmerged door's
 		// (UpdateGateMask), which sets only its doorway and leaves: with the light and fog of the room
 		// shown there before left behind, the next doorway masked there would be lit and fogged as
@@ -5410,6 +5604,7 @@ namespace Portal::Manager
 			}
 			a_room.actors.clear();
 			if (a_slot == 0) {
+				a_room.gate = false;
 				UnmergeLOD();
 				SendInteriorSun(false);
 				SendStreetSky(nullptr, {});
@@ -5443,6 +5638,7 @@ namespace Portal::Manager
 			a_room.extraScanned = false;
 			a_room.markTimer = 0.0f;
 			a_room.marked = false;
+			a_room.ownSideRead = false;
 		}
 
 		// ---- rooms merged beside the shown one ([Portals] iShownRooms) -----------------------------
@@ -5792,9 +5988,43 @@ namespace Portal::Manager
 		return a_slot >= 0 && a_slot < static_cast<int>(scenesBySlot.size()) ? scenesBySlot[a_slot] : nullptr;
 	}
 
+	const std::vector<RE::NiPointer<RE::BSLight>>& PlayerLights()
+	{
+		return playerLights;
+	}
+
 	void BeforePlayerView()
 	{
 		Portal::Preload::BeforeView();
+		playerLights.clear();
+		if (roomsBySlot[0]) {
+			auto*       player = RE::PlayerCharacter::GetSingleton();
+			const auto& lights = RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0]->GetRuntimeData();
+			const auto  collect = [&](const auto& a_lights) {
+				for (const auto& light : a_lights) {
+					// A torch has one on each of the player's two bodies, that of the body not shown hidden.
+					if ((LightScene::LightUnder(light.get(), player->Get3D(false)) || LightScene::LightUnder(light.get(), player->Get3D(true))) && !light->light->GetAppCulled()) {
+						playerLights.emplace_back(light.get());
+					}
+				}
+			};
+			collect(lights.activeLights);
+			collect(lights.activeShadowLights);
+		}
+		// The camera has moved since the update. In first person it goes through a gate a few steps
+		// before the player, or stays behind as long walking backwards: taken for on the other side of
+		// the gate's plane for one frame, it saw the wrong space all round.
+		if (const auto portal = MergedGate() ? ReadyPortal() : std::nullopt) {
+			if (const auto mapping = Doors::TryCompute(*portal)) {
+				const auto door = MaskedDoor(*mapping, primaryRoom->swing <= 0.0f, CameraInside(*mapping, remote));
+				SendMergedDoor(0, door.data());
+				MergedCull::SetDoor(portal->sourceDoor, door);
+			}
+		}
+		if (MergedGate()) {
+			Portal::StreetGrass::ShowGate(remote.Cells(), remote.Placed().toSource);
+		}
+		Portal::StreetGrass::BeforeView();
 		if (remote.Attached()) {
 			std::ranges::for_each(remote.Cells(), Portal::Emittance::Update);
 		}
@@ -5855,6 +6085,51 @@ namespace Portal::Manager
 	{
 		return IsSharedFlames(a_shape) || playerShapes.contains(a_shape) || ItemTravel::IsUnmaskedShape(a_shape) || std::ranges::contains(openDoorShapes, a_shape) ||
 		       std::ranges::any_of(roomsBySlot, [&](const MergedRoom* a_room) { return a_room && std::ranges::contains(a_room->doorShapes, a_shape); });
+	}
+
+	RE::NiNode* DistantLand()
+	{
+		return RE::BGSTerrainManager::GetLODRoot()->parent;
+	}
+
+	bool IsSharedOutdoors(const RE::BSGeometry* a_shape)
+	{
+		if (!MergedGate()) {
+			return false;
+		}
+		const auto* precip = RE::Sky::GetSingleton()->precip;
+		if (a_shape == precip->currentPrecip.get() || a_shape == precip->lastPrecip.get()) {
+			return true;
+		}
+		// The clouds round the mountains and the nearer mountains in full aren't of the distant land but
+		// under the sky cell, which a city and its land have in common. So are large things of the
+		// player's side alone, such as the gatehouse: those stand in the cells round the gate.
+		const auto*           distant = DistantLand();
+		const auto*           sky = RE::TES::GetSingleton()->GetRuntimeData2().worldSpace->GetSkyCell()->GetRuntimeData().loadedData->cell3D.get();
+		const RE::NiAVObject* placed = a_shape;  // the shape's part of what hangs in up
+		for (auto* up = a_shape->parent; up; placed = up, up = up->parent) {
+			if (up == distant) {
+				return true;
+			}
+			if (up->parent == sky) {
+				constexpr float kCellSize = 4096.0f;
+				const auto*     gate = remote.Cell()->GetCoordinates();
+				const auto      cellsAway = [](float a_at, int a_cell) { return std::abs(static_cast<int>(std::floor(a_at / kCellSize)) - a_cell); };
+				return std::max(cellsAway(placed->world.translate.x, gate->cellX), cellsAway(placed->world.translate.y, gate->cellY)) >
+				       Portal::RemoteCell::GridRadius();
+			}
+		}
+		return false;
+	}
+
+	int GateRadius(const Active& a_portal)
+	{
+		return GateMergeable(a_portal) ? Portal::RemoteCell::GridRadius() : Portal::RemoteCell::kNeighbourRadius;
+	}
+
+	bool MergesGate(const Active& a_portal)
+	{
+		return GateMergeable(a_portal);
 	}
 
 	bool IsShownRemoteCell(const RE::TESObjectCELL* a_cell)
