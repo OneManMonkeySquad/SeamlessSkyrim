@@ -172,6 +172,15 @@ namespace Hooks
 	void AtEntry(F*& a_original, REL::RelocationID a_function, std::span<const std::uint8_t> a_entry, std::type_identity_t<F>* a_thunk, std::string_view a_what)
 	{
 		const REL::Relocation<std::uintptr_t> target{ a_function };
+		// Another mod has taken it over the same way (Open Shaders 2.29.0 the shape for a kind of
+		// grass): as with a call (RequireTarget), ours goes in front of it.
+		if (const auto* code = reinterpret_cast<const std::uint8_t*>(target.address()); code[0] == 0xE9) {
+			const auto other = target.address() + 5 + *reinterpret_cast<const std::int32_t*>(code + 1);
+			RequireTarget(other, a_function, a_what);
+			StoreOriginal(a_original, other);
+			SKSE::GetTrampoline().write_branch<5>(target.address(), a_thunk);
+			return;
+		}
 		Hooks::Require(std::memcmp(reinterpret_cast<const void*>(target.address()), a_entry.data(), a_entry.size()) == 0, a_what);
 		auto& trampoline = SKSE::GetTrampoline();
 		auto* stub = static_cast<std::uint8_t*>(trampoline.allocate(a_entry.size() + 14));

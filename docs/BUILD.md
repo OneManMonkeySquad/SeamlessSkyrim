@@ -301,7 +301,8 @@ Test suite (`run_suite`):
 - For behaviour rather than placement, a check also takes `"scene": false` (no scene check:
   indoors with the street merged it fails anyway), `"cell"`, `"zAbove"` (fell through the world), `"refNear"`
   (`{"name", "radius"}`: still there, form ID not cleared), `"active"` (the door holding the
-  portal), `"used"` (the doors open from use) and `"logPresent"` / `"logAbsent"` / `"logOrder"`:
+  portal), `"used"` (the doors open from use), `"pursuers"` (`{"refs", "atLeast"}`: so many of them came
+  to the player's cell and none turned back) and `"logPresent"` / `"logAbsent"` / `"logOrder"`:
   regexes over the plugin log since the previous check, an order entry `[regex, seconds]` at least
   that long after the one before. Events rather than step timing: a route step's wait runs long by
   bridge overhead. A swing too short to step in and out of is slowed with `sgtm 0.1` (route
@@ -514,7 +515,7 @@ Frame rate:
   holds, the ranges it keeps (farthest, optimal, longest, the bodies' extents), `current` (the
   weapon the release asks for: empty with a bow in hand, no arrow is let go) and each aim (`P`,
   `clear`, `inReach`, `off` in degrees). `followers`: who comes through a door whose other side was
-  let go.
+  let go. `combat.area`: the area the fight keeps to, and how far `away` from its middle.
 - Bridge `capture_events {directory}` (`""` ends it): the 60-frame burst NpcTravel takes at each
   NPC it carries through a door is written there (`npc_NN`, for `frames_sheet`).
 - `tune` (bridge and tool): a number of the code changed while the game runs, for a value that

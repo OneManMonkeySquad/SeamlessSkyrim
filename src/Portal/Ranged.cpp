@@ -52,18 +52,20 @@ namespace
 		return spell->GetAVEffect()->data.projectileBase != nullptr;
 	}
 
-	// In a pursuit there is nothing to shoot at: for the fighter's update its weapons reach no
-	// farther than its hands. The three ranges its combat inventory works out (ID 44899) are what its
-	// movement goes by. Above the two bodies' extents it moves as an archer, by the target's position
-	// in place (ID 49454); beyond 1024 it only ever picks "Fallback To Ranged", which moved nobody:
+	// In a pursuit there is nothing to shoot at: for the fighter's update its weapons reach as far as
+	// a mace. The three ranges its combat inventory works out (ID 44899) are what its movement goes
+	// by. Some way above the two bodies' extents it moves as an archer, by the target's position in
+	// place (ID 49454); beyond 1024 it only ever picks "Fallback To Ranged", which moved nobody:
 	// bandit archers stood where they were, their backs to the door (ID 47894); and within them it
-	// has come near enough (ID 47891).
+	// has come near enough (ID 47891). Not the extents alone: "Advance" looks for a place that near
+	// to the target, found none at the doorway and failed, and the archers went to surround the
+	// doorway instead, up to 2400 units away from it for 20 s.
 	class ArmsLength
 	{
 	public:
 		explicit ArmsLength(RE::CombatController* a_controller) :
 			ranges_(reinterpret_cast<Ranges*>(reinterpret_cast<std::byte*>(a_controller->inventory) + 0x19C)),
-			kept_(*ranges_), set_{ ranges_->extents, ranges_->extents, ranges_->extents, ranges_->extents }
+			kept_(*ranges_), set_{ ranges_->extents + kReach, ranges_->extents + kReach, ranges_->extents + kReach, ranges_->extents }
 		{
 			*ranges_ = set_;
 		}
@@ -86,6 +88,8 @@ namespace
 			float extents;
 			bool  operator==(const Ranges&) const = default;
 		};
+		static constexpr float kReach = 60.0f;  // a bandit's with a mace
+
 		Ranges* ranges_;
 		Ranges  kept_;
 		Ranges  set_;
@@ -100,6 +104,9 @@ namespace
 		{
 			const auto attacker = a_controller->attackerHandle.get();
 			const auto target = a_controller->targetHandle.get();
+			if (attacker) {
+				Sight::KeepArea(a_controller, attacker.get());
+			}
 			// Nothing to shoot at for an archer whose fight lost its target and searches, or who hasn't
 			// had it in sight for a while: beside the doorway on the other side.
 			const bool shoots = attacker && a_controller->combatGroup->searchState == 0 && Portal::Ranged::Shoots(attacker.get()) && !(target && Sight::OutOfSight(attacker.get(), target.get()));

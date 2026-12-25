@@ -2,6 +2,8 @@
 
 ## Latest
 
+- **Enemies who follow you through a door come after you**, instead of stopping behind it with their
+  backs to you, and those far from the door run to it instead of off to another one (Fort Greymoor).
 - **A city stays there when you walk out of its gate and look back**, instead of vanishing and loading
   again (without Community Shaders).
 - **A city gate looks the same before and after you walk through it**: sun and shadows, haze, brightness,
@@ -13,7 +15,8 @@
 - No leap of the view in first person, and no flash on your character in third person, at a door.
 - Shorter hitch at city gates, and none the first time you come near a door (without Community Shaders).
 - No rare freeze or crash near a door while the space behind it loads.
-- People near a door no longer get stuck at small gaps in the ground, such as between the boards of a stair.
+- People near a door no longer get stuck at small gaps in the ground, such as between the boards of a stair,
+  or at the edge of a platform they would jump down from.
 
 ## 0.17.0
 

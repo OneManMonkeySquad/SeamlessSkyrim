@@ -2156,8 +2156,8 @@
       },
       {
         "check": {
-          "name": "in-fort",
           "cell": "FortGreymoor01",
+          "name": "in-fort",
           "scene": false
         }
       },
@@ -2183,10 +2183,10 @@
       },
       {
         "check": {
-          "name": "archer-comes-in",
           "logPresent": [
             "Bandit Archer (goes|comes) through the door (00015DD1|0001566B) after its target"
           ],
+          "name": "archer-comes-in",
           "scene": false
         }
       }
@@ -2273,8 +2273,8 @@
       },
       {
         "check": {
-          "name": "in-fort",
           "cell": "FortGreymoor01",
+          "name": "in-fort",
           "scene": false
         }
       },
@@ -2290,10 +2290,281 @@
       },
       {
         "check": {
-          "name": "chasers-come-in",
           "logPresent": [
             "comes through the door 0001566B after its target, whose side was let go"
           ],
+          "name": "chasers-come-in",
+          "scene": false
+        }
+      }
+    ]
+  },
+  "greymoor-prison-follows-in": {
+    "note": "Fort Greymoor: the same at the door from the fort into its prison, both rooms indoors. Were (0.17.0): they turned their backs on the player at that door.",
+    "steps": [
+      {
+        "load": "SeamlessTestWhiterunGateOutside"
+      },
+      {
+        "console": "player.setav health 100000"
+      },
+      {
+        "console": "player.moveto 0005149C"
+      },
+      {
+        "wait": 9
+      },
+      {
+        "move": [
+          -436,
+          -1000,
+          440
+        ]
+      },
+      {
+        "wait": 1
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "startcombat player",
+          "ref": "000E5F7B"
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "startcombat player",
+          "ref": "000E5F7F"
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "startcombat player",
+          "ref": "000E5F80"
+        }
+      },
+      {
+        "wait": 3
+      },
+      {
+        "move": [
+          -436,
+          -1700,
+          200
+        ]
+      },
+      {
+        "wait": 1
+      },
+      {
+        "activate": "0005149C"
+      },
+      {
+        "wait": 0.7
+      },
+      {
+        "walk": {
+          "pos": [
+            -436,
+            -2000
+          ],
+          "stop_distance": 40,
+          "timeout_seconds": 5
+        }
+      },
+      {
+        "move": [
+          -420,
+          2110,
+          780
+        ]
+      },
+      {
+        "wait": 12
+      },
+      {
+        "check": {
+          "cell": "FortGreymoor02",
+          "name": "pursuers",
+          "pursuers": {
+            "atLeast": 2,
+            "refs": [
+              "000E5F7B",
+              "000E5F7F",
+              "000E5F80"
+            ]
+          },
+          "scene": false
+        }
+      }
+    ]
+  },
+  "greymoor-yard-follows-in": {
+    "note": "Fort Greymoor: the courtyard's six bandits after the player, who stands among them until they have noticed them (without it startcombat lapses), then waits a little way inside the front door. At least four must be in there within 35 s and none turned back. (The game itself now and then leaves one standing at the scaffold stair's foot, [-12727, -6740], also with the player outside.) Were (0.17.0): those who came in turned their backs to go back to where they had fought outside, and archers ran to the prison's trapdoor instead.",
+    "steps": [
+      {
+        "load": "SeamlessTestWhiterunGateOutside"
+      },
+      {
+        "console": "player.setav health 100000"
+      },
+      {
+        "console": "player.moveto 00015DD1"
+      },
+      {
+        "wait": 15
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "kill",
+          "ref": "000E5F7B"
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "kill",
+          "ref": "000E5F7C"
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "kill",
+          "ref": "000E5F7D"
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "kill",
+          "ref": "000E5F7E"
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "kill",
+          "ref": "000E5F7F"
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "kill",
+          "ref": "000E5F80"
+        }
+      },
+      {
+        "move": [
+          -13500,
+          -7900,
+          -5480
+        ]
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "startcombat player",
+          "ref": "000E5F72"
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "startcombat player",
+          "ref": "000E5F73"
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "startcombat player",
+          "ref": "000E5F74"
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "startcombat player",
+          "ref": "000E5F75"
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "startcombat player",
+          "ref": "000E5F76"
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "startcombat player",
+          "ref": "000E5F77"
+        }
+      },
+      {
+        "wait": 3
+      },
+      {
+        "move": [
+          -14300,
+          -7650,
+          -5490
+        ]
+      },
+      {
+        "walk": {
+          "pos": [
+            -14430,
+            -7590
+          ],
+          "stop_distance": 40,
+          "timeout_seconds": 4
+        }
+      },
+      {
+        "activate": "00015DD1"
+      },
+      {
+        "walk": {
+          "pos": [
+            -14800,
+            -7390
+          ],
+          "stop_distance": 40,
+          "timeout_seconds": 6
+        }
+      },
+      {
+        "move": [
+          923,
+          -900,
+          200
+        ]
+      },
+      {
+        "wait": 35
+      },
+      {
+        "check": {
+          "cell": "FortGreymoor01",
+          "name": "pursuers",
+          "pursuers": {
+            "atLeast": 4,
+            "refs": [
+              "000E5F72",
+              "000E5F73",
+              "000E5F74",
+              "000E5F75",
+              "000E5F76",
+              "000E5F77"
+            ]
+          },
           "scene": false
         }
       }
@@ -2879,8 +3150,8 @@
       },
       {
         "check": {
-          "name": "inside",
           "cell": "Pinewatch01",
+          "name": "inside",
           "scene": false
         }
       },
@@ -2905,8 +3176,8 @@
       },
       {
         "check": {
-          "name": "outside",
           "cell": "PinewatchExterior",
+          "name": "outside",
           "scene": false
         }
       },
@@ -2915,10 +3186,10 @@
       },
       {
         "check": {
-          "name": "hits-again",
           "logPresent": [
             "hit 00000014 by FF\\w+ with '[^']*Bow'"
           ],
+          "name": "hits-again",
           "scene": false
         }
       }
@@ -3657,9 +3928,9 @@
       {
         "bridge": {
           "cmd": "scene",
+          "detection": false,
           "hour": 13,
-          "weather": "0000081A",
-          "detection": false
+          "weather": "0000081A"
         }
       },
       {
@@ -3683,11 +3954,11 @@
       },
       {
         "walk": {
+          "backwards": true,
           "pos": [
             174309,
             -91950
           ],
-          "backwards": true,
           "run": true,
           "stop_distance": 30,
           "timeout_seconds": 12
@@ -3695,10 +3966,10 @@
       },
       {
         "check": {
-          "name": "just-out",
-          "worldspace": "0000003C",
           "merged": true,
-          "scene": false
+          "name": "just-out",
+          "scene": false,
+          "worldspace": "0000003C"
         }
       },
       {
@@ -3706,10 +3977,10 @@
       },
       {
         "check": {
-          "name": "outside",
-          "worldspace": "0000003C",
           "merged": true,
-          "scene": false
+          "name": "outside",
+          "scene": false,
+          "worldspace": "0000003C"
         }
       },
       {
@@ -3725,10 +3996,10 @@
       },
       {
         "check": {
-          "name": "just-in",
-          "worldspace": "00016BB4",
           "merged": true,
-          "scene": false
+          "name": "just-in",
+          "scene": false,
+          "worldspace": "00016BB4"
         }
       },
       {
@@ -3753,10 +4024,10 @@
       },
       {
         "check": {
-          "name": "out-again",
-          "worldspace": "0000003C",
           "merged": true,
-          "scene": false
+          "name": "out-again",
+          "scene": false,
+          "worldspace": "0000003C"
         }
       }
     ]
@@ -3779,9 +4050,9 @@
       {
         "bridge": {
           "cmd": "scene",
+          "detection": false,
           "hour": 13,
-          "weather": "0000081A",
-          "detection": false
+          "weather": "0000081A"
         }
       },
       {

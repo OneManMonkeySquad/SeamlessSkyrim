@@ -941,7 +941,9 @@ def check_step(arg: dict[str, Any]) -> str:
     checked when left out); "worldspace": the form ID the player must be in (a city's own, not the
     street worldspace's low-detail copy of it); "cell": the editor ID of the player's cell; "zAbove": the
     player's height must be above it; "refNear": {"name", "radius"}: a reference of that name near
-    the player, its form ID not cleared; "name": the picture's name within the route
+    the player, its form ID not cleared; "pursuers": {"refs", "atLeast"}: of these form IDs so
+    many must be in the player's cell, and none there on its way back to where its fight was
+    before the door; "name": the picture's name within the route
     (default: its number); "scene": false skips the scene check (where it fails anyway, e.g.
     indoors with the street merged); "active": the door that must hold the portal (form ID, ""
     for none); "used": the doors standing open because they were used (DoorUse), [] for none;
@@ -970,6 +972,15 @@ def check_step(arg: dict[str, Any]) -> str:
             problems.append(f"no '{want['name']}' within {want.get('radius', 300)} units")
         elif all(ref["id"] == "00000000" for ref in found):
             problems.append(f"'{want['name']}' is there with its form ID cleared")
+    if "pursuers" in arg:
+        want = arg["pursuers"]
+        cell = bridge.call("state")["player"]["cell"]["id"]
+        here = [a["id"] for a in bridge.call("actors") if a["id"] in want["refs"] and a["cell"] == cell]
+        if len(here) < want["atLeast"]:
+            problems.append(f"{len(here)} of {len(want['refs'])} pursuers came, expected {want['atLeast']}")
+        for ref in here:
+            if any("Return To Combat Area" in thread for thread in bridge.call("sight", ref=ref).get("combat", {}).get("threads", [])):
+                problems.append(f"{ref} turned its back to return to its combat area")
     if "worldspace" in arg or "cell" in arg or "zAbove" in arg:
         player = bridge.call("state").get("player") or {}
         if "zAbove" in arg and player["pos"][2] <= float(arg["zAbove"]):

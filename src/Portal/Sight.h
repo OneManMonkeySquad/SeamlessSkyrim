@@ -62,6 +62,13 @@ namespace Portal::Sight
 		Chase chase_{};
 		bool  held_ = false;
 	};
+	// Before a fight's update, on its thread. A fight keeps to an area around where its fighter last
+	// fought, and moves it along only as the target turns to the fighter close by; whether the fighter
+	// is in it goes by coordinates alone (ID 33257). In the game a trip through a load door takes them
+	// out of the high process, after which the area starts anew where they are. Through a doorway of
+	// ours they stay in it: the area left behind in the other space, they turned their back on the
+	// player to go back to it.
+	void KeepArea(RE::CombatController* a_controller, const RE::Actor* a_attacker);
 	// In a pursuit on this thread, where its target is to the fighter.
 	[[nodiscard]] std::optional<RE::NiPoint3> Chased(const RE::TESObjectREFR* a_ref);
 

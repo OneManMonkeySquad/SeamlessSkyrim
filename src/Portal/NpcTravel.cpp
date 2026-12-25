@@ -244,15 +244,19 @@ namespace
 
 	// Far more than a step or a stair, far less than a fall that hurts (300).
 	constexpr float kFooting = 100.0f;
+	// So deep a drop is one the engine's own ways lead down (140 units off a scaffold in Fort
+	// Greymoor's yard, where whoever ran after the player was set back at its edge again and again).
+	// Not the 260 down from a floor that isn't there yet (see KeepOnGround).
+	constexpr float kLedge = 200.0f;
 
-	bool HasGround(RE::Actor* a_actor, RE::bhkWorld* a_world, const RE::NiPoint3& a_at)
+	bool HasGround(RE::Actor* a_actor, RE::bhkWorld* a_world, const RE::NiPoint3& a_at, float a_depth)
 	{
 		const float         scale = RE::bhkWorld::GetWorldScale();
 		RE::BSReadLockGuard lock(a_world->worldLock);
 		const auto         below = [&](float a_x, float a_y) {
 			RE::bhkPickData pick;
 			pick.rayInput.from = RE::hkVector4(a_x * scale, a_y * scale, (a_at.z + 50.0f) * scale, 0.0f);
-			pick.rayInput.to = RE::hkVector4(a_x * scale, a_y * scale, (a_at.z - kFooting) * scale, 0.0f);
+			pick.rayInput.to = RE::hkVector4(a_x * scale, a_y * scale, (a_at.z - a_depth) * scale, 0.0f);
 			// Their own group, or the ray ends on their own body.
 			a_actor->GetCharController()->GetCollisionFilterInfo(pick.rayInput.filterInfo);
 			pick.rayInput.filterInfo.SetCollisionLayer(RE::COL_LAYER::kCharController);
@@ -386,7 +390,7 @@ namespace Portal::NpcTravel
 				continue;
 			}
 			const auto at = footing.held ? footing.place : actor->GetPosition();
-			if (HasGround(actor.get(), cell->GetbhkWorld(), at)) {
+			if (HasGround(actor.get(), cell->GetbhkWorld(), at, footing.found ? kLedge : kFooting)) {
 				footing = { at, true, false };
 				continue;
 			}

@@ -562,6 +562,46 @@ namespace
 		static inline RE::BGSWorldLocation* (*original)(RE::TESObjectREFR*, RE::BGSWorldLocation*) = nullptr;
 	};
 
+	// The space a fighter's way to its target ends in (ID 19814). The goal of a path (IDs 50010 and
+	// 50015) takes the place from where the target is predicted to be (Ranged's PredictHook: in the
+	// doorway, or where it is seen through it) and the space from the target itself. The two didn't
+	// go together, and the way led into the target's space through whichever load door was nearest:
+	// archers in Fort Greymoor's yard ran off, their backs to its front door, to the trapdoor of its
+	// prison. (The target's own place with its own space: "Check Unreachable Target", and nobody
+	// moved.)
+	template <int>
+	struct GoalSpaceHook
+	{
+		static RE::TESForm* Thunk(RE::TESObjectREFR* a_ref)
+		{
+			if (chase && a_ref == chase->target) {
+				return const_cast<RE::TESForm*>(chase->space);
+			}
+			const auto place = Portal::Ranged::PlaceOf(a_ref);
+			return place ? place->space : func(a_ref);
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+
+	// The area a fight keeps to (CombatAreaRadius and those derived from it): beyond it a fighter
+	// does nothing but go back ("Return To Combat Area").
+	struct CombatArea
+	{
+		std::uintptr_t       vtable;
+		std::byte            unk08[0x28];
+		RE::BGSWorldLocation place;  // 30
+		float                radius;  // 48
+	};
+	static_assert(offsetof(CombatArea, place) == 0x30 && offsetof(CombatArea, radius) == 0x48);
+
+	CombatArea* AreaOf(RE::CombatController* a_controller) { return reinterpret_cast<CombatArea*>(a_controller->GetRuntimeData().currentArea); }
+
+	bool IsStandard(const CombatArea* a_area)
+	{
+		static const REL::Relocation<std::uintptr_t> standard{ RE::VTABLE_CombatAreaStandard[0] };
+		return a_area->vtable == standard.address();
+	}
+
 	// Where a fighter that lost its target searches next (ID 44768): of the places its group
 	// searches, one in the fighter's reach, none for places in the other space. Then it wandered
 	// about its own side, away from the door. In a pursuit it is the doorway, when the area searched
@@ -692,6 +732,9 @@ namespace Portal::Sight
 		WhereHook::Install();
 		SearchHook::Install();
 		SearchedHook::Install();
+		const auto space = REL::RelocationID(19387, 19814);
+		Hooks::RedirectCall(GoalSpaceHook<0>::func, site(REL::RelocationID(49062, 50010), 0x71, Hooks::Offset(0, 0x71, 0x71, 0x82), space, "sight: a path's goal"), GoalSpaceHook<0>::Thunk);
+		Hooks::RedirectCall(GoalSpaceHook<1>::func, site(REL::RelocationID(49067, 50015), 0x10B, Hooks::Offset(0, 0x10B, 0x10B, 0x112), space, "sight: a path's goal ahead"), GoalSpaceHook<1>::Thunk);
 		Hooks::RedirectCall(AngleHook::func, site(detection, 0x217, Hooks::Offset(0, 0x217, 0x217, 0x220), REL::RelocationID(36757, 37773), "sight: a target's angle"), AngleHook::Thunk);
 		const auto boundary = REL::RelocationID(46067, 47331);
 		const auto fight = [&](REL::RelocationID a_function, std::ptrdiff_t a_se, std::ptrdiff_t a_ae) {
@@ -771,6 +814,17 @@ namespace Portal::Sight
 		const float atDoor = kAtDoor;
 		if (away.x * away.x + away.y * away.y < atDoor * atDoor && std::abs(away.z) < best->halfHeight) {
 			UseDoor(a_attacker, way->fromHere ? best->hereDoor : best->behindDoor);
+		}
+	}
+
+	void KeepArea(RE::CombatController* a_controller, const RE::Actor* a_attacker)
+	{
+		auto*       area = AreaOf(a_controller);
+		const auto* cell = a_attacker->GetParentCell();
+		// (Around a post, a guard's, it stays there.)
+		if (area && cell && IsStandard(area) && area->place.space != SpaceOf(cell)) {
+			area->place.pos = a_attacker->GetPosition();
+			area->place.space = const_cast<RE::TESForm*>(SpaceOf(cell));
 		}
 	}
 
@@ -888,6 +942,11 @@ namespace Portal::Sight
 				// line of sight to it.
 				{ "known", state.unk07 != 0 }, { "outOfSight", state.unk0A != 0 }, { "unreachable", state.unreachableLocations.size() },
 				{ "threads", threads }, { "targets", targets } };
+			if (const auto* area = AreaOf(controller)) {
+				const auto& at = area->place;
+				out["combat"]["area"] = { { "standard", IsStandard(area) }, { "radius", area->radius }, { "at", { at.pos.x, at.pos.y, at.pos.z } }, { "in", std::format("{:08X}", at.space ? at.space->GetFormID() : 0) },
+					{ "away", at.pos.GetDistance(a_observer->GetPosition()) } };
+			}
 			json  doors = json::array();
 			auto& group = *controller->combatGroup;
 			for (const auto& door : group.searchDoors) {

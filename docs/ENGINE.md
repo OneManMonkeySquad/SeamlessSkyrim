@@ -656,6 +656,8 @@ the end. These were expensive to find. Add new ones in the same change that need
 - **A floor can belong to another cell than the people on it:** Whiterun's upper district stands
   on 0002E1D7, recorded beyond the nine cells shown around Belethor's door. Without it a guard fell
   260 units as the street was first stepped; a goat fell 600 and died (`KeepOnGround`).
+- **An NPC's own way can lead down a drop** (140 units off a scaffold in Fort Greymoor's yard,
+  -12974,-6574): no ground right under them isn't yet a missing floor (`kLedge`).
 - **High process:** `Actor::MoveToHigh()` on a remote cell's actors is accepted, and they aren't
   demoted while the cell stays attached. Never on someone already high: it looks up again what
   their hands hold (ID 16091, kind 0x20), passing over bows and crossbows, and
@@ -826,6 +828,21 @@ the end. These were expensive to find. Add new ones in the same change that need
 - **A combat inventory's ranges** (worked out in ID 44899; the same offsets on all versions):
   +0x19C farthest (a bandit archer 4124, hand to hand ~102), +0x1A0 optimal and +0x1A4 longest
   (1147; ~82), +0x1A8 the two bodies' extents (~28).
+- **Combat area:** a fight keeps to one (`currentArea` of the controller; `CombatAreaStandard`,
+  vtable AE 210131: place +0x30, space +0x40, radius +0x48, 4096 or 8192 just attacked). Outside
+  it the movement is "Return To Combat Area" and nothing else (33257, by coordinates alone, not by
+  space). Its update (44469) puts it around the fighter while just attacked, as the fighter comes
+  (back) into the high process, and when the target faces the fighter close by. A load door's trip
+  takes an NPC out of the high process, so in the game it starts anew there; one carried through a
+  doorway stays high and wanted back to coordinates of the other space (`Sight::KeepArea`).
+  Someone with a post (`CombatAreaHoldPosition`, 210133; around a reference, 210129) has another
+  kind.
+- **A path's goal** (50010; its update 50015) takes the place from the prediction (47309) and the
+  space from the target (19814): change both or neither. The doorway's place with the target's
+  space led through whichever load door was nearest; the target's own place and space ends in
+  "Check Unreachable Target", nobody moves.
+- **"Surround"** is what "Out of Range Movement Selector" falls back to when "Advance" found no
+  path in time (`CombatPath` +0x14 = 5): its way leads towards the target too.
 - **How a fighter moves:** "Ranged Movement" when ID 49454 (SE 48463; +0x19C less +0x1A8)
   is above 0, else "Close Movement". Close: with +0x1A4 beyond 1024 it only takes "Fallback To
   Ranged" (47894 / SE 46699), which moves nobody. Ranged: out of
