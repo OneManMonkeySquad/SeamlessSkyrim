@@ -2,6 +2,8 @@
 
 ## Latest
 
+## 0.18.0
+
 - **Enemies who follow you through a door come after you**, instead of stopping behind it with their
   backs to you, and those far from the door run to it instead of off to another one (Fort Greymoor).
 - Followers come through an open door with you, instead of waiting outside or going round to another
