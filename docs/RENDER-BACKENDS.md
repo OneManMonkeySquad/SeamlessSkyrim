@@ -48,7 +48,7 @@ world space and clip distances interpolate perspective-correctly, so the cut is 
   itself. Main pass: depth target `kMAIN` and the world light scene, so shadow maps aren't cut.
   Portal pass: accumulator drawing with the portal light scene (State slot 3).
 - One draw per pass: the pieces are drawn by the geometry shader, which puts each triangle out
-  once per piece with that piece's clip distances (constant buffer: all pieces' planes and their
+  once per piece it reaches into with that piece's clip distances (constant buffer: all pieces' planes and their
   count); no pieces leaves the shape out. A geometry shader may put out 1024 scalars per
   triangle, so a vertex shader with many outputs gets fewer pieces (one in Whiterun: 56 scalars,
   5 pieces); a pass needing more is drawn uncut (`drawsUncut`).
@@ -70,7 +70,12 @@ world space and clip distances interpolate perspective-correctly, so the cut is 
 - The particle shader too, for the weather's rain and snow (the street's while it is merged into
   an interior). Their bound is a point at the camera (ENGINE.md), so they are always cut, never
   judged by it: by it, the street's rain lay wholly in the room and was left out.
-- Grass and distant trees too, by their groups' boxes: one shape holds a block of 12 by 12 cells.
+- Grass and distant trees too, on both sides of the doorway: the street's grass under a house stood on the
+  floor of the room in its doorway (Honningbrew Meadery). One shape holds a block of 12 by 12 cells, but
+  the engine draws it with a call per group, so each group is judged by its box and only those across
+  the doorway's edges go through the geometry shader (`GroupDrawHook`). Looking through a farm's door
+  in the plains (1.3 million triangles of the game's own grass): +0.35-0.5 ms on the GPU (RTX 3080), +0.8-0.9 with
+  the shapes cut whole; nothing while the door is shut.
 - The geometry shaders are made ahead by threads of their own (`BuildAhead`), ~15 ms each: made at first
   use, they were the stutter of a session's first doorway.
 

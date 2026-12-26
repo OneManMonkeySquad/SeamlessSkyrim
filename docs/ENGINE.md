@@ -1289,7 +1289,9 @@ the end. These were expensive to find. Add new ones in the same change that need
 - **Trees with instances and grass** (`BSMultiStreamInstanceTriShape`) are culled per instance group
   by a box in outdoor coordinates (`OnVisible`, ID 76330, SE 74602). A group has one `isVisible`
   (+0x50), written by whichever cull ran last: outdoors no light culls grass, hung in an interior
-  the sun's and the lamps' culls overwrote the main view's answer.
+  the sun's and the lamps' culls overwrote the main view's answer. Each group seen is one draw call of
+  its own (`DrawIndexedInstancedTriangles`, called from ID 107637 + 0x726, SE 100847 + 0x745, and from
+  nowhere else).
 - **Grass** (`BGSGrassManager`): hangs under `grassNode` (+0x68), `enableGrass` (+0x88) is off
   indoors (ID 15378, SE 15210).
   - Added per cell by a queued job (ID 13277, SE 13137), taken off by ID 15375 (SE 15207);

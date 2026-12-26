@@ -493,5 +493,16 @@
       113229.9921875,
       -7743.64892578125
     ]
+  },
+  "honningbrew-outside-look-in": {
+    "cell": "HonningbrewMeaderyExterior01",
+    "headingDeg": 173.9,
+    "interior": false,
+    "note": "In front of Honningbrew Meadery's door (0003CF65; bridge `doors {force: 1}`), looking in at the bar and the barrels. Without Community Shaders the street's grass stood on the room's floor by the rug.",
+    "pos": [
+      30757,
+      -17927,
+      -4346
+    ]
   }
 }

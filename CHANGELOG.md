@@ -17,6 +17,8 @@
 - No leap of the view in first person, and no flash on your character in third person, at a door.
 - Shorter hitch at city gates (without Community Shaders, and with Open Shaders).
 - No hitch the first time you come near a door (without Community Shaders).
+- No grass from outside standing on the floor of a room seen through its open door (without Community
+  Shaders; Honningbrew Meadery).
 - No invisible obstacle in a city gate after loading a save next to it.
 - No rare freeze or crash near a door while the space behind it loads.
 - People near a door no longer get stuck at small gaps in the ground, such as between the boards of a stair,

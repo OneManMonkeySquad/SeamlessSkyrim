@@ -63,12 +63,23 @@ namespace
 		float planes[kPlanesPerPiece][4];  // clip space; unused ones are (0,0,0,1): distance w > 0
 	};
 
+	enum class GroupDraw : std::uint8_t
+	{
+		kWhole,
+		kCut,
+		kNot,
+	};
+
 	struct Job
 	{
 		bool  active = false;
 		bool  skip = false;  // nothing of the shape shows
 		int   pieces = 0;
 		Piece piece[kMaxPieces];
+
+		const RE::BSMultiStreamInstanceTriShape* inGroups = nullptr;  // each drawn by a call of its own (GroupDrawHook)
+		std::vector<GroupDraw>                   groupDraws;          // one per group of the shape
+		std::size_t                              nextGroup = 0;
 	} job;
 
 	struct Stats
@@ -81,6 +92,7 @@ namespace
 		std::uint64_t drawsUncut = 0;    // a cut was wanted but no geometry shader fits
 		std::uint64_t drawsDropped = 0;  // left out at the draw call: no geometry shader fits
 		std::uint64_t portalPasses = 0;
+		std::uint64_t groups[3]{};  // by GroupDraw
 	} stats;
 
 	// The main view's (or portal pass's) row-vector view-projection matrix, camera-relative, and
@@ -198,11 +210,13 @@ namespace
 		bool within = true;  // wholly inside
 	};
 
-	Sides SidesOf(std::span<const Plane> a_planes, const RE::NiPoint3& a_center, float a_radius)
+	// a_reach: how far the shape goes from its centre towards a plane.
+	template <class Reach>
+	Sides SidesOf(std::span<const Plane> a_planes, const RE::NiPoint3& a_center, const Reach& a_reach)
 	{
 		Sides sides;
 		for (std::size_t i = 0; i < a_planes.size(); ++i) {
-			sides.of[i] = SideOf(a_planes[i], a_center, a_radius);
+			sides.of[i] = SideOf(a_planes[i], a_center, a_reach(a_planes[i]));
 			sides.clear |= sides.of[i] == Side::kOutside;
 			sides.within &= sides.of[i] == Side::kInside;
 		}
@@ -215,15 +229,31 @@ namespace
 		return a_shape->type.get() == RE::BSGeometry::Type::kMultiStreamInstanceTriShape ? static_cast<const RE::BSMultiStreamInstanceTriShape*>(a_shape) : nullptr;
 	}
 
-	Sides SidesOf(std::span<const Plane> a_planes, const RE::BSMultiStreamInstanceTriShape& a_shape)
+	// Of all of them, and how each is to be drawn (job.groupDraws).
+	Sides PlanGroups(std::span<const Plane> a_planes, const RE::BSMultiStreamInstanceTriShape& a_shape, bool a_cameraSpace)
 	{
-		const auto*          movedBy = Portal::MergedCull::GroupsMovedBy(a_shape);
+		const auto* movedBy = Portal::MergedCull::GroupsMovedBy(a_shape);
+		const auto& groups = a_shape.GetMultiStreamTrishapeRuntimeData().instanceGroups;
+		job.groupDraws.assign(groups.size(), GroupDraw::kNot);
+		job.nextGroup = 0;
 		std::optional<Sides> all;
-		for (const auto* group : a_shape.GetMultiStreamTrishapeRuntimeData().instanceGroups) {
+		for (std::uint32_t g = 0; g < groups.size(); ++g) {
+			const auto* group = groups[g];
 			if (!group || !group->isVisible) {
 				continue;
 			}
-			const auto sides = SidesOf(a_planes, movedBy ? *movedBy * group->center : group->center, group->size.Length());
+			// By the box, not the sphere round it: a cell's grass lies flat, and a third more was cut.
+			const auto sides = SidesOf(a_planes, movedBy ? *movedBy * group->center : group->center, [&](const Plane& a_plane) {
+				RE::NiPoint3 normal{ static_cast<float>(a_plane.n[0]), static_cast<float>(a_plane.n[1]), static_cast<float>(a_plane.n[2]) };
+				if (movedBy) {
+					normal = movedBy->rotate.Transpose() * normal * movedBy->scale;
+				}
+				return std::abs(normal.x) * group->size.x + std::abs(normal.y) * group->size.y + std::abs(normal.z) * group->size.z;
+			});
+			job.groupDraws[g] = sides.clear ? (a_cameraSpace ? GroupDraw::kWhole : GroupDraw::kNot) :
+			                    sides.within ? (a_cameraSpace ? GroupDraw::kNot : GroupDraw::kWhole) :
+			                                   GroupDraw::kCut;
+			++stats.groups[static_cast<int>(job.groupDraws[g])];
 			if (!all) {
 				all = sides;
 				continue;
@@ -276,14 +306,9 @@ namespace
 		if (!d || !InWorldPass() || Portal::Manager::IsUnmaskedShape(a_pass->geometry)) {
 			return;
 		}
-		const auto* groups = InGroups(a_pass->geometry);
+		const auto* groups = job.inGroups = InGroups(a_pass->geometry);
 		const bool  mergedSpace = Portal::Manager::IsMergedShape(a_pass->geometry) || (groups && Portal::StreetGrass::IsMerged(a_pass->geometry));
 		const bool  cameraSpace = mergedSpace == d->cameraMerged;
-		// The street's grass and trees go on behind every house, where the room in its doorway hides
-		// them: cutting them all there is a cost for nothing seen. A gate's other side is outdoors too.
-		if (groups && !mergedSpace && !Portal::StreetGrass::GateShown()) {
-			return;
-		}
 		Plane doorway[5];
 		if (!Render::Doorway::Planes(*d, Eye(), doorway)) {
 			if (!cameraSpace) {
@@ -306,8 +331,8 @@ namespace
 		// their bound, at the camera in the room, said the street's rain lay wholly outside the doorway.
 		const auto* precip = RE::Sky::GetSingleton()->precip;
 		const bool  unbounded = a_pass->geometry == precip->currentPrecip.get() || a_pass->geometry == precip->lastPrecip.get();
-		const auto [sides, clear, within] = groups ? SidesOf(enclosing, *groups) :
-		                                             SidesOf(enclosing, bound.center, unbounded ? std::numeric_limits<float>::max() : bound.radius);
+		const auto [sides, clear, within] = groups ? PlanGroups(enclosing, *groups, cameraSpace) :
+		                                             SidesOf(enclosing, bound.center, [&](const Plane&) { return unbounded ? std::numeric_limits<float>::max() : bound.radius; });
 		if (!UpdateClipTransform()) {
 			return;
 		}
@@ -374,6 +399,7 @@ namespace
 		job.active = false;
 		job.skip = false;
 		job.pieces = 0;
+		job.inGroups = nullptr;
 		if (!ready || !a_pass || !a_pass->geometry) {
 			return;
 		}
@@ -487,6 +513,8 @@ namespace
 		// so nothing is drawn twice); no pieces is the shape left out. One instance of the shader per
 		// piece: a single invocation may put out only 1024 scalars, which a vertex shader with many
 		// outputs filled with fewer than kMaxPieces triangles, and its shapes went uncut.
+		// A triangle wholly outside a piece isn't put out: the rasterizer would drop it too, but putting
+		// it out is what a geometry shader is slow at.
 		return std::format(
 			"cbuffer SeamlessClip : register(b0) {{ float4 SeamlessPlanes[{3}]; uint4 SeamlessPieces; }};\n"
 			"struct V {{\n{0}}};\n"
@@ -496,11 +524,18 @@ namespace
 			"void main(triangle V input[3], uint k : SV_GSInstanceID, inout TriangleStream<G> stream) {{\n"
 			"\tif (k >= SeamlessPieces.x) return;\n"
 			"\tuint b = k * {5};\n"
+			"\tfloat4 clip0[3];\n"
+			"\tfloat2 clip1[3];\n"
+			"\t[unroll] for (uint j = 0; j < 3; ++j) {{\n"
+			"\t\tfloat4 p = input[j].f{2};\n"
+			"\t\tclip0[j] = float4(dot(SeamlessPlanes[b], p), dot(SeamlessPlanes[b + 1], p), dot(SeamlessPlanes[b + 2], p), dot(SeamlessPlanes[b + 3], p));\n"
+			"\t\tclip1[j] = float2(dot(SeamlessPlanes[b + 4], p), dot(SeamlessPlanes[b + 5], p));\n"
+			"\t}}\n"
+			"\tif (any(max(max(clip0[0], clip0[1]), clip0[2]) < 0) || any(max(max(clip1[0], clip1[1]), clip1[2]) < 0)) return;\n"
 			"\t[unroll] for (uint i = 0; i < 3; ++i) {{\n"
 			"\t\tG o;\n{1}"
-			"\t\tfloat4 p = input[i].f{2};\n"
-			"\t\to.seamlessClip0 = float4(dot(SeamlessPlanes[b], p), dot(SeamlessPlanes[b + 1], p), dot(SeamlessPlanes[b + 2], p), dot(SeamlessPlanes[b + 3], p));\n"
-			"\t\to.seamlessClip1 = float2(dot(SeamlessPlanes[b + 4], p), dot(SeamlessPlanes[b + 5], p));\n"
+			"\t\to.seamlessClip0 = clip0[i];\n"
+			"\t\to.seamlessClip1 = clip1[i];\n"
 			"\t\tstream.Append(o);\n"
 			"\t}}\n"
 			"}}\n",
@@ -914,6 +949,8 @@ namespace
 	struct Bound
 	{
 		bool                      cut = false;
+		ID3D11GeometryShader*     clipper = nullptr;
+		bool                      clipping = false;  // clipper bound now (GroupDrawHook)
 		ID3D11GeometryShader*     previousShader = nullptr;
 		ID3D11Buffer*             previousBuffer = nullptr;
 		bool                      mask = false;
@@ -939,7 +976,7 @@ namespace
 			state.PSTexture[14] = reinterpret_cast<REX::W32::ID3D11ShaderResourceView*>(mask);
 			state.PSResourceModifiedBits |= 1u << 14;
 		}
-		if (!job.active) {
+		if (!job.active || (job.skip && job.inGroups)) {
 			return;
 		}
 		auto* const clipper = Triangles(a_pass->geometry) ? GeometryShaderFor(state.currentVertexShader) : nullptr;
@@ -969,7 +1006,8 @@ namespace
 		context->GSGetConstantBuffers(0, 1, &bound.previousBuffer);
 		context->GSSetShader(clipper, nullptr, 0);
 		context->GSSetConstantBuffers(0, 1, &planeBuffer);
-		bound.cut = true;
+		bound.cut = bound.clipping = true;
+		bound.clipper = clipper;
 		++stats.drawsCut;
 		stats.piecesDrawn += pieces;
 	}
@@ -996,6 +1034,35 @@ namespace
 			state.PSResourceModifiedBits |= 1u << 14;
 		}
 	}
+
+	// BSBatchRenderer's draw of a shape in groups (ID 107637): one call for each that is seen. Only those
+	// that reach over the doorway's edges go through the geometry shader: one shape holds a kind of grass
+	// for a block of 12 by 12 cells, and cutting it whole cost two to three times as much.
+	struct GroupDrawHook
+	{
+		static void Thunk(RE::BSGraphics::Renderer* a_renderer, RE::BSGraphics::TriShape* a_mesh, std::uint32_t a_start, std::int32_t a_triangles, std::int32_t a_instances, RE::BSGraphics::VertexDesc a_layout, RE::BSGraphics::VertexBuffer* a_group)
+		{
+			if (job.active && job.inGroups) {
+				if (job.skip) {
+					return;
+				}
+				const auto& groups = job.inGroups->GetMultiStreamTrishapeRuntimeData().instanceGroups;
+				while (!groups[static_cast<std::uint32_t>(job.nextGroup)] || groups[static_cast<std::uint32_t>(job.nextGroup)]->vertexBuffer != a_group) {
+					++job.nextGroup;
+				}
+				const auto draw = job.groupDraws[job.nextGroup];
+				if (draw == GroupDraw::kNot) {
+					return;
+				}
+				if (const bool clip = draw == GroupDraw::kCut; bound.cut && clip != bound.clipping) {
+					bound.clipping = clip;
+					DrawingContext()->GSSetShader(clip ? bound.clipper : bound.previousShader, nullptr, 0);
+				}
+			}
+			func(a_renderer, a_mesh, a_start, a_triangles, a_instances, a_layout, a_group);
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
 
 	// A call through a table the hooks were put into, or (another mod having copied our pointer
 	// into a table of its own) any table: then the first one's originals are the best guess.
@@ -1106,6 +1173,9 @@ namespace Render::Native
 		HookShader<4>(RE::VTABLE_BSWaterShader[0]);
 		HookShader<5>(RE::VTABLE_BSGrassShader[0]);
 		HookShader<6>(RE::VTABLE_BSDistantTreeShader[0]);
+		REL::Relocation<std::uintptr_t> groupDraw{ REL::RelocationID(100847, 107637), REL::Relocate(0x745, 0x726) };
+		Hooks::RequireCall(groupDraw.address(), REL::RelocationID(75479, 77265), "native backend: a group of grass drawn");
+		Hooks::RedirectCall(GroupDrawHook::func, groupDraw.address(), GroupDrawHook::Thunk);
 		Render::Native::InstallLightingHooks();
 		Render::Native::InstallMergedSunHooks();
 		ready = true;
@@ -1187,6 +1257,7 @@ namespace Render::Native
 			{ "passesCut", stats.passesCut },
 			{ "passesLeftOut", stats.passesLeftOut },
 			{ "passesWhole", stats.passesWhole },
+			{ "groups", { { "whole", stats.groups[0] }, { "cut", stats.groups[1] }, { "not", stats.groups[2] } } },
 			{ "drawsCut", stats.drawsCut },
 			{ "piecesDrawn", stats.piecesDrawn },
 			{ "drawsUncut", stats.drawsUncut },
