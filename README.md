@@ -36,7 +36,7 @@ Shaders it needs a patched build of that mod, which the installer offers for exa
 | Shader mod | Version | Branch of the [patch's source](https://github.com/OneManMonkeySquad/CommunityShaders-Seamless) |
 |---|---|---|
 | Community Shaders | 1.9.1 | `seamless-portal` |
-| Community Shaders | 2.0.7 | `seamless-portal-2.0` |
+| Community Shaders | 2.1.5 | `seamless-portal-2.0` |
 | Bottled Shaders | 2.0.19 | `seamless-portal-bs-2.0` |
 | Open Shaders | 2.29.0 | `seamless-portal-os-2.29` |
 

@@ -2,6 +2,10 @@
 
 ## Latest
 
+- **The Community Shaders 2 patch is for 2.1.5** (was 2.0.7).
+- No black street for two seconds when you first walk out after loading a save indoors (Community
+  Shaders 2).
+
 ## 0.18.0
 
 - **Enemies who follow you through a door come after you**, instead of stopping behind it with their

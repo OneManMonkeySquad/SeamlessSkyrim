@@ -30,6 +30,7 @@ features` in the fork lists them):
 - `Data/Shaders/DeferredCompositeCS.hlsl`
 - `Data/Shaders/IBL/IBL.hlsli`
 - `Data/Shaders/IBL/DiffuseIBLCS.hlsl`
+- `Data/Shaders/RealRain/Layers.hlsl` (2.0 only)
 
 After changing an include (`Common/*.hlsli`) the shaders compile again for minutes: every base
 notices it now (1.9.1 and 2.0 through `ShaderSourcesDigest`, below). BUILD.md, "Community Shaders
@@ -38,21 +39,22 @@ fork".
 ## On Community Shaders 2.0
 
 Branch `seamless-portal-2.0`, in the worktree `E:\projects\CommunityShaders-Seamless-2.0` (same
-repository), based on upstream's release tag `v2.0.7` (`6aced89c`): the commits of
-`seamless-portal` redone on it, one each (`git diff v2.0.7..seamless-portal-2.0`); the port to
-2.0.1 stays as the local branch `seamless-portal-2.0.1`, the one to the pre-release
-`v2.0.0-pr3286` as `seamless-portal-2.0-pr3286`.
+repository), based on upstream's release tag `v2.1.5` (`b3940e5f9`): the commits of
+`seamless-portal` redone on it, one each (`git diff v2.1.5..seamless-portal-2.0`); the earlier
+ports stay as the local branches `seamless-portal-2.0.7`, `seamless-portal-2.0.1` and
+`seamless-portal-2.0-pr3286` (the pre-release `v2.0.0-pr3286`).
 The 1.9.1 base is one squashed commit with no history shared with upstream, so a commit is carried
 across with `git cherry-pick`, not a rebase. A newer 2.0 tag is reached with `git rebase --onto
 <tag> <old tag> seamless-portal-2.0`. Stage only the files resolved: the worktree's CommonLibSSE
 submodule is still checked out at the old tag's commit, and `git add -u` put it back into the
 first commit (check `git log <tag>.. -- extern`). From 2.0.1 to 2.0.7 upstream reworked code under
-a third of the commits; the items below say where. Bottled Shaders 2.0.19 merges upstream `dev` of
-2026-12-18, two days before 2.0.7: `docs/future/SHADER-BASES.md`.
+a third of the commits, from 2.0.7 to 2.1.5 mostly the lighting and grass shaders; the items below
+say where. Bottled Shaders 2.0.19 merges upstream `dev` of 2026-12-18, between the two:
+`docs/future/SHADER-BASES.md`.
 
 Where 2.0 differs from 1.9.1, and what the port does about it:
 
-- `ExtraShaderDescriptor` bits 7-14 are upstream's: the tag is bits 15-19.
+- `ExtraShaderDescriptor` bits 7-16 are upstream's: the tag is bits 17-21 (15-19 on 2.0.7).
 - `SharedDataCB` is `src/SharedData.h` (`kSeamlessData` beside it); `SeamlessData` is its last
   field. The world's copy is upstream's `State::sharedData`, which replaces
   `lastSharedData`.
@@ -82,7 +84,8 @@ Where 2.0 differs from 1.9.1, and what the port does about it:
 - IBL runs indoors too (its interior switch is gone), so its textures hold the interior's IBL there.
   The street merged into an interior reads a copy taken outdoors: `IBL::outdoorIBLTexture` (row 0
   the environment's SH, row 1 the sky's), filled at the end of each outdoor `Prepass`, bound at
-  PS t75 and, for the deferred composite, CS t75 (`OutdoorIBLTexture`, `GetStreetDiffuseIBL`).
+  PS t29 and, for the deferred composite, CS t29 (`OutdoorIBLTexture`, `GetStreetDiffuseIBL`; t75
+  until 2.0.7, now `WindowShadow.hlsli`'s).
   `BindForPortal` is gone: IBL is off in a portal pass, and the world's bindings stay.
 - 2.0.7's `DiffuseIBLCS` keeps the DALC-to-IBL ratio in the fourth texel of the environment's
   texture (`GetCachedIBLRatio`), worked out against the frame's ambient. The street merged into an
@@ -127,6 +130,35 @@ Where 2.0 differs from 1.9.1, and what the port does about it:
   drops the π only where Physical Sky owns the light (a sunlit interior). The medium (`PostWaterComposite`) then fogs the whole
   frame, the interior's short distances included; at the Bannered Mare the room looked the same with
   it and without. `globals::game::calendar` can be null there: `Util::Climate::GetCalendar()`.
+- New in 2.1.5:
+  - `Lighting.hlsl` takes its ambient, IBL included, from `GetAmbientLighting` in three places.
+    `SeamlessAmbientLighting` stands in for it in all three: a merged shape's own ambient (the
+    street's with its IBL), then the light through the doorway, added after IBL.
+  - `RunGrass.hlsl` works the sun's colour out in the vertex shader (`GetGrassSunColor`): the street's
+    goes in there; the ambient is asked for twice, for a blade's front and back.
+  - The probe volumes of Skylighting (about 125 MB) were freed after 60 frames indoors, the map of
+    `TerrainHeightMap` after 3600: both stay. A seamless walk out has no loading screen to hide making
+    them again. Physical Sky's cloud targets and View Atmosphere's are still freed after 600 idle
+    frames; they come back when the street is merged in, before the player walks out.
+  - The sun's cascades past the first are kept for up to 16 frames (`ShadowCascadeCacheFix`), until a
+    loading screen. `SeamlessPortal_SpaceChanged` drops them too: both sides of a city gate share
+    coordinates, and the far shadows of the side left would have stayed. The world's cascades are now
+    fitted to a sphere and snapped to texels; the sun of the space behind a gate is placed the same
+    way (`PlaceOnly`), or its shadows shifted at the crossing.
+  - Interior Sun's mapped windows and detected openings are off while `seamlessSun` is on: the shadow
+    maps hold the street alone then.
+  - Real Rain draws rain up to 40 m away on shells around the camera, over the whole frame.
+    `SeamlessRainMasked` (`RealRain/Layers.hlsl`) counts only the part of a line of sight in the rain's
+    own space, by the engine rain's rule (`Particle.hlsl`). Its curtains start at 200 m: not masked.
+  - `Integrity` compares the installed shaders with a list made when the DLL is built: build again
+    after a change to a shader, or the log and the home page call it modified. The DLL is unsigned:
+    they call it no official build.
+- IBL past its fallback distance (1024 units, on by default) is the sky's part alone:
+  - `GetIBLReflectionFallbackFactor` takes the weight of the light without IBL off the fade (texel 4 of
+    IBL's textures, `HeldIBL`): that light is in the environment's part, and on the first walk out after
+    loading a game indoors everything past the distance was black until it had faded.
+  - `GetStreetDiffuseIBL` takes the position and does the same to the street seen from inside, which
+    was brighter there than outside.
 - Fog: the merged fog is applied on upstream's vanilla fog path in `Lighting.hlsl`, `Effect.hlsl`
   and `ISSAOComposite.hlsl`. With View Atmosphere composing (`PostWaterComposite`, also with the
   street's Physical Sky) the street gets the medium instead, as outdoors.
@@ -354,7 +386,7 @@ field of the shader data, set through `Render::Backend`.
 | `SeamlessPortal_SettleSkylighting()` | The player walked out of a doorway: for the next 16 probe updates, Skylighting takes each probe at full confidence from its first sample (`SkylightingSettings.SeamlessSettle`, `UpdateProbesCS.hlsl`; on Open Shaders 2.29.0 for 32 updates, averaged onto the open sky counted as two samples: a sample is one random direction for a quarter of the grid, and a blocked first one alone turned that quarter's shade black for ~9 frames), stored as confident so the usual accumulation carries on. Its probes are kept by position, the player jumps from the interior's coordinates to the street's, and the usual fade-in (a loading screen hides it) lit the street under roofs and porches as if open to the sky for a second or two. |
 | `SeamlessPortal_CameraCut()` | The player was carried through a doorway this frame (SeamlessSkyrim's arrival frame). FSR frame generation starts afresh at this frame's present (`FidelityFX::seamlessCameraCut`: `needsReset` and the frame ID skipped, as the fork's HDR change does), so no frame is made between the last one before the crossing and the first one after. That frame was a smear of the two pictures, seen from neither place: the door pair turns the view (Belethor's: west to south), and frame generation's own flow between the pictures doesn't follow, even with the motion vectors zeroed for the frame. |
 | `SeamlessPortal_GateCrossed()` | Open Shaders 2.29.0 only. In place of `SpaceChanged`, through a gate whose other side was merged and stays: only `ShadowCasterManager::DrainSessionReset` and IBL's hold and fade (`seamlessSpaceChanged`; here also from outdoors to outdoors). The sky and the surroundings are the same; with the environment thrown away, shade was ~40% darker for 6-8 frames. IBL's sky term does differ: it comes from the reflections cubemap, which shows the worldspace's own distant land (Markarth's all in shade, Tamriel's round its gate sunlit: the city's shade a third darker inside, as in the unmodded game), and without the fade it changed over the six frames that draw the faces. Here and in `SpaceChanged` the engine's reflections cubemap keeps its picture until the faces are drawn anew (`WaterReflectionCubemapFix::seamlessKeep`): Open Shaders clears it when the worldspace changes, and a gate's metal leaf, which mirrors the sky, was black for those six frames. |
-| `SeamlessPortal_SpaceChanged()` | The player was carried into another space without a loading screen (called after the teleport, before the first frame there). What a loading screen's close resets is reset: Dynamic Cubemaps' capture (`resetCapture`, and at once `capturesSinceReset` and the capture under way, `nextTask`, as on a jump in game time: `IBL::Prepass` runs before the capture that resets the count, and with the indoor count it let go of the hold in its first frame; on the first walk out of a session the street then had no ambient at all for ~10 frames, IBL drawn from a reflections cubemap never drawn outdoors), IBL's reflection radiance faces. Walking out of an interior, IBL keeps the light the street had through the doorway (`IBL::seamlessHold`: `outdoorIBLTexture`, or IBL off after loading a game indoors, when there is none) until the environment cubemap has been captured outdoors twice (`DynamicCubemaps::capturesSinceReset`) and the reflections' six faces once, at most 60 frames, and doesn't copy into `outdoorIBLTexture` meanwhile. Community Shaders 2.0 and Bottled Shaders have no reflection radiance capture: only the environment cubemap is waited for. Community Shaders 1.9.1 keeps no `outdoorIBLTexture` (IBL's own textures still hold the last outdoor IBL on walking out): `Prepass` only binds them meanwhile. It has no radiance capture either: it waits for the engine's reflections cubemap to have drawn its six faces (`IBL::seamlessReflectionFaces`, from the `BSCubeMapCamera::RenderCubemap` hook), at most 300 frames. The engine starts them 13 to over 60 frames after the walk out, and IBL worked out before that had no sky term: the street under the porches black (Azurite's `DALCMode` 0). On 1.9.1, from outdoors to outdoors (a city's gate) the capture is kept (`DynamicCubemaps::capturedInterior`): reset, it held only the street ahead, and the city got darker over the next frames than it was through the gate. Both cubemaps held the interior for the first frames outdoors: the street and the weapon in the player's hand dark for ~5 frames, then blue. |
+| `SeamlessPortal_SpaceChanged()` | The player was carried into another space without a loading screen (called after the teleport, before the first frame there). What a loading screen's close resets is reset: Dynamic Cubemaps' capture (`resetCapture`, and at once `capturesSinceReset` and the capture under way, `nextTask`, as on a jump in game time: `IBL::Prepass` runs before the capture that resets the count, and with the indoor count it let go of the hold in its first frame; on the first walk out of a session the street then had no ambient at all for ~10 frames, IBL drawn from a reflections cubemap never drawn outdoors), IBL's reflection radiance faces, on 2.1.5 the kept sun cascades (`ShadowCascadeCacheFix::Invalidate`). Walking out of an interior, IBL keeps the light the street had through the doorway (`IBL::seamlessHold`: `outdoorIBLTexture`, or IBL off after loading a game indoors, when there is none) until the environment cubemap has been captured outdoors twice (`DynamicCubemaps::capturesSinceReset`) and the reflections' six faces once, at most 60 frames, and doesn't copy into `outdoorIBLTexture` meanwhile. Community Shaders 2.0 and Bottled Shaders have no reflection radiance capture: only the environment cubemap is waited for. Community Shaders 1.9.1 keeps no `outdoorIBLTexture` (IBL's own textures still hold the last outdoor IBL on walking out): `Prepass` only binds them meanwhile. It has no radiance capture either: it waits for the engine's reflections cubemap to have drawn its six faces (`IBL::seamlessReflectionFaces`, from the `BSCubeMapCamera::RenderCubemap` hook), at most 300 frames. The engine starts them 13 to over 60 frames after the walk out, and IBL worked out before that had no sky term: the street under the porches black (Azurite's `DALCMode` 0). On 1.9.1, from outdoors to outdoors (a city's gate) the capture is kept (`DynamicCubemaps::capturedInterior`): reset, it held only the street ahead, and the city got darker over the next frames than it was through the gate. Both cubemaps held the interior for the first frames outdoors: the street and the weapon in the player's hand dark for ~5 frames, then blue. |
 | `bool SeamlessPortal_FirstFrameRight()` | Open Shaders 2.29.0 only: the first frame drawn in a new space is lit as the next ones ("The first frame" below), and SeamlessSkyrim doesn't show the one before the crossing in its place. False with Physical Sky on, whose first frame hasn't been looked at. |
 | `bool SeamlessPortal_OutdoorSunDirection(float hour, const float[3] vanillaSunPosition, float[3] towardSun)` | The street merged into an interior: the direction toward the sun outdoors at `hour`, as Sky Sync turns it (`SkySync::OutdoorSunDirection`, which repeats `Update`'s windows, the alternate sun path and `ShadowFader`'s elevation clamp without the dusk heading lock). Indoors the sky updates no sun, so SeamlessSkyrim computes vanilla's sun position itself and asks this for the light outdoors would have (`OutdoorSunDirection` in `PortalRender.cpp`). False when Sky Sync is off or doesn't place the sun (night); SeamlessSkyrim then uses vanilla's light direction, which by day is about 13 degrees flatter than Sky Sync's. |
 | `bool SeamlessPortal_StreetSunlight(float altitude, float[3] sunlight)` | The street merged into an interior: the weather's sunlight in `sunlight` turned into what Sky Sync gives the street outdoors (`SkySync::SeamlessStreetSunlight`: the moon's night colour under the horizon, the horizon dim, the caster fade; no lightning). On 2.0 and Bottled Shaders, with Physical Sky's colours (`workingLightColors`), theirs as `ApplyLightColor` blends them, turned into the game's as `SeamlessPortal_GameLightColor` does; on 1.9.1 only the dim. `altitude`: the street's height above its water at the door, for Open Shaders' horizon dip (unused elsewhere). Sky Sync keeps running indoors while Interior Sun's `seamlessSun` is on (`seamlessStreet`), updating its fades without touching the sky, the sun or the room's light. Without it the street seen from a room at 19:30 had the weather's sunset orange (0.91, 0.47, 0.22) while outside the moon's (0.04, 0.04, 0.07) lit it. False when Sky Sync is off: the weather's colour stays. |
