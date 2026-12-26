@@ -18,6 +18,7 @@
   covering them.
 - No missing gatehouse or road behind a city gate after a loading screen.
 - No leap of the view in first person, and no flash on your character in third person, at a door.
+- No flash of light on Pinewatch's walls right after walking in (Open Shaders).
 - Shorter hitch at city gates (without Community Shaders, and with Open Shaders).
 - No hitch the first time you come near a door (without Community Shaders).
 - No grass from outside standing on the floor of a room seen through its open door (without Community

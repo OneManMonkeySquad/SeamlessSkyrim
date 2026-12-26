@@ -222,6 +222,10 @@ Shaders. Where it differs from 2.0:
     `SeamlessPortal_SpaceChanged`: the scheduler does a pending reset and skips its pass.
   - `SeamlessPortal_SpaceChanged` runs `InteriorSun::EarlyPrepass`, which says whether the room has
     sun; its turn is after the frame's shadow maps are culled.
+  - `ShadowCasterManager` fades a light's first shadow in over 0.25 s, for a light the player already
+    sees without one. Not for as many frames after a session reset as there are shadow slots
+    (`s_sessionResetFrame` in `AdmitRedraw`): with no loading screen over it, Pinewatch's lights shone
+    through the walls for that long.
   - `Deferred::EarlyPrepasses` clears the engine's current depth target, or the first volumetric
     lighting of a session binds the cascades as a target again (ENGINE.md, Crossing).
 - Physical Sky (since 2.29) and `SeamlessPortal_SetStreetSky`: as in 2.0. Its sunlight
