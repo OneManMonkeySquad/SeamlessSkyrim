@@ -66,6 +66,9 @@ namespace Render::Backend
 	// nullptr: lit like the world. a_sunScale: the image space's sunlight scale the engine would
 	// multiply the directional colour by (the street's; 1 for a room).
 	void SetMergedLighting(int a_room, const float* a_lighting, float a_sunScale);
+	// What the fork's shaders multiply all lights on a_room's shapes by: that scale, 1 for a room lit
+	// like the world.
+	[[nodiscard]] float LightScale(int a_room);
 	// A merged space's own fog (near, far, power, most it covers, near colour, far colour): the
 	// street merged into an interior the weather's, a room its cell's. nullptr: fogged like the
 	// world. The native backend: room 0 only.

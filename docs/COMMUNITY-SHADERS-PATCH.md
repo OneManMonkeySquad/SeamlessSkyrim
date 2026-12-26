@@ -366,7 +366,9 @@ scene that room's lights are in: rooms merged at once stand in the same place in
 coordinates and each has its own scene, while only one can be registered in `State` slot 3).
 Open Shaders 2.29.0 also asks `bool SeamlessPortal_MergedGrass(const BSGeometry*)` (the pointer is only
 compared: the shape may be gone) and `bool SeamlessPortal_CityGrass()` (about the shape the calling
-thread is making).
+thread is making). All ask `BSLight* SeamlessPortal_PlayerLight(int room, int index, float* brightness)`
+(the lights the player carries, null after the last; `brightness` undoes the room's light scale, which
+the shaders put on all its lights).
 
 Changes by file:
 
@@ -385,6 +387,10 @@ Changes by file:
     shape is in is read from the room bits `UpdateLightingShaderPermutation` set for the same pass
     just before (`ExtraShaderDescriptors::SeamlessRoom`), and its lights come from the scene
     `SeamlessPortal_MergedRoomScene` names (slot 3 if the plugin doesn't export it).
+  - A merged room's lights include the player's torch or light spell (`SeamlessPortal_PlayerLight`),
+    converted as `UpdateLights` does for the player's own side: the colour override differs by base
+    (Open Shaders `ApplyPointLightColorOverrides` and the placed light setting, the others
+    `effects11`). In C++ only, no shader change. Not in Open Shaders 2.23.
   - The lights read are held for the frame (`seamlessHeldLights`) and let go in `Reset`, at its end.
     Let go at the next frame's first use, after its cull, they were destroyed while still in the
     passes built: a crash walking out of a house (ENGINE.md, Light scenes).

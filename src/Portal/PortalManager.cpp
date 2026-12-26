@@ -6052,7 +6052,7 @@ namespace Portal::Manager
 	{
 		Portal::Preload::BeforeView();
 		playerLights.clear();
-		if (roomsBySlot[0]) {
+		if (std::ranges::any_of(roomsBySlot, std::identity{})) {
 			auto*       player = RE::PlayerCharacter::GetSingleton();
 			const auto& lights = RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0]->GetRuntimeData();
 			const auto  collect = [&](const auto& a_lights) {
@@ -6617,6 +6617,16 @@ extern "C" __declspec(dllexport) bool SeamlessPortal_CityGrass()
 extern "C" __declspec(dllexport) RE::ShadowSceneNode* SeamlessPortal_MergedRoomScene(int a_slot)
 {
 	return Portal::Manager::MergedRoomScene(a_slot);
+}
+
+// Asked by the fork's Light Limit Fix with a merged room's lights: the a_index'th light the player
+// carries, null after the last. They are as bright in the room as around the player: a_brightness
+// undoes the scale the shaders put on all of the room's lights.
+extern "C" __declspec(dllexport) RE::BSLight* SeamlessPortal_PlayerLight(int a_room, int a_index, float* a_brightness)
+{
+	const auto& lights = Portal::Manager::PlayerLights();
+	*a_brightness = 1.0f / ::Render::Backend::LightScale(a_room);
+	return a_index < static_cast<int>(lights.size()) ? lights[a_index].get() : nullptr;
 }
 
 namespace

@@ -13,8 +13,7 @@
 - **A city gate looks the same before and after you walk through it**: sun and shadows, haze, brightness,
   mountains, trees and grass (without Community Shaders, and with Open Shaders).
 - Torches, fires and candles keep burning as you walk through a door, instead of starting anew.
-- A torch or light spell in your hand lights the other side of a doorway too (without Community
-  Shaders).
+- A torch or light spell lights the other side of a doorway too.
 - The skills menu and the inventory show properly when opened close to an open door, instead of the world
   covering them.
 - No missing gatehouse or road behind a city gate after a loading screen.

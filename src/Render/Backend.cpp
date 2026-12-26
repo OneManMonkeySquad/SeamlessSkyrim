@@ -437,6 +437,12 @@ namespace Render::Backend
 		}
 	}
 
+	float LightScale(int a_room)
+	{
+		const auto& room = state.rooms[a_room];
+		return room.hasLighting ? room.lighting[18] : 1.0f;
+	}
+
 	void SetMergedFog(int a_room, const float* a_fog)
 	{
 		if (kind == Kind::kCommunityShaders && a_room >= 0 && a_room < MergedRooms()) {
