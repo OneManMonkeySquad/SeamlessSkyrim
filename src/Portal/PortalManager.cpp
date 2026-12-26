@@ -2104,8 +2104,9 @@ namespace
 	// the engine switches when the player changes space. Through an open doorway that is a jump:
 	// the room seen from the porch is drawn with the outdoor one, and darkens at once on walking
 	// in. Instead the two are blended by where the camera is relative to the doorway, on both
-	// sides of the crossing, through the manager's override.
+	// sides of the crossing, through the manager's override (ImageSpaceReadHook).
 	RE::ImageSpaceBaseData toneBlend;
+	bool                   toneOn = false;
 	// The outdoors' as the engine last had it, with the weather and the hour it was taken in: it
 	// holds for those. Kept for good, a save loaded indoors at night after a noon outdoors blended
 	// the doorway with noon's, and lit the street seen from the room by noon's sun.
@@ -2121,11 +2122,30 @@ namespace
 
 	void ClearTone()
 	{
-		auto* manager = RE::ImageSpaceManager::GetSingleton();
-		if (manager && manager->GetRuntimeData().overrideBaseData == &toneBlend) {
-			manager->GetRuntimeData().overrideBaseData = nullptr;
-		}
+		toneOn = false;
 	}
+
+	// The world's image space is read once a frame, the override if there is one. Ours is there for
+	// that read only: a menu with a scene of its own (ID 52727) takes any override it finds for one
+	// the menu has set, and tone maps its picture with it. Near an open door the skills menu was left
+	// without its sky and most of its constellations.
+	struct ImageSpaceReadHook
+	{
+		static constexpr std::array<std::uint8_t, 6> kEntry{ 0x40, 0x57, 0x48, 0x83, 0xEC, 0x30 };  // push rdi; sub rsp, 0x30
+
+		static void Thunk(RE::ImageSpaceManager* a_manager)
+		{
+			auto& current = a_manager->GetRuntimeData().overrideBaseData;
+			if (!toneOn || current) {  // someone else's goes first (a menu, a script, the console)
+				original(a_manager);
+				return;
+			}
+			current = &toneBlend;
+			original(a_manager);
+			current = nullptr;
+		}
+		static inline void (*original)(RE::ImageSpaceManager*) = nullptr;
+	};
 
 	// The outdoors' image space before the player has been outdoors in this session (loaded indoors):
 	// the current weather's for this part of the day. Without it the first walk outdoors had no blend
@@ -2179,10 +2199,7 @@ namespace
 			return;
 		}
 		auto&      runtime = manager->GetRuntimeData();
-		const bool ours = runtime.overrideBaseData == &toneBlend;
-		if (runtime.overrideBaseData && !ours) {
-			return;  // someone else's override (a script, the console)
-		}
+		const bool ours = toneOn;
 		const bool inside = a_here->IsInteriorCell();
 		// Each side's own settings, as the engine has them beneath our override.
 		// The outdoors' own only once the player has been out a while: taken in the first frames of the
@@ -2252,7 +2269,7 @@ namespace
 					blend[i] = from[i] + (to[i] - from[i]) * t;
 				}
 			}
-			runtime.overrideBaseData = &toneBlend;
+			toneOn = true;
 			return;
 		}
 		const auto* indoors = inside ? hereData : CellImageSpace(a_behindDoor);
@@ -2275,7 +2292,7 @@ namespace
 					toneBlend = *runtime.currentBaseData;
 				}
 				toneBlend.hdr.eyeAdaptSpeed = kSnapSpeed;
-				runtime.overrideBaseData = &toneBlend;
+				toneOn = true;
 				return;
 			}
 			ClearTone();
@@ -2300,7 +2317,7 @@ namespace
 		if (snapAdapt) {
 			toneBlend.hdr.eyeAdaptSpeed = kSnapSpeed;
 		}
-		runtime.overrideBaseData = &toneBlend;
+		toneOn = true;
 	}
 
 	RE::NiPoint3 CameraPosition()
@@ -3381,6 +3398,7 @@ namespace Portal::Manager
 		Portal::ParticleTravel::Install();
 		Portal::StreetLOD::Install();
 		Portal::StreetGrass::Install();
+		Hooks::AtEntry(ImageSpaceReadHook::original, REL::RelocationID(99036, 105687), ImageSpaceReadHook::kEntry, ImageSpaceReadHook::Thunk, "portal: the world's image space");
 		REL::Relocation<std::uintptr_t> atmosphere{ RE::VTABLE_Atmosphere[0] };
 		Hooks::RequireVfunc(atmosphere.address(), 3, REL::RelocationID(25604, 26143), "portal: the atmosphere's update");
 		Hooks::RedirectVfunc(SkyBelowDomeHook::func, atmosphere.address(), 3, SkyBelowDomeHook::Thunk);
@@ -4683,8 +4701,7 @@ namespace Portal::Manager
 
 	bool ToneBlendOn()
 	{
-		auto* manager = RE::ImageSpaceManager::GetSingleton();
-		return manager && manager->GetRuntimeData().overrideBaseData == &toneBlend;
+		return toneOn;
 	}
 
 	std::optional<Active> ActivePortal()
@@ -6426,7 +6443,7 @@ namespace Portal::Manager
 					 return a_data ? json(std::vector<float>(values, values + offsetof(RE::ImageSpaceBaseData, depthOfField) / sizeof(float))) : json(nullptr);
 				 };
 				 const auto& runtime = RE::ImageSpaceManager::GetSingleton()->GetRuntimeData();
-				 return json{ { "blending", runtime.overrideBaseData == &toneBlend }, { "blend", floats(&toneBlend) }, { "indoors", floats(toneIndoorsCell ? &toneIndoors : nullptr) },
+				 return json{ { "blending", toneOn }, { "blend", floats(&toneBlend) }, { "indoors", floats(toneIndoorsCell ? &toneIndoors : nullptr) },
 					 // At the main menu the player is in no cell, which the outdoors' asks for.
 					 { "outdoors", floats(RE::PlayerCharacter::GetSingleton()->GetParentCell() ? OutdoorImageSpace() : nullptr) }, { "engine", floats(runtime.currentBaseData) } };
 			 }() },

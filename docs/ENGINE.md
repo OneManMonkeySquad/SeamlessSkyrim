@@ -1309,6 +1309,11 @@ the end. These were expensive to find. Add new ones in the same change that need
   mode) with Helios it is Helios's indoor weather's, not the cell's (sunlight scale 0.0001, the
   cell's 1); in Belethor's it is the cell's. The sunlight scale multiplies the directional light of
   the space the player is in, nothing else.
+  - The override, else the current one, is copied into the manager's data once a frame (ID 105687, SE
+    99036), which the world's tone mapping then uses. The menus' 3D (ID 52727) takes an override that
+    is set for the menu's own and tone maps its picture with it: an override for the world must be there
+    for that copy only (`ImageSpaceReadHook`). Left set, the skills menu had no sky and the inventory
+    wasn't drawn at all.
 - **Weather sounds** play in full and dome-only mode only, through the whole space.
   `Sky::SetMode` drops the sky's sounds (ID 26290, a hard stop) and builds the current and last
   weather's again (ID 26264, flags 0x80A, 0xA for thunder; `Sky::skySoundList`, entries of 0x28:

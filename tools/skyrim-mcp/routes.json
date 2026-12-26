@@ -684,6 +684,30 @@
       }
     ]
   },
+  "belethors-doorway-menus": {
+    "note": "Inside Belethor's, 37 units from the open front door, where the two spaces' image spaces are blended (from ~130 units on). Then press_key 0x35 (skills) or i (inventory). Was: the world covered the skills menu's sky and constellations, and the inventory wasn't drawn.",
+    "steps": [
+      {
+        "load": "SeamlessTestBelethors"
+      },
+      {
+        "wait": 7
+      },
+      {
+        "move": [
+          0,
+          -600,
+          68
+        ]
+      },
+      {
+        "heading": 180
+      },
+      {
+        "wait": 2
+      }
+    ]
+  },
   "belethors-dropped-item-out-and-in": {
     "note": "Belethor's: an iron dagger placed at the player's feet, walk out through the portal and back in, stand where it was dropped. It must still be there with its FF form ID (refs_near). Was: its form ID cleared (00000000) on walking back in, lost on saving: releasing the merged room gave the loose items back their physics before moving the room back from the street, and the engine took them for fallen out of the world (user/tester, 2026-11-24).",
     "steps": [
