@@ -8,6 +8,12 @@ struct IDXGISwapChain;
 namespace Portal
 {
 	class RemoteCell;
+
+	// An exterior cell's place in its worldspace's grid.
+	struct GridPlace
+	{
+		std::int32_t x, y;
+	};
 }
 
 namespace Portal::Manager
@@ -256,6 +262,10 @@ namespace Portal::Manager
 	[[nodiscard]] RE::NiNode* DistantLand();
 	// How many cells round a gate's far door its side is shown with (RemoteCell::Attach).
 	[[nodiscard]] int GateRadius(const Active& a_portal);
+	// The place in the grid both sides of a merged gate have their cells around, the same seen from
+	// either: Solitude's two gates stand in neighbouring cells, and with each side around its own gate the
+	// view back lacked a row at every crossing, and wasn't there until it was read (0.3 s). nullopt: not merged.
+	[[nodiscard]] std::optional<Portal::GridPlace> GateCentre(const Active& a_portal);
 	// A city gate whose other side is merged into the player's outdoors, not drawn by the portal pass.
 	[[nodiscard]] bool MergesGate(const Active& a_portal);
 

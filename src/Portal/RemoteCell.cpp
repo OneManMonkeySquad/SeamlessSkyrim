@@ -295,10 +295,9 @@ namespace Portal
 		// One of the cells kept round the gate walked through (RemoteCell::keepGateSide).
 		bool OnGateSide(const RE::TESWorldSpace* a_world, std::int32_t a_x, std::int32_t a_y)
 		{
-			auto* gate = RemoteCell::keepGateSide;
-			const auto* at = gate ? gate->GetCoordinates() : nullptr;
-			return at && a_world == gate->GetRuntimeData().worldSpace && std::abs(a_x - at->cellX) <= RemoteCell::keepGateRadius &&
-			       std::abs(a_y - at->cellY) <= RemoteCell::keepGateRadius;
+			const auto* gate = RemoteCell::keepGateSide;
+			return gate && a_world == gate->GetRuntimeData().worldSpace && std::abs(a_x - RemoteCell::keepGateCentre.x) <= RemoteCell::keepGateRadius &&
+			       std::abs(a_y - RemoteCell::keepGateCentre.y) <= RemoteCell::keepGateRadius;
 		}
 
 		bool OnGateSide(RE::TESObjectCELL* a_cell)
@@ -788,7 +787,16 @@ namespace Portal
 		}
 	}
 
-	bool RemoteCell::Read(RE::TESObjectCELL* a_cell, int a_radius)
+	namespace
+	{
+		GridPlace PlaceOf(RE::TESObjectCELL* a_cell)
+		{
+			const auto* at = a_cell->GetCoordinates();
+			return { at->cellX, at->cellY };
+		}
+	}
+
+	bool RemoteCell::Read(RE::TESObjectCELL* a_cell, int a_radius, std::optional<GridPlace> a_centre)
 	{
 		if (a_cell->IsInteriorCell()) {
 			// Being read on the cell loader's thread (Preload): attached once that is done, and its
@@ -804,10 +812,10 @@ namespace Portal
 		}
 		const int   side = 2 * a_radius + 1;
 		auto*       world = a_cell->GetRuntimeData().worldSpace;
-		const auto* coordinates = a_cell->GetCoordinates();
+		const auto  around = a_centre.value_or(PlaceOf(a_cell));
 		while (next < side * side) {
 			const auto started = std::chrono::steady_clock::now();
-			if (auto* cell = CellAt(world, coordinates->cellX + next % side - a_radius, coordinates->cellY + next / side - a_radius)) {
+			if (auto* cell = CellAt(world, around.x + next % side - a_radius, around.y + next / side - a_radius)) {
 				ReadDeletedLargeRefs(cell);
 			}
 			++next;
@@ -820,7 +828,7 @@ namespace Portal
 		return true;
 	}
 
-	bool RemoteCell::Attach(RE::TESObjectCELL* a_cell, bool a_toMerge, bool a_show, int a_radius)
+	bool RemoteCell::Attach(RE::TESObjectCELL* a_cell, bool a_toMerge, bool a_show, int a_radius, std::optional<GridPlace> a_centre)
 	{
 		if (!cells.empty() || !Attachable(a_cell)) {
 			return false;
@@ -869,12 +877,13 @@ namespace Portal
 			auto* world = a_cell->GetRuntimeData().worldSpace;
 			auto* coordinates = a_cell->GetCoordinates();
 			if (world && coordinates) {
+				centre = a_centre.value_or(PlaceOf(a_cell));
 				for (int dy = -a_radius; dy <= a_radius; ++dy) {
 					for (int dx = -a_radius; dx <= a_radius; ++dx) {
-						if (!dx && !dy) {
+						const auto x = static_cast<std::int16_t>(centre.x + dx), y = static_cast<std::int16_t>(centre.y + dy);
+						if (x == coordinates->cellX && y == coordinates->cellY) {
 							continue;
 						}
-						const auto x = static_cast<std::int16_t>(coordinates->cellX + dx), y = static_cast<std::int16_t>(coordinates->cellY + dy);
 						// Beyond the nine only what is attached already (keepGateSide), the rest one a
 						// frame (Update): all in one frame they were most of a hitch at the gate.
 						const bool kept = std::ranges::any_of(keptGrid, [&](RE::TESObjectCELL* a_kept) {
@@ -925,11 +934,10 @@ namespace Portal
 		// of 150-180 ms, a fifth of it reading the cells beyond the nine shown from the files.
 		prewarmModel = !a_cell->IsInteriorCell();
 		if (prewarmModel) {
-			const auto* coordinates = a_cell->GetCoordinates();
-			const int   radius = GridRadius();
+			const int radius = GridRadius();
 			for (int dy = -radius; dy <= radius; ++dy) {
 				for (int dx = -radius; dx <= radius; ++dx) {
-					prewarmCells.emplace_back(static_cast<std::int16_t>(coordinates->cellX + dx), static_cast<std::int16_t>(coordinates->cellY + dy));
+					prewarmCells.emplace_back(static_cast<std::int16_t>(centre.x + dx), static_cast<std::int16_t>(centre.y + dy));
 				}
 			}
 		}
@@ -1128,6 +1136,11 @@ namespace Portal
 		if (passageCleared.size() != clearedBefore) {
 			logger::info("portal: {} body(ies) of {} kept out of the gate's passage", passageCleared.size(), Probe::DescribeCell(cells.front()));
 		}
+	}
+
+	void RemoteCell::ForgetPassage()
+	{
+		passageCleared.clear();
 	}
 
 	void RemoteCell::RestorePassage()
@@ -3377,6 +3390,20 @@ namespace Portal
 
 	namespace
 	{
+		struct ArrivalGridHook
+		{
+			static std::uint32_t Thunk(RE::TES* a_tes, const RE::NiPoint3* a_player, bool a_arg3)
+			{
+				if (!RemoteCell::arrivalCentre) {
+					return func(a_tes, a_player, a_arg3);
+				}
+				constexpr float   kCell = 4096.0f;
+				const RE::NiPoint3 middle{ (static_cast<float>(RemoteCell::arrivalCentre->x) + 0.5f) * kCell, (static_cast<float>(RemoteCell::arrivalCentre->y) + 0.5f) * kCell, a_player->z };
+				return func(a_tes, &middle, a_arg3);
+			}
+			static inline REL::Relocation<decltype(Thunk)> func;
+		};
+
 		struct GridReadyHook
 		{
 			static bool Thunk(void* a_grid)
@@ -3682,6 +3709,9 @@ namespace Portal
 		REL::Relocation<std::uintptr_t> site{ REL::RelocationID(13172, 13317), REL::Relocate(0x104, 0xF4) };
 		Hooks::RequireCall(site.address(), REL::RelocationID(15716, 15951), "portal: grid ready check");
 		Hooks::RedirectCall(GridReadyHook::func, site.address(), GridReadyHook::Thunk);
+		REL::Relocation<std::uintptr_t> arrivalGrid{ REL::RelocationID(13172, 13317), REL::Relocate(0x30D, 0x3BA) };
+		Hooks::RequireCall(arrivalGrid.address(), REL::RelocationID(13148, 13288), "portal: the grid of an arrival outdoors");
+		Hooks::RedirectCall(ArrivalGridHook::func, arrivalGrid.address(), ArrivalGridHook::Thunk);
 		REL::Relocation<std::uintptr_t> gridAttach{ REL::RelocationID(13276, 13427), REL::Relocate(0x153, 0x13A) };
 		Hooks::RequireCall(gridAttach.address(), REL::RelocationID(15727, 15962), "portal: attach of a grid set up anew");
 		Hooks::RedirectCall(GridAttachHook::func, gridAttach.address(), GridAttachHook::Thunk);

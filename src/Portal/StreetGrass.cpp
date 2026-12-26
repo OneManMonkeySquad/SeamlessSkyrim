@@ -188,7 +188,8 @@ namespace
 			// Asked here, not where the job begins: it may have been called off and its cell be gone. By now
 			// the engine has seen that it wasn't and holds the cell's lock, for which a detach waits.
 			// The files of grass made ahead are written with the engine's IDs.
-			if (!adding->GetRuntimeData().worldSpace->parentWorld || a_manager->generateGrassDataFiles) {
+			city = adding->GetRuntimeData().worldSpace->parentWorld && !a_manager->generateGrassDataFiles;
+			if (!city) {
 				return shape(a_manager, a_kind, a_blockX, a_blockY, a_id, a_model);
 			}
 			const auto kind = std::exchange(a_kind->grassFormID, CityKind(a_kind->grassFormID));
@@ -200,6 +201,7 @@ namespace
 		static inline decltype(&Cell)  cell = nullptr;
 		static inline decltype(&Shape) shape = nullptr;
 		static inline thread_local RE::TESObjectCELL* adding = nullptr;  // the cell whose grass this thread's job adds
+		static inline thread_local bool               city = false;
 	};
 }
 
@@ -283,6 +285,16 @@ namespace Portal::StreetGrass
 	bool IsMerged(const RE::BSGeometry* a_shape)
 	{
 		return gate ? MovedBy(a_shape) != nullptr : shown && IsGrass(a_shape);
+	}
+
+	bool IsMergedGrass(const RE::BSGeometry* a_shape)
+	{
+		return gate ? MovedBy(a_shape) != nullptr : shown.has_value();
+	}
+
+	bool MadeForCity()
+	{
+		return CityGrassHook::city;
 	}
 
 	bool GateShown()

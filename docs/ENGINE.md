@@ -391,7 +391,9 @@ the end. These were expensive to find. Add new ones in the same change that need
   player is 4096 units from the middle of its middle cell, and not while cells load. A teleport centres
   it on the arrival's cell. So walking up to a gate, the grid was a row behind, and trees and fences
   6000-10000 units off changed at the crossing (`GridMoveHook`). A city's gates stand in the same cell
-  on both sides, except Solitude's main gate (a column apart).
+  on both sides, except Solitude's main gate (a column apart): merged, both sides take one common
+  middle (`GateCentre`). On arrival outdoors the grid is set up from ID 13317 + 0x3BA (SE 13172 +
+  0x30D), not from `Main::Update` (`ArrivalGridHook`).
 - **The first-person camera trails the head on a spring** (ID 50724; last position +0x30, velocity
   +0x3C, offset +0x48), ~25 units at a run, dropped when the head jumps: the view leapt forward. AE
   also skips it for 4 frames (+0x84). `Travel` carries it over (`Trail`).
@@ -598,6 +600,9 @@ the end. These were expensive to find. Add new ones in the same change that need
   created item (FF id) has its form ID cleared there (ID 36459) and isn't saved. Put a moved cell
   back with its loose items stilled, give them their flags back afterwards, and put a body that
   moved meanwhile back at its item (`Unmerge`).
+- **While a save load begins, the Havok world only queues what is added** (`MoveToWorld`); the bodies go
+  in after their door's 3D has been let go of, and stay there for the session, belonging to nothing
+  (`stray_bodies` lists such). `HoldBodiesForLoad` keeps them out until the load is done.
 - **Moving a loose thing with its 3D into another attached cell:** `MoveTo` (ID 56626) disables a
   non-actor, which frees its 3D, and enables it again (a reload). ID 19799 (ref, interior, worldspace)
   keeps the 3D but ends with `DetachHavok` (vfunc 0x65), the body in no world; the engine uses it
@@ -1046,6 +1051,12 @@ the end. These were expensive to find. Add new ones in the same change that need
   - The occlusion map (ID 26175, from `RenderPlayerView` after the shadow masks) is drawn every
     frame indoors too, from the main view's cull roots, as long as the weather has rain or snow.
     ID 26176 switches it (and clears it once).
+  - What is drawn into it is asked per shape: `BSShaderProperty` vfunc 0x2D
+    (`GetRenderPasses_Occlusion`), where a null list means not drawn (the base class's answer).
+    Community Shaders' Skylighting fills its map of the sky through the same function. With a gate's
+    two sides in one scene each covers the other: a worldspace has its own copy of the ground round
+    its gates (Whiterun's 60 units above Tamriel's as merged), and with Skylighting the land beyond
+    had no ambient light (`SkyCoverHook`).
   - The update makes the shape anew (the old one becomes `lastPrecip`) only when `Sky::flags` bit 0
     or 1 is set; `ForceWeather` (ID 26243) sets 1. Its `ResetWeather` (ID 26242) first takes both
     shapes away (ID 26180). The shape comes from `currentWeather->precipitationData` (MNAM): none, no shape.
@@ -1356,10 +1367,10 @@ the end. These were expensive to find. Add new ones in the same change that need
   the emitters with their owners.
 - **`ShadowSceneNode::particleNodes`** (+0x1C8) is only a queue: the light update (ID 106335)
   pairs each new particle node with lights and empties it every frame. It doesn't animate.
-- **Particles live in world coordinates** (`isWorldspace`): their system moved, they stay. To move
-  them (`ParticleTravel`): positions (`NiPSysData` +0x30); a strip system's trail points too
+- **Particles live in world coordinates** (`isWorldspace`), divided by their system's world scale: their
+  system moved, they stay. To move them (`ParticleTravel`): positions (`NiPSysData` +0x30); a strip system's trail points too
   (`stripData` +0xA8, a ring per particle); the inherited velocity's last position (+0x38 of ID 75540's
-  modifier). Births (`AddParticle`, slot 0x29, one less than CommonLib's comment) come in a job of their
+  modifier; not divided). Births (`AddParticle`, slot 0x29, one less than CommonLib's comment) come in a job of their
   own, before or after the system's update of the same frame.
 - **`BGSTerrainManager` layout:**
   - `updateNodes` are the level-32 nodes.

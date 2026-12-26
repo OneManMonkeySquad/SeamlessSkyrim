@@ -35,8 +35,10 @@ namespace
 		void (*settleSkylighting)() = nullptr;
 		void (*cameraCut)() = nullptr;
 		void (*spaceChanged)() = nullptr;
+		void (*gateCrossed)() = nullptr;
 		bool (*firstFrameRight)() = nullptr;
 		void (*setPortalShadows)(RE::BSShadowDirectionalLight*, void*, void*) = nullptr;
+		void (*setMergedSun)(RE::BSShadowDirectionalLight*, void*, void*) = nullptr;
 		void (*setPortalWorldspace)(RE::TESWorldSpace*) = nullptr;
 		void (*setPortalCamera)(float, float) = nullptr;
 		void (*beginPass)(RE::NiDirectionalLight*, bool) = nullptr;
@@ -65,8 +67,10 @@ namespace
 		Find(a_module, "SeamlessPortal_SettleSkylighting", fork.settleSkylighting);
 		Find(a_module, "SeamlessPortal_CameraCut", fork.cameraCut);
 		Find(a_module, "SeamlessPortal_SpaceChanged", fork.spaceChanged);
+		Find(a_module, "SeamlessPortal_GateCrossed", fork.gateCrossed);
 		Find(a_module, "SeamlessPortal_FirstFrameRight", fork.firstFrameRight);
 		Find(a_module, "SeamlessPortal_SetPortalShadows", fork.setPortalShadows);
+		Find(a_module, "SeamlessPortal_SetMergedSun", fork.setMergedSun);
 		Find(a_module, "SeamlessPortal_SetPortalWorldspace", fork.setPortalWorldspace);
 		Find(a_module, "SeamlessPortal_SetPortalCamera", fork.setPortalCamera);
 		Find(a_module, "SeamlessPortal_BeginPass", fork.beginPass);
@@ -507,7 +511,16 @@ namespace Render::Backend
 
 	bool CanMergeGates()
 	{
-		return kind == Kind::kNative && Render::Native::Ready();
+		return kind == Kind::kCommunityShaders ? fork.setMergedSun != nullptr : kind == Kind::kNative && Render::Native::Ready();
+	}
+
+	void SetMergedSun(const Native::MergedSun* a_sun)
+	{
+		if (kind == Kind::kNative) {
+			Render::Native::SetMergedSun(a_sun ? std::optional(*a_sun) : std::nullopt);
+		} else if (fork.setMergedSun) {
+			fork.setMergedSun(a_sun ? a_sun->light : nullptr, a_sun ? a_sun->shadowMaps->depthSRV : nullptr, a_sun ? a_sun->volumetricMaps->depthSRV : nullptr);
+		}
 	}
 
 	bool MergedDoor(int a_room, float (&a_door)[12])
@@ -575,6 +588,13 @@ namespace Render::Backend
 		// Frame generation is Community Shaders' (FSR's): without it every frame is a rendered one.
 		if (kind == Kind::kCommunityShaders && fork.cameraCut) {
 			fork.cameraCut();
+		}
+	}
+
+	void GateCrossed()
+	{
+		if (kind == Kind::kCommunityShaders) {
+			fork.gateCrossed();
 		}
 	}
 

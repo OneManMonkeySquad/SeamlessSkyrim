@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Portal/LightScene.h"
+#include "Portal/PortalManager.h"
 
 // The space behind a portal door, which the player is *not* in, kept alive by the engine under
 // the portal's private root: attached, its NPCs in high process, its lights in the portal light
@@ -56,12 +57,14 @@ namespace Portal
 		// a_toMerge: the cell is merged into the player's space as soon as it is ready, not drawn
 		// through the portal pass. a_show: its light scene is the one drawn (Show) from the start;
 		// otherwise it is kept attached out of sight until shown. a_radius: how many cells around it
-		// come too, outdoors.
-		bool Attach(RE::TESObjectCELL* a_cell, bool a_toMerge = false, bool a_show = true, int a_radius = kNeighbourRadius);
+		// come too, outdoors; a_centre: around this place instead (Manager::GateCentre).
+		bool Attach(RE::TESObjectCELL* a_cell, bool a_toMerge = false, bool a_show = true, int a_radius = kNeighbourRadius, std::optional<GridPlace> a_centre = {});
 		// Called each frame before Attach until it returns true: reads the cells Attach will take
 		// from the plugin files, one a frame. Read in the attach itself they were most of its frame
 		// (the land outside a city gate just walked through: 24 ms of 38).
-		[[nodiscard]] static bool Read(RE::TESObjectCELL* a_cell, int a_radius = kNeighbourRadius);
+		[[nodiscard]] static bool Read(RE::TESObjectCELL* a_cell, int a_radius = kNeighbourRadius, std::optional<GridPlace> a_centre = {});
+		// What the cells attached lie around; outdoors only.
+		[[nodiscard]] GridPlace Centre() const { return centre; }
 		// The worldspace's cell at these coordinates, read from the plugin files if it isn't in memory;
 		// null where the files have none (round a city's edge).
 		[[nodiscard]] static RE::TESObjectCELL* CellAt(RE::TESWorldSpace* a_world, int a_x, int a_y);
@@ -129,6 +132,10 @@ namespace Portal
 		// the gate for ~4 s walking back.
 		static inline RE::TESObjectCELL* keepGateSide = nullptr;
 		static inline int                keepGateRadius = 0;
+		static inline GridPlace          keepGateCentre{};  // what they lie around
+		// Set by the crossing through a merged gate for its teleport: the engine sets the player's grid
+		// up around this place, not the player's, so that the side entered keeps the cells it was shown with.
+		static inline std::optional<GridPlace> arrivalCentre;
 		// The change of worldspace also takes the large references standing outside those cells out of the
 		// world, one body after the other: 24 ms of the frame of walking into Riften. Set by the crossing
 		// for its teleport, they go once the gate doesn't show that side any more (LetGoLargeRefs), as the
@@ -262,6 +269,9 @@ namespace Portal
 		// RestorePassage (Release does it too).
 		void ClearPassage(const RE::NiPoint3& a_center, const RE::NiPoint3& a_inward, float a_halfWidth, float a_halfHeight);
 		void RestorePassage();
+		// Before a load of a save (Doors::HoldBodiesForLoad): not put back, the engine does when it
+		// attaches their cells again.
+		void ForgetPassage();
 		// Per frame while the room's collision is copied: the player and the room's people are in
 		// different Havok worlds and walked through each other. Each gets a stand-in in the other's
 		// world (a copy of one of its body's bones, kept where that bone is, mapped), which the other
@@ -332,6 +342,7 @@ namespace Portal
 		static constexpr float kQuietSecondsRequired = 1.5f;
 		static constexpr float kQuietSecondsPreloaded = 0.0f;  // drawn the frame it is attached
 		float                  quietRequired = kQuietSecondsRequired;
+		GridPlace              centre{};
 
 		static RE::NiAVObject* Cell3D(const RE::TESObjectCELL* a_cell);
 		static bool            Attachable(const RE::TESObjectCELL* a_cell);

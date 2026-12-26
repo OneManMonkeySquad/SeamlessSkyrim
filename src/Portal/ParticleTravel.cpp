@@ -33,6 +33,14 @@ namespace
 		return a_system->GetParticleSystemRuntimeData().pad194;
 	}
 
+	// Particles are kept in world coordinates divided by their system's scale (a brazier placed
+	// enlarged). Kept with them, in four more bytes the engine leaves alone: AddParticle is given only
+	// the data.
+	float& SystemScale(RE::NiPSysData* a_data)
+	{
+		return reinterpret_cast<float&>(a_data->GetParticlesRuntimeData().pad8C);
+	}
+
 	template <class Owner>
 	void TakeThroughMissed(Owner* a_owner, void (*a_carry)(Owner*, const RE::NiTransform&))
 	{
@@ -49,7 +57,8 @@ namespace
 	template <bool Strips>
 	void CarryParticles(RE::NiPSysData* a_data, const RE::NiTransform& a_by)
 	{
-		const auto  move = [&](RE::NiPoint3& a_point) { a_point = a_by * a_point; };
+		const float scale = SystemScale(a_data);
+		const auto  move = [&](RE::NiPoint3& a_point) { a_point = a_by * (a_point * scale) / scale; };
 		const auto  turn = [&](RE::NiPoint3& a_vector) { a_vector = a_by.rotate * a_vector; };
 		const auto& particles = a_data->GetParticlesRuntimeData();
 		const auto& moving = a_data->GetPSysRuntimeData();
@@ -97,6 +106,7 @@ namespace
 		{
 			auto* data = static_cast<RE::NiPSysData*>(a_system->GetParticlesRuntimeData().particleData.get());
 			if (a_system->GetParticleSystemRuntimeData().isWorldspace) {
+				SystemScale(data) = a_system->world.scale;
 				TakeThroughMissed(data, CarryParticles<kStrips>);
 				TakeThroughMissed(a_system, CarryEmitters);
 				TakenThrough(data) = TakenThrough(a_system) = latest;

@@ -27,6 +27,10 @@ namespace Portal::StreetGrass
 	// Grass of the space behind the doorway.
 	[[nodiscard]] bool IsMerged(const RE::BSGeometry* a_shape);
 	[[nodiscard]] bool GateShown();
+	// As IsMerged, of a shape known to be grass, which may be gone already.
+	[[nodiscard]] bool IsMergedGrass(const RE::BSGeometry* a_shape);
+	// Whether the shape this thread's job was given last is a city's own (CityGrassHook).
+	[[nodiscard]] bool MadeForCity();
 
 	// Diagnostics: the cells and how far the engine's job for each has come.
 	[[nodiscard]] nlohmann::json Describe();

@@ -455,11 +455,13 @@ Diagnostics:
     parent, and each node's physics body (flags, motion type, where the physics has it, its
     constraints);
   - `find_nodes {name}`: nodes by name in the world's and the portal's scene;
+  - `stray_bodies`: bodies in the Havok world whose 3D is gone (an obstacle nobody sees); `ray` names
+    what it hit (`object`);
   - `lod_shapes {list?}`: the distant land, objects and trees: how many are hidden, taken for the
     street's, drawn; `shadow_lamps`: the lamps that cast shadows, their colour and maps,
-    and how many each shape's passes were built with; `render_target_file {depth|target, slice,
+    and how many each shape's passes were built with; `render_target_file {depth|target|cubemap, slice,
     path}`: an engine render target, raw (depth 2 the sun's shadow maps, 4 the lamps', target 18 the
-    shadow mask, a channel per `mask` index of `shadow_lamps`);
+    shadow mask, a channel per `mask` index of `shadow_lamps`; cubemap 0 the reflections, a slice a face);
   - `ref_3d` also gives each shape's space for the doorway mask (`room 0..3`, `-1` the player's,
     `unmasked`); `ref_node_cull {ref, name, culled}` hides a reference's nodes by name, to find
     the shape that draws something (a doorway covered black: the far door's unlit box);
@@ -581,6 +583,8 @@ Frame rate:
 - `tools\build.ps1 -Quiet`: errors and the result line only. Don't cut its output short with
   `Select-Object -First`: that ends the pipeline while the compile goes on, and the next build
   fails on the locked PDB.
+- Quit a game that has been through several cities (~19 GB) before compiling a fork: this machine ran
+  out of memory, and the game's main thread stood still for 15 s.
 - What the merged room costs: a profile with `merged_cull {"mode": 3}` and one without, compared
   function by function (the sampler takes the same number of samples per second either way).
 - `sampler_report.py file --own` counts the samples by the path through our own functions they

@@ -19,6 +19,11 @@
 //
 // Chosen once at kDataLoaded, when every SKSE plugin is loaded. [Render] sBackend in
 // SeamlessSkyrim.ini overrides the choice (auto, cs, native, none).
+namespace Render::Native
+{
+	struct MergedSun;
+}
+
 namespace Render::Backend
 {
 	enum class Kind
@@ -86,9 +91,11 @@ namespace Render::Backend
 	// gate stands in the world; 0 when room 0 isn't a gate. Only when CanMaskGate().
 	[[nodiscard]] bool CanMaskGate();
 	// A city gate's other side can be drawn into the player's outdoors, both under one sky: what the
-	// two share (Portal::Manager::IsSharedOutdoors) is left whole. The native backend only: the fork's
-	// shaders tell the two sides apart by the pixel's place, and would cut the distant land.
+	// two share (Portal::Manager::IsSharedOutdoors) is left whole. Of the forks only one that shades
+	// each side by its own sun shadows (SeamlessPortal_SetMergedSun).
 	[[nodiscard]] bool CanMergeGates();
+	// Those of the other side, drawn before the player's view, for this view; nullptr: none.
+	void SetMergedSun(const Native::MergedSun* a_sun);
 	void               SetGatePassage(float a_depth);
 	// What was last set by SetMergedDoor (false: no room in a_room) and SetGatePassage, for what is
 	// drawn outside the backend's shaders (the doorway pictures) to be masked the same way.
@@ -107,6 +114,8 @@ namespace Render::Backend
 	// up over frames for the space they are in starts afresh (the fork's dynamic cubemaps), and IBL
 	// keeps the street's light from inside until it has the outdoors (the fork).
 	void SpaceChanged();
+	// As above, through a city gate whose other side was merged and stays.
+	void GateCrossed();
 	// Whether the first frame drawn in a new space is lit as the ones after it. Without, the frame
 	// before the crossing is shown again in its place (FrameHooks).
 	bool FirstFrameRight();

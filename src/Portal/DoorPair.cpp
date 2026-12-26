@@ -1600,19 +1600,33 @@ namespace Portal::Doors
 			});
 		}
 
-		void ShowBodies(RE::TESObjectREFR* a_door, Shared& a_shared)
+		void PutBack(RE::TESObjectREFR* a_door, const RE::NiAVObject* a_bodiesOf, const std::vector<RE::NiPointer<RE::bhkWorldObject>>& a_bodies)
 		{
 			auto* cell = a_door ? a_door->GetParentCell() : nullptr;
 			auto* world = cell ? cell->GetbhkWorld() : nullptr;
 			// Only into the 3D they came from, still standing in an attached cell: a cell let go in the
 			// meantime has taken its world apart, and a reloaded door has bodies of its own.
-			if (world && a_door->Get3D() == a_shared.bodiesOf.get() && cell->cellState.get() == RE::TESObjectCELL::CellState::kAttached) {
-				for (auto& body : a_shared.removedBodies) {
+			if (world && a_door->Get3D() == a_bodiesOf && cell->cellState.get() == RE::TESObjectCELL::CellState::kAttached) {
+				for (auto& body : a_bodies) {
 					if (!body->GetWorld1()) {
 						body->MoveToWorld(world);
 					}
 				}
 			}
+		}
+
+		// Bodies of passable doors across a load of a save (HoldBodiesForLoad).
+		struct HeldForLoad
+		{
+			RE::FormID                                       door;
+			RE::NiPointer<RE::NiAVObject>                    root;
+			std::vector<RE::NiPointer<RE::bhkWorldObject>>   bodies;
+		};
+		std::vector<HeldForLoad> heldForLoad;
+
+		void ShowBodies(RE::TESObjectREFR* a_door, Shared& a_shared)
+		{
+			PutBack(a_door, a_shared.bodiesOf.get(), a_shared.removedBodies);
 			a_shared.removedBodies.clear();
 			a_shared.bodiesOf.reset();
 		}
@@ -1856,6 +1870,24 @@ namespace Portal::Doors
 		}
 		logger::info("portal: door {:08X} open ({} collision objects, {} shape(s) behind the panel off, {} opener(s){}{})", a_state.door, shared.layers.size(), shared.behindShapes.size(), shared.opens, a_hide ? ", hidden" : "",
 			a_passable ? std::format(", passable: {} bodies out", shared.removedBodies.size()) : "");
+	}
+
+	void HoldBodiesForLoad()
+	{
+		for (auto& [door, shared] : openDoors) {
+			if (!shared.removedBodies.empty()) {
+				heldForLoad.push_back({ door, shared.bodiesOf, std::exchange(shared.removedBodies, {}) });
+			}
+		}
+	}
+
+	void PutBodiesBackAfterLoad()
+	{
+		for (auto& held : heldForLoad) {
+			auto* door = RE::TESForm::LookupByID<RE::TESObjectREFR>(held.door);
+			PutBack(door, held.root.get(), held.bodies);
+		}
+		heldForLoad.clear();
 	}
 
 	void Close(OpenState& a_state)

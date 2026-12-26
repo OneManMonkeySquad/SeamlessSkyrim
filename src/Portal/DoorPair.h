@@ -178,6 +178,12 @@ namespace Portal::Doors
 	};
 	void Open(RE::TESObjectREFR* a_door, OpenState& a_state, bool a_hide, bool a_passable = false, bool a_solid = false);
 	void Close(OpenState& a_state);
+	// Before and after a load of a save: the bodies of passable doors are put back once it is done, into
+	// the doors that still have the same 3D. While a load begins, the Havok world only queues what is
+	// added (ENGINE.md): the engine let go of the door first, and its bodies then stood in the gateway,
+	// seen by nobody, for the rest of the session.
+	void HoldBodiesForLoad();
+	void PutBodiesBackAfterLoad();
 
 	// Main thread: how far open (Swing's a_amount) the door's own animation has it at swing progress
 	// a_t (0 shut .. 1 open; shutting runs it down), opening or shutting, and how long each takes: a door the portal swings moves

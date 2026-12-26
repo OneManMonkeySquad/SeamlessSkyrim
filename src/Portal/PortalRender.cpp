@@ -1721,7 +1721,7 @@ namespace
 
 	void RenderMergedSun()
 	{
-		::Render::Native::SetMergedSun({});
+		::Render::Backend::SetMergedSun(nullptr);
 		const auto cells = Portal::MergedCull::SeenBehindGate();
 		if (cells.empty()) {
 			return;
@@ -1749,7 +1749,8 @@ namespace
 		DrawSunMaps(scene, RE::Main::WorldRootCamera(), MergedSunCasters(cells));
 		sun->light = own;
 		Perf::GpuEnd("gpu merged sun");
-		::Render::Native::SetMergedSun(::Render::Native::MergedSun{ sun, &portalShadowMaps[0], &portalShadowMaps[1], &mergedSunMask, RenderScale() });
+		const ::Render::Native::MergedSun merged{ sun, &portalShadowMaps[0], &portalShadowMaps[1], &mergedSunMask, RenderScale() };
+		::Render::Backend::SetMergedSun(&merged);
 	}
 
 	// Doors standing in the far door's doorway besides the far door itself: a second, ordinary door

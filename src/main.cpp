@@ -2,6 +2,7 @@
 #include "Bridge/Bridge.h"
 #include "Bridge/FrameHooks.h"
 #include "OtherMods.h"
+#include "Portal/DoorPair.h"
 #include "Portal/NpcTravel.h"
 #include "Portal/PortalManager.h"
 #include "Render/Backend.h"
@@ -54,11 +55,13 @@ namespace
 			break;
 		case SKSE::MessagingInterface::kPostLoadGame:
 			Probe::DumpWorldState("game loaded");
+			Portal::Doors::PutBodiesBackAfterLoad();
 			Portal::Manager::EnterRoomAfterLoad();
 			Render::Backend::ReportPatchMismatch();
 			break;
 		case SKSE::MessagingInterface::kNewGame:
 			Probe::DumpWorldState("game loaded");
+			Portal::Doors::PutBodiesBackAfterLoad();
 			Render::Backend::ReportPatchMismatch();
 			break;
 		default:

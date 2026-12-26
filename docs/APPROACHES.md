@@ -246,7 +246,8 @@ attached through the trip and the view back takes them in a few frames (`keepGat
 version; nine cells for the portal pass, all 25 for a merged gate): ready ~0.2 s after the crossing,
 and the crossing's frame 150-200 -> 88-110 ms.
 
-**Gates, merged** (`MergesGate`; without Community Shaders only, `Backend::CanMergeGates`): both sides stand
+**Gates, merged** (`MergesGate`; without Community Shaders, and with the fork of Open Shaders 2.29.0:
+`Backend::CanMergeGates`; the other forks show the portal pass): both sides stand
 in the player's scene all the time, as large as the grid, so the crossing changes neither what is there
 nor how it is drawn. On SE 1.5.97 at Riften the side walked out of was gone for 3.1 s; now it never
 goes, and the crossing's frame is 22-36 ms (62-86 before). What each part needs:
@@ -254,12 +255,16 @@ goes, and the crossing's frame is 22-36 ms (62-86 before). What each part needs:
   what hangs under the sky cell beyond the merged cells (`IsSharedOutdoors`). Merged cells outside the
   player's grid are hidden, the distant land stands there.
 - The sun's shadows and the light in the air: shadow maps and a mask of each side's own
-  (`RenderMergedSun`, `NativeMergedSun.cpp`). Dropped: both sides' casters in one set of maps (the walls
+  (`RenderMergedSun`, `NativeMergedSun.cpp`; the fork binds them by the shape's side). Dropped: both sides' casters in one set of maps (the walls
   of each shaded the other), and one light in the air from the larger of the two maps' values.
 - Fires and torches: their particles are carried across (`ParticleTravel`).
 - Grass: each city's own shapes, moved with its side (`CityGrassHook`, `StreetGrass::ShowGate`); grass
   and distant trees are cut by their groups.
-- The grid is held at the gate's cell while the gate is near (`GridMoveHook`).
+- What covers the sky, for rain and for the fork's Skylighting: a shape counts when its middle is on
+  its own side of the gate's plane, land only when all of it is (`SkyCoverHook`).
+- The grid is held at the gate's cell while the gate is near (`GridMoveHook`), the same cell for both
+  sides (`GateCentre`). With each side round its own gate, Solitude's lacked five cells after every
+  crossing, and the city was gone for ~0.3 s.
 - What the player carries for light shines on both sides (`PlayerLights`; at house doors too).
 - What the change of worldspace would let go of, and the view back shows, goes later, a little each
   frame (`deferLargeRefs`, `LetGoLargeRefs`).

@@ -1649,6 +1649,38 @@ namespace
 		static inline REL::Relocation<decltype(Thunk)> func;
 	};
 
+	// What covers the sky, asked for the map that keeps rain from under roofs, and by Community Shaders
+	// for its ambient light. Both sides of a merged city gate have ground, and copies of each other's
+	// walls, all round: Whiterun's own ground, 60 units above the land outside as merged, left it black,
+	// and Tamriel's cliffs and copies of Solitude's walls darkened the city's grass. So a shape counts
+	// when its middle is on its own side of the gate: of two copies in the same place, one. Ground
+	// across the gate not at all: half of it would lie over or under the other side's.
+	struct SkyCoverHook
+	{
+		static RE::BSShaderProperty::RenderPassArray* Thunk(RE::BSLightingShaderProperty* a_property, RE::BSGeometry* a_shape, std::uint32_t a_mode, RE::BSShaderAccumulator* a_accumulator)
+		{
+			return Covers(a_property, a_shape) ? func(a_property, a_shape, a_mode, a_accumulator) : nullptr;
+		}
+
+		static bool Covers(const RE::BSLightingShaderProperty* a_property, const RE::BSGeometry* a_shape)
+		{
+			float door[12];
+			if (!MergedGate() || !::Render::Backend::MergedDoor(0, door)) {
+				return true;
+			}
+			const bool merged = Portal::Manager::IsMergedShape(a_shape);
+			if (!merged && Portal::Manager::IsSharedOutdoors(a_shape)) {
+				return true;
+			}
+			const auto& bound = a_shape->worldBound;
+			const float beyond = (bound.center - RE::NiPoint3{ door[0], door[1], door[2] }).Dot({ door[3], door[4], door[5] });
+			const float inside = merged ? beyond : -beyond;
+			return inside > (a_property->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kMultiTextureLandscape) ? bound.radius : 0.0f);
+		}
+
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+
 	// The engine's grid of cells trails the player: it moves on once they are a cell's width from the
 	// middle of its middle cell. Walking up to a gate it was often a row behind, while the side walked
 	// into gets its grid round the place of arrival: the farthest row beyond the gate, distant land
@@ -1664,10 +1696,10 @@ namespace
 				return std::nullopt;
 			}
 			const auto* tes = RE::TES::GetSingleton();
-			const auto* gate = remote.Cell()->GetCoordinates();
+			const auto  gate = remote.Centre();
 			// The engine asks for a row when the player enters a cell, and moves the grid at the middle
 			// of the next: told of the middle first, it loaded the row there and then.
-			const bool asked = tes->currentQueuedX == gate->cellX && tes->currentQueuedY == gate->cellY;
+			const bool asked = tes->currentQueuedX == gate.x && tes->currentQueuedY == gate.y;
 			const auto move = [&](float& a_at, int a_gate, int a_grid) {
 				constexpr float kCell = 4096.0f;
 				// Short of where the engine would move the grid back for the player's own place.
@@ -1678,8 +1710,8 @@ namespace
 				a_at = asked ? middle : middle + static_cast<float>(a_grid - a_gate) * (kCell * 0.5f - 1.0f);
 				return inReach;
 			};
-			const bool x = move(a_place.x, gate->cellX, tes->currentGridX);
-			const bool y = move(a_place.y, gate->cellY, tes->currentGridY);
+			const bool x = move(a_place.x, gate.x, tes->currentGridX);
+			const bool y = move(a_place.y, gate.y, tes->currentGridY);
 			return x && y ? std::optional(a_place) : std::nullopt;
 		}
 
@@ -3402,6 +3434,8 @@ namespace Portal::Manager
 		REL::Relocation<std::uintptr_t> atmosphere{ RE::VTABLE_Atmosphere[0] };
 		Hooks::RequireVfunc(atmosphere.address(), 3, REL::RelocationID(25604, 26143), "portal: the atmosphere's update");
 		Hooks::RedirectVfunc(SkyBelowDomeHook::func, atmosphere.address(), 3, SkyBelowDomeHook::Thunk);
+		REL::Relocation<std::uintptr_t> lit{ RE::VTABLE_BSLightingShaderProperty[0] };
+		Hooks::RedirectVfunc(SkyCoverHook::func, lit.address(), 0x2D, SkyCoverHook::Thunk);
 		Portal::WaterReflections::Install();
 		Portal::WeatherSounds::Install();
 		Portal::StreetWeather::Load();
@@ -3809,6 +3843,8 @@ namespace Portal::Manager
 
 	void LetGoOfWorld(std::string_view a_reason)
 	{
+		Portal::Doors::HoldBodiesForLoad();
+		remote.ForgetPassage();
 		ReleaseAll(a_reason, 3.0f);
 		// Cells kept attached across a crossing (for up to 3 s) stayed attached through a load,
 		// which crashed it (ENGINE.md, Crossing).
@@ -3971,8 +4007,9 @@ namespace Portal::Manager
 		WalkIntoStandIns(player, here, a_delta);
 		const auto next = candidate ? Active{ candidate->door->GetFormID(), candidate->linkedDoor, candidate->cell } : Active{};
 		const int  radius = candidate ? GateRadius(next) : 0;
+		const auto centre = candidate ? GateCentre(next) : std::nullopt;
 		if (!GetActive() && candidate && attachHoldoff <= 0.0f && !(candidate->cell->GetFormID() == failedCell && failedCooldown > 0.0f) &&
-			Portal::RemoteCell::Read(candidate->cell, radius)) {
+			Portal::RemoteCell::Read(candidate->cell, radius, centre)) {
 			const auto attachStarted = std::chrono::steady_clock::now();
 			bool       attached = false;
 			if (const auto kept = std::ranges::find(warm, candidate->cell, &Portal::RemoteCell::Cell); kept != warm.end()) {
@@ -3988,7 +4025,7 @@ namespace Portal::Manager
 				logger::info("portal: {} was kept behind its door{}", Probe::DescribeCell(candidate->cell), remote.FullyLoaded() ? ", loaded" : ", still loading");
 			} else {
 				const Perf::Scope scope("attach");
-				attached = remote.Attach(candidate->cell, here->IsInteriorCell() ? Mergeable(here, candidate->cell) : GateMergeable(next), true, radius);
+				attached = remote.Attach(candidate->cell, here->IsInteriorCell() ? Mergeable(here, candidate->cell) : GateMergeable(next), true, radius, centre);
 			}
 			logger::info("portal: attach took {:.1f} ms", std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - attachStarted).count());
 			if (attached) {
@@ -5588,7 +5625,7 @@ namespace Portal::Manager
 			// The side the player is on is the one behind the gate once they walk through, there in the
 			// frame of arrival: which of its places have no cell is found out before.
 			if (!a_room.ownSideRead) {
-				a_room.ownSideRead = Portal::RemoteCell::Read(RE::TESForm::LookupByID<RE::TESObjectREFR>(a_portal.sourceDoor)->GetParentCell(), GateRadius(a_portal));
+				a_room.ownSideRead = Portal::RemoteCell::Read(RE::TESForm::LookupByID<RE::TESObjectREFR>(a_portal.sourceDoor)->GetParentCell(), GateRadius(a_portal), GateCentre(a_portal));
 			}
 		}
 
@@ -6130,9 +6167,9 @@ namespace Portal::Manager
 			}
 			if (up->parent == sky) {
 				constexpr float kCellSize = 4096.0f;
-				const auto*     gate = remote.Cell()->GetCoordinates();
+				const auto      gate = remote.Centre();
 				const auto      cellsAway = [](float a_at, int a_cell) { return std::abs(static_cast<int>(std::floor(a_at / kCellSize)) - a_cell); };
-				return std::max(cellsAway(placed->world.translate.x, gate->cellX), cellsAway(placed->world.translate.y, gate->cellY)) >
+				return std::max(cellsAway(placed->world.translate.x, gate.x), cellsAway(placed->world.translate.y, gate.y)) >
 				       Portal::RemoteCell::GridRadius();
 			}
 		}
@@ -6142,6 +6179,16 @@ namespace Portal::Manager
 	int GateRadius(const Active& a_portal)
 	{
 		return GateMergeable(a_portal) ? Portal::RemoteCell::GridRadius() : Portal::RemoteCell::kNeighbourRadius;
+	}
+
+	std::optional<Portal::GridPlace> GateCentre(const Active& a_portal)
+	{
+		if (!GateMergeable(a_portal)) {
+			return std::nullopt;
+		}
+		constexpr float kCell = 4096.0f;
+		const auto      here = Lookup(a_portal.sourceDoor)->GetPosition(), there = Lookup(a_portal.linkedDoor)->GetPosition();
+		return Portal::GridPlace{ static_cast<std::int32_t>(std::floor(std::min(here.x, there.x) / kCell)), static_cast<std::int32_t>(std::floor(std::min(here.y, there.y) / kCell)) };
 	}
 
 	bool MergesGate(const Active& a_portal)
@@ -6539,13 +6586,29 @@ extern "C" __declspec(dllexport) std::uint32_t SeamlessPortal_ShapeTag(RE::BSRen
 	// Which of the rooms merged at once, by its slot, as the doors and lights were sent.
 	if (const int room = Portal::Manager::MergedRoomOf(a_pass->geometry); room >= 0) {
 		tag |= Tag::kRemote | (static_cast<std::uint32_t>(room) << Tag::kRoomShift);
+	} else if (a_pass->geometry->type.get() == RE::BSGeometry::Type::kMultiStreamInstanceTriShape && Portal::StreetGrass::IsMerged(a_pass->geometry)) {
+		tag |= Tag::kRemote;
 	}
 	// The player walking through the doorway belongs to neither side: cut at the door plane, half
-	// of them vanished on the way in. Nor does the doorway's door swung across it.
-	if (Portal::Manager::IsUnmaskedShape(a_pass->geometry)) {
+	// of them vanished on the way in. Nor does the doorway's door swung across it, nor the land that
+	// both sides of a city gate stand in.
+	if (Portal::Manager::IsUnmaskedShape(a_pass->geometry) || (!(tag & Tag::kRemote) && Portal::Manager::IsSharedOutdoors(a_pass->geometry))) {
 		tag |= Tag::kUnmasked;
 	}
 	return tag;
+}
+
+// Asked by the patched Community Shaders' Grass Optimizations, which draws grass from its own copy of
+// every shape's instances: the shapes that stand elsewhere than where they grew.
+extern "C" __declspec(dllexport) bool SeamlessPortal_MergedGrass(const RE::BSGeometry* a_shape)
+{
+	return Portal::StreetGrass::IsMergedGrass(a_shape);
+}
+
+// As it is told of a new shape of grass, on the thread that makes it.
+extern "C" __declspec(dllexport) bool SeamlessPortal_CityGrass()
+{
+	return Portal::StreetGrass::MadeForCity();
 }
 
 // The light scene a merged room's shapes are lit from: rooms merged at once stand in the same

@@ -82,6 +82,7 @@ namespace
 	// Through a city gate: the cell of the gate walked through, which the view back will show.
 	RE::TESObjectCELL*     gateSide = nullptr;
 	int                    gateSideRadius = 0;  // cells round it the view back is shown with
+	Portal::GridPlace      gateSideCentre{};
 	bool                   gateMerges = false;  // and it is merged, like a room (Manager::MergesGate)
 	// After a trip through a city gate, the cells of the worldspace left are purged (Update) once
 	// the loads the trip set off are done, and only then is the view back attached. Purged and
@@ -327,6 +328,12 @@ namespace
 		               nullptr;
 		gateSideRadius = Portal::Manager::GateRadius(a_portal);
 		gateMerges = gateSide && Portal::Manager::MergesGate(a_portal);
+		if (gateMerges) {
+			gateSideCentre = *Portal::Manager::GateCentre(a_portal);
+		} else if (gateSide) {
+			const auto at = door->GetPosition();
+			gateSideCentre = { static_cast<std::int32_t>(std::floor(at.x / 4096.0f)), static_cast<std::int32_t>(std::floor(at.y / 4096.0f)) };
+		}
 		Portal::RemoteCell::SettleLargeRefs(tripTo ? tripTo->GetRuntimeData().worldSpace : nullptr);
 		arrival = Arrival{ mapping.toLinked * mapping.sourceCenter, inwardInside, Clock::now(), a_portal.linkedDoor, a_limitCamera, pendingCameraFloor,
 			mapping.halfDepth + kPlayerRadius, mapping.halfWidth, mapping.halfHeight };
@@ -763,6 +770,8 @@ namespace
 				                                      tripTo && tripTo->IsInteriorCell();
 				Portal::RemoteCell::keepGateSide = seamlessTeleport && keepGate && Portal::RemoteCell::handOverStreet ? gateSide : nullptr;
 				Portal::RemoteCell::keepGateRadius = gateSideRadius;
+				Portal::RemoteCell::keepGateCentre = gateSideCentre;
+				Portal::RemoteCell::arrivalCentre = Portal::RemoteCell::keepGateSide && gateMerges ? std::optional(gateSideCentre) : std::nullopt;
 				// Filed under the worldspace's sky cell. One the entered worldspace doesn't share is unloaded
 				// in the trip, and they have to be out of it by then.
 				Portal::RemoteCell::deferLargeRefs = Portal::RemoteCell::keepGateSide && gateMerges &&
@@ -782,6 +791,7 @@ namespace
 				gateKept = Portal::RemoteCell::keepGateSide && Portal::RemoteCell::GridKept();
 				Portal::RemoteCell::keepGridOnEntry = false;
 				Portal::RemoteCell::keepGateSide = nullptr;
+				Portal::RemoteCell::arrivalCentre.reset();
 				Portal::RemoteCell::deferLargeRefs = false;
 				if (seamlessTeleport && deletionsHeld && !gateKept) {
 					RunHeldDeletions();  // that side is purged from memory instead, which deletes too
@@ -797,7 +807,11 @@ namespace
 				}
 			}
 			if (std::exchange(seamlessTeleport, false)) {
-				::Render::Backend::SpaceChanged();
+				if (gateMerges && gateKept) {
+					::Render::Backend::GateCrossed();
+				} else {
+					::Render::Backend::SpaceChanged();
+				}
 				// The engine only resets the flag after its own short teleports. Ours is done now;
 				// left set until the trace ended (3 s), a save loaded or a fast travel in that time
 				// went without a loading screen.

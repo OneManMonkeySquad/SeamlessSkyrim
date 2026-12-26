@@ -1653,7 +1653,11 @@ namespace Bridge
 				 }
 				 auto*       ref = RE::TESHavokUtilities::FindCollidableRef(*pick.rayOutput.rootCollidable);
 				 const auto* collidable = pick.rayOutput.rootCollidable;
-				 return json{ { "hit", true }, { "fraction", pick.rayOutput.hitFraction },
+				 std::string chain;
+				 for (auto* node = RE::TESHavokUtilities::FindCollidableObject(*collidable); node; node = node->parent) {
+					 chain += std::format("{}'{}'", chain.empty() ? "" : " < ", node->name.c_str());
+				 }
+				 return json{ { "hit", true }, { "fraction", pick.rayOutput.hitFraction }, { "object", chain },
 					 { "layer", collidable ? static_cast<int>(collidable->GetCollisionLayer()) : -1 },
 					 { "ref", ref ? std::format("{:08X} cell {:08X}", ref->GetFormID(), ref->GetParentCell() ? ref->GetParentCell()->GetFormID() : 0) : "" } };
 			 } } },
@@ -1972,6 +1976,45 @@ namespace Bridge
 					 }
 				 }
 				 return json{ { "orphans", found }, { "graphs", graphs } };
+			 } } },
+			// Bodies in the player's Havok world whose 3D is no reference's any more: left behind by a
+			// space let go, they stand in the way unseen. "near" and "far": round a point only.
+			{ "stray_bodies", { [](const json& a) {
+				 auto*                      world = RequirePlayer()->GetParentCell()->GetbhkWorld()->GetWorld1();
+				 std::map<std::string, int> strays;
+				 int                        bodies = 0, count = 0;
+				 const auto                 look = [&](const RE::hkpSimulationIsland* a_island) {
+					 for (auto* entity : a_island->entities) {
+						 ++bodies;
+						 auto* object = RE::TESHavokUtilities::FindCollidableObject(*entity->GetCollidable());
+						 if (!object) {
+							 continue;
+						 }
+						 auto* top = object;
+						 while (top->parent) {
+							 top = top->parent;
+						 }
+						 const auto& at = object->world.translate;
+						 if (a.contains("near")) {
+							 const auto& p = a.at("near");
+							 if (at.GetDistance({ p.at(0).get<float>(), p.at(1).get<float>(), p.at(2).get<float>() }) > a.value("far", 500.0f)) {
+								 continue;
+							 }
+						 }
+						 auto* ref = RE::TESHavokUtilities::FindCollidableRef(*entity->GetCollidable());
+						 if (!ref) {
+							 ++count;
+							 ++strays[std::format("'{}' under '{}'", object->name.c_str(), top->name.c_str())];
+						 } else if (top != RE::Main::WorldRootNode() && !Portal::LightScene::IsOurs(top) && ref->Get3D() != top) {
+							 ++count;
+							 ++strays[std::format("{:08X} '{}' under '{}'", ref->GetFormID(), object->name.c_str(), top->name.c_str())];
+						 }
+					 }
+				 };
+				 look(world->fixedIsland);
+				 std::ranges::for_each(world->activeSimulationIslands, look);
+				 std::ranges::for_each(world->inactiveSimulationIslands, look);
+				 return json{ { "bodies", bodies }, { "strays", count }, { "by", strays } };
 			 } } },
 			// What hangs in the world's scene, counted per cell (or per node under the engine's root):
 			// shapes, and those not hidden. To compare two ways of getting to the same place: a cell
@@ -2682,11 +2725,13 @@ namespace Bridge
 				 return json{ { "file", file } };
 			 } } },
 			// One of the engine's render targets as the last frame left it, raw: a slice of a shadow map
-			// array ("depth", RENDER_TARGETS_DEPTHSTENCIL), the shadow mask ("target", RENDER_TARGETS).
+			// array ("depth", RENDER_TARGETS_DEPTHSTENCIL), the shadow mask ("target", RENDER_TARGETS), a
+			// face of the reflections ("cubemap", RENDER_TARGETS_CUBEMAP).
 			{ "render_target_file", { [](const json& a) {
 				 auto* renderer = RE::BSGraphics::Renderer::GetSingleton();
-				 auto* source = reinterpret_cast<ID3D11Texture2D*>(a.contains("depth") ? renderer->GetDepthStencilData().depthStencils[a["depth"].get<int>()].texture :
-																							renderer->GetRuntimeData().renderTargets[a.at("target").get<int>()].texture);
+				 auto* source = reinterpret_cast<ID3D11Texture2D*>(a.contains("depth")   ? renderer->GetDepthStencilData().depthStencils[a["depth"].get<int>()].texture :
+																	  a.contains("cubemap") ? renderer->GetRendererData().cubemapRenderTargets[a["cubemap"].get<int>()].texture :
+																							  renderer->GetRuntimeData().renderTargets[a.at("target").get<int>()].texture);
 				 auto* context = reinterpret_cast<ID3D11DeviceContext*>(renderer->GetRuntimeData().context);
 				 D3D11_TEXTURE2D_DESC desc;
 				 source->GetDesc(&desc);
