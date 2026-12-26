@@ -4,6 +4,10 @@
 
 - **Enemies who follow you through a door come after you**, instead of stopping behind it with their
   backs to you, and those far from the door run to it instead of off to another one (Fort Greymoor).
+- Followers come through an open door with you, instead of waiting outside or going round to another
+  door, and go in when you send them through one.
+- People in the street walk on while you are indoors, instead of standing nearly still (SE 1.5.97
+  and AE 1.6).
 - **A city stays there when you walk out of its gate and look back**, instead of vanishing and loading
   again (without Community Shaders, and with Open Shaders).
 - **A city gate looks the same before and after you walk through it**: sun and shadows, haze, brightness,

@@ -1,6 +1,7 @@
 #include "Portal/Sight.h"
 
 #include "Hooks.h"
+#include "Portal/DoorUse.h"
 #include "Portal/Havok.h"
 #include "Portal/NpcTravel.h"
 #include "Portal/PortalManager.h"
@@ -289,6 +290,13 @@ namespace
 	// circles its target's place at about a weapon's reach, and at 60 units most never got there.
 	const Tune::Number kAtDoor{ "sight.atDoor", 120.0f };
 
+	bool AtDoorway(const RE::NiPoint3& a_at, const RE::NiPoint3& a_doorway, float a_halfHeight)
+	{
+		const auto  away = a_at - a_doorway;
+		const float atDoor = kAtDoor;
+		return away.x * away.x + away.y * away.y < atDoor * atDoor && std::abs(away.z) < a_halfHeight;
+	}
+
 	// A load door (TESObjectDOOR::Activate, ID 17922) moves an NPC only once it has faded out in
 	// front of it: its first use starts the fade, and the NPC's own action uses the door again when
 	// it is through. A fight puts that action off, and nobody fades at these doors (NpcTravel). So:
@@ -296,26 +304,115 @@ namespace
 	//
 	// Asked for by the detection (a job thread), done on the main thread before NpcTravel looks for
 	// who changed sides, which then walks it through in the same frame.
-	std::mutex                                          useLock;
-	std::vector<std::pair<RE::ActorHandle, RE::FormID>> uses;
+	struct Use
+	{
+		RE::ActorHandle who;
+		RE::FormID      door;
+		bool            opens;  // shut, they open it first
+	};
+	std::mutex       useLock;
+	std::vector<Use> uses;
 
-	void UseDoor(RE::Actor* a_actor, RE::FormID a_door)
+	void UseDoor(RE::Actor* a_actor, RE::FormID a_door, bool a_opens)
 	{
 		std::scoped_lock held(useLock);
 		// Asked for on every detection while it stands at the door.
-		if (std::ranges::find(uses, a_actor->GetHandle(), &std::pair<RE::ActorHandle, RE::FormID>::first) == uses.end()) {
-			uses.emplace_back(a_actor->GetHandle(), a_door);
+		if (std::ranges::find(uses, a_actor->GetHandle(), &Use::who) == uses.end()) {
+			uses.push_back({ a_actor->GetHandle(), a_door, a_opens });
 		}
+	}
+
+	// Whether an actor's package has it follow the player (ID 40493; the first argument isn't read).
+	bool FollowsPlayer(RE::Actor* a_actor)
+	{
+		static const REL::Relocation<bool (*)(void*, RE::Actor*)> followsPlayer{ REL::RelocationID(39418, 40493) };
+		return followsPlayer(nullptr, a_actor);
+	}
+
+	// Someone with the player whose way leads through a doorway (PathHook).
+	struct Headed
+	{
+		RE::ActorHandle  who;
+		const RE::TESForm* from;
+		RE::FormID       door;  // on their side
+		RE::NiPoint3     doorway;
+		float            halfHeight;
+	};
+	std::mutex          headedLock;
+	std::vector<Headed> headed;
+
+	std::optional<Headed> ThroughDoorway(RE::Actor* a_actor, const RE::TESForm* a_to, const RE::NiPoint3& a_goal)
+	{
+		const auto*      from = SpaceOf(a_actor->GetParentCell());
+		const auto       at = a_actor->GetPosition();
+		std::shared_lock held(lock);
+		const auto       way = ShortestWay(from, at, a_to, a_goal);
+		if (!way) {
+			return std::nullopt;
+		}
+		const auto& opening = *way->opening;
+		return Headed{ a_actor->GetHandle(), from, way->fromHere ? opening.hereDoor : opening.behindDoor, InDoorway(Joined{ {}, &opening, true, way->fromHere }, at, a_goal), opening.halfHeight };
+	}
+
+	void SendHeaded()
+	{
+		const auto send = [](RE::Actor* a_actor, const Headed& a_headed) {
+			if (!a_actor->IsInCombat() && AtDoorway(a_actor->GetPosition(), a_headed.doorway, a_headed.halfHeight)) {
+				UseDoor(a_actor, a_headed.door, true);
+			}
+		};
+		// Whoever follows the player, without waiting for their package: it looks after them only
+		// every two and a half seconds, and they came in five seconds late.
+		auto* const player = RE::PlayerCharacter::GetSingleton();
+		const auto* to = SpaceOf(player->GetParentCell());
+		for (auto& handle : RE::ProcessLists::GetSingleton()->highActorHandles) {
+			const auto  actor = handle.get();
+			const auto* cell = actor ? actor->GetParentCell() : nullptr;
+			if (!openings.empty() && cell && SpaceOf(cell) != to && FollowsPlayer(actor.get())) {
+				if (const auto through = ThroughDoorway(actor.get(), to, player->GetPosition())) {
+					send(actor.get(), *through);
+				}
+			}
+		}
+		// And whoever is on an order of the player's.
+		std::scoped_lock held(headedLock);
+		std::erase_if(headed, [&](const Headed& a_headed) {
+			const auto  actor = a_headed.who.get();
+			const auto* cell = actor ? actor->GetParentCell() : nullptr;
+			if (!cell || SpaceOf(cell) != a_headed.from) {
+				return true;
+			}
+			send(actor.get(), a_headed);
+			return false;
+		});
+	}
+
+	// The player goes ahead: on the frame of their crossing NpcTravel doesn't know yet who is on
+	// which side of the doors, and whoever went through then stood behind the door at once.
+	constexpr std::chrono::milliseconds kPlayerAhead{ 500 };
+
+	bool PlayerJustCrossed()
+	{
+		static const RE::TESForm*                    space = nullptr;
+		static std::chrono::steady_clock::time_point since;
+		const auto                                   now = std::chrono::steady_clock::now();
+		if (const auto* in = SpaceOf(RE::PlayerCharacter::GetSingleton()->GetParentCell()); std::exchange(space, in) != in) {
+			since = now;
+		}
+		return now - since < kPlayerAhead;
 	}
 
 	void UseAskedDoors()
 	{
-		std::vector<std::pair<RE::ActorHandle, RE::FormID>> now;
+		std::vector<Use> now;
 		{
 			std::scoped_lock held(useLock);
 			now.swap(uses);
 		}
-		for (const auto& [who, doorID] : now) {
+		if (PlayerJustCrossed()) {
+			return;  // they ask again
+		}
+		for (const auto& [who, doorID, opens] : now) {
 			auto  actor = who.get();
 			auto* door = RE::TESForm::LookupByID<RE::TESObjectREFR>(doorID);
 			// Asked for a frame ago: since then it may have died or been disabled (no process), and
@@ -326,7 +423,19 @@ namespace
 				SpaceOf(actor->GetParentCell()) != SpaceOf(door->GetParentCell()) || Portal::NpcTravel::Walking(actor.get())) {
 				continue;
 			}
+			// Asked for again until it stands open. One that doesn't open (locked behind the player)
+			// doesn't keep a follower out in the game either.
+			if (opens && !Portal::DoorUse::StandsOpen(doorID) && !door->IsLocked() && !door->IsActivationBlocked()) {
+				Portal::DoorUse::NoteActorUse(doorID);
+				continue;
+			}
 			logger::info("sight: {} goes through the door {:08X} after its target", actor->GetDisplayFullName(), doorID);
+			if (opens) {
+				// Sent on their way to the doorway still: kept, that path's end, on this side, was where
+				// they stood on the other side a few seconds later, at coordinates outside its rooms.
+				actor->StopMoving(1.0f);
+			}
+			Portal::NpcTravel::Expect(actor.get());
 			process->high->fadeState = RE::HighProcessData::FADE_STATE::kTeleportOut;
 			door->GetBaseObject()->Activate(door, actor.get(), 0, nullptr, 1);
 		}
@@ -491,46 +600,69 @@ namespace
 	}
 
 	// How far apart two references are (ID 19824, squared): "infinite" for two in different spaces,
-	// at which the engine looks no further. Detection asks, and so does whoever is about to start a
-	// fight (Actor::StartCombat, ID 38561: not with someone beyond its reach), among sixty callers:
-	// hooked at its entry, for two people on either side of an open doorway. Its first instruction
-	// (mov [rsp+8], rbx) is all AtEntry moves.
+	// at which the engine looks no further. Through an open doorway it is the distance through it,
+	// but only for those who fight: detection, a pursuit, and whoever is about to start a fight
+	// (StartCombatHook). Its ninety other callers are mostly packages, to whom "infinite" means the
+	// way leads through the door: a follower in front of an open door, told how near the player
+	// inside was, stayed out there.
+	std::optional<float> ApartThroughDoorway(RE::TESObjectREFR* a_from, RE::TESObjectREFR* a_to, bool a_disabledToo, bool a_anySpace, bool a_startsFight)
+	{
+		// As the engine: nowhere near a deleted reference, or a disabled one unless asked for.
+		if (!a_to || a_anySpace || !a_from->Is(RE::FormType::ActorCharacter) || !a_to->Is(RE::FormType::ActorCharacter) || a_to->IsDeleted() || (!a_disabledToo && a_to->IsDisabled())) {
+			return std::nullopt;
+		}
+		auto* fromCell = a_from->GetParentCell();
+		auto* toCell = a_to->GetParentCell();
+		if (!fromCell || !toCell || SpaceOf(fromCell) == SpaceOf(toCell)) {
+			return std::nullopt;
+		}
+		// A pursuit's target, from the fighter's side: in the doorway, as WhereHook has it.
+		if (chase && (a_to == chase->target || a_from == chase->target)) {
+			const auto* other = a_to == chase->target ? a_from : a_to;
+			if (SpaceOf(other->GetParentCell()) == chase->space) {
+				return other->GetPosition().GetSquaredDistance(chase->point);
+			}
+		}
+		const auto through = [&](const Joined& a_joined) { return a_from->GetPosition().GetSquaredDistance(a_joined.ToObserver() * a_to->GetPosition()); };
+		if (current) {
+			// This thread holds the doorways' lock for a detection: not looked up again.
+			const auto* observer = current->fromHere ? current->opening->here : current->opening->behind;
+			const auto* target = current->fromHere ? current->opening->behind : current->opening->here;
+			const bool  itsPair = current->across && SpaceOf(fromCell) == observer && SpaceOf(toCell) == target;
+			return itsPair ? std::optional(through(*current)) : std::nullopt;
+		}
+		if (a_startsFight) {
+			if (const auto joined = Find(SpaceOf(fromCell), SpaceOf(toCell))) {
+				return through(*joined);
+			}
+		}
+		return std::nullopt;
+	}
+
+	// Hooked at its entry: its first instruction (mov [rsp+8], rbx) is all AtEntry moves.
 	struct DistanceHook
 	{
 		static constexpr std::array<std::uint8_t, 5> kEntry{ 0x48, 0x89, 0x5C, 0x24, 0x08 };
 
 		static float Thunk(RE::TESObjectREFR* a_from, RE::TESObjectREFR* a_to, bool a_disabledToo, bool a_anySpace)
 		{
-			// As the engine: nowhere near a deleted reference, or a disabled one unless asked for.
-			if (a_to && !a_anySpace && a_from->Is(RE::FormType::ActorCharacter) && a_to->Is(RE::FormType::ActorCharacter) && !a_to->IsDeleted() && (a_disabledToo || !a_to->IsDisabled())) {
-				auto* fromCell = a_from->GetParentCell();
-				auto* toCell = a_to->GetParentCell();
-				if (fromCell && toCell && SpaceOf(fromCell) != SpaceOf(toCell)) {
-					// A pursuit's target, from the fighter's side: in the doorway, as WhereHook has it.
-					if (chase && (a_to == chase->target || a_from == chase->target)) {
-						const auto* other = a_to == chase->target ? a_from : a_to;
-						if (SpaceOf(other->GetParentCell()) == chase->space) {
-							return other->GetPosition().GetSquaredDistance(chase->point);
-						}
-					}
-					const auto through = [&](const Joined& a_joined) { return a_from->GetPosition().GetSquaredDistance(a_joined.ToObserver() * a_to->GetPosition()); };
-					if (current) {
-						// This thread holds the doorways' lock for a detection: not looked up again.
-						const auto* observer = current->fromHere ? current->opening->here : current->opening->behind;
-						const auto* target = current->fromHere ? current->opening->behind : current->opening->here;
-						const bool  itsPair = current->across && SpaceOf(fromCell) == observer && SpaceOf(toCell) == target;
-						return itsPair ? through(*current) : original(a_from, a_to, a_disabledToo, a_anySpace);
-					}
-					if (const auto joined = Find(SpaceOf(fromCell), SpaceOf(toCell))) {
-						return through(*joined);
-					}
-				}
-			}
-			return original(a_from, a_to, a_disabledToo, a_anySpace);
+			const auto apart = ApartThroughDoorway(a_from, a_to, a_disabledToo, a_anySpace, false);
+			return apart ? *apart : original(a_from, a_to, a_disabledToo, a_anySpace);
 		}
 
 		static void Install() { Hooks::AtEntry(original, REL::RelocationID(19397, 19824), kEntry, Thunk, "sight: the distance between two references"); }
 		static inline float (*original)(RE::TESObjectREFR*, RE::TESObjectREFR*, bool, bool) = nullptr;
+	};
+
+	// Actor::StartCombat (ID 38561) asks it whether the other is within its reach at all.
+	struct StartCombatHook
+	{
+		static float Thunk(RE::TESObjectREFR* a_from, RE::TESObjectREFR* a_to, bool a_disabledToo, bool a_anySpace)
+		{
+			const auto apart = ApartThroughDoorway(a_from, a_to, a_disabledToo, a_anySpace, true);
+			return apart ? *apart : func(a_from, a_to, a_disabledToo, a_anySpace);
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
 	};
 
 	// Where a reference is (ID 19784): its position and its space. A fight asks it of its target for
@@ -579,6 +711,92 @@ namespace
 			}
 			const auto place = Portal::Ranged::PlaceOf(a_ref);
 			return place ? place->space : func(a_ref);
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+
+	// The path (ID 37820) the packages of whoever is with the player ask for: a follower's to the
+	// player, or to where the player sent them (OrderHook). Into another space the engine's leads
+	// through a load door of its own choice (from Belethor's open front door round to his back door),
+	// and a follower's ends as far short of the player as they keep from them, the door in between or
+	// not: they stayed out for as long as the player stood near the door inside. In the game neither
+	// shows, the player's trip takes followers along. So: to the doorway, and there through it
+	// (SendHeaded).
+	struct PathHook
+	{
+		static constexpr std::array<std::uint8_t, 11> kEntrySE{ 0x4C, 0x8B, 0xDC, 0x57, 0x48, 0x81, 0xEC, 0x80, 0x00, 0x00, 0x00 };  // mov r11, rsp; push rdi; sub rsp, 80h
+		static constexpr std::array<std::uint8_t, 5>  kEntryAE{ 0x4C, 0x8B, 0xDC, 0x41, 0x56 };                                      // mov r11, rsp; push r14
+
+		static void Thunk(RE::Actor* a_actor, void* a_request, const RE::NiPoint3* a_goal, RE::TESObjectCELL* a_cell, RE::TESWorldSpace* a_world, float a_radius, void* a_arg7)
+		{
+			if (!a_actor->IsPlayerTeammate() && !FollowsPlayer(a_actor)) {
+				original(a_actor, a_request, a_goal, a_cell, a_world, a_radius, a_arg7);
+				return;
+			}
+			auto* cell = a_actor->GetParentCell();
+			// (Whom they follow may be in a cell that isn't loaded: none.)
+			const auto through = cell && a_cell && SpaceOf(cell) != SpaceOf(a_cell) ? ThroughDoorway(a_actor, SpaceOf(a_cell), *a_goal) : std::nullopt;
+			{
+				std::scoped_lock held(headedLock);
+				std::erase_if(headed, [&](const Headed& a_headed) { return a_headed.who == a_actor->GetHandle(); });
+				if (through) {
+					headed.push_back(*through);
+				}
+			}
+			if (through) {
+				original(a_actor, a_request, &through->doorway, cell, a_actor->GetWorldspace(), kAtDoor / 2.0f, a_arg7);
+			} else {
+				original(a_actor, a_request, a_goal, a_cell, a_world, a_radius, a_arg7);
+			}
+		}
+
+		static void Install()
+		{
+			const auto entry = REL::Module::IsSE() ? std::span<const std::uint8_t>(kEntrySE) : std::span<const std::uint8_t>(kEntryAE);
+			Hooks::AtEntry(original, REL::RelocationID(36804, 37820), entry, Thunk, "sight: a package's path");
+		}
+		static inline void (*original)(RE::Actor*, void*, const RE::NiPoint3*, RE::TESObjectCELL*, RE::TESWorldSpace*, float, void*) = nullptr;
+	};
+
+	// Where the player sends a follower ("I need you to do something", then a place, ID 40636): what
+	// the camera's ray meets, cast (ID 18997) in the world the player is in. Through an open doorway
+	// that was the shut wall behind it: the follower walked up to it, stood there for good, and no
+	// longer came along either. Cast on in the space behind, the engine puts the order's marker there.
+	struct OrderHook
+	{
+		static RE::NiAVObject* Thunk(RE::TESObjectCELL* a_cell, RE::bhkPickData& a_pick)
+		{
+			auto*       met = func(a_cell, a_pick);
+			const auto  from = Portal::Havok::ToGame(a_pick.rayInput.from);
+			const auto  ray = Portal::Havok::ToGame(a_pick.ray);
+			const float hit = a_pick.rayOutput.HasHit() ? a_pick.rayOutput.hitFraction : 1.0f;
+			for (const auto& opening : openings) {
+				const auto  offset = from - opening.center;
+				const float depth = offset.x * opening.inward.x + offset.y * opening.inward.y;
+				const float speed = ray.x * opening.inward.x + ray.y * opening.inward.y;
+				if (!opening.open || depth > 0.0f || speed <= 0.0f || hit * speed < -depth - kPassage) {
+					continue;
+				}
+				const auto at = offset + ray * (-depth / speed);
+				if (std::abs(at.x * opening.inward.y - at.y * opening.inward.x) > opening.halfWidth || std::abs(at.z) > opening.halfHeight) {
+					continue;
+				}
+				RE::bhkPickData pick;
+				pick.rayInput.from = Portal::Havok::ToHavok(opening.toBehind * (from + ray * ((kPassage - depth) / speed)));
+				pick.rayInput.to = Portal::Havok::ToHavok(opening.toBehind * (from + ray));
+				pick.rayInput.filterInfo = a_pick.rayInput.filterInfo;
+				if (!opening.behindWorld->PickObject(pick) || !pick.rayOutput.HasHit()) {
+					continue;
+				}
+				a_pick.rayInput.from = pick.rayInput.from;
+				a_pick.rayInput.to = pick.rayInput.to;
+				a_pick.rayOutput.hitFraction = pick.rayOutput.hitFraction;
+				// The engine takes the space from the reference met. The ground is none: the door's.
+				const auto& collidable = *pick.rayOutput.rootCollidable;
+				return RE::TESHavokUtilities::FindCollidableRef(collidable) ? RE::TESHavokUtilities::FindCollidableObject(collidable) :
+				                                                               RE::TESForm::LookupByID<RE::TESObjectREFR>(opening.behindDoor)->Get3D();
+			}
+			return met;
 		}
 		static inline REL::Relocation<decltype(Thunk)> func;
 	};
@@ -729,7 +947,10 @@ namespace Portal::Sight
 		Hooks::RedirectCall(FarHook::func, site(requests, 0x3B4, 0x4FD, distance, "sight: an observer far from the player"), FarHook::Thunk);
 		trampoline.write_call<5>(site(requests, 0x3D7, 0x520, distance, "sight: an observer far from its target"), FarHook::Thunk);
 		DistanceHook::Install();
+		Hooks::RedirectCall(StartCombatHook::func, site(REL::RelocationID(37608, 38561), 0x11A, 0x11C, REL::RelocationID(19397, 19824), "sight: whom a fight can start with"), StartCombatHook::Thunk);
 		WhereHook::Install();
+		PathHook::Install();
+		Hooks::RedirectCall(OrderHook::func, site(REL::RelocationID(39550, 40636), 0x295, Hooks::Offset(0, 0x28B, 0x28B, 0x29A), REL::RelocationID(18538, 18997), "sight: where a follower is sent"), OrderHook::Thunk);
 		SearchHook::Install();
 		SearchedHook::Install();
 		const auto space = REL::RelocationID(19387, 19814);
@@ -779,10 +1000,18 @@ namespace Portal::Sight
 	{
 		fighters.clear();
 		followers.clear();
+		{
+			std::scoped_lock held(headedLock);
+			headed.clear();
+		}
 		Update({});
 	}
 
-	void UseDoors() { UseAskedDoors(); }
+	void UseDoors()
+	{
+		SendHeaded();
+		UseAskedDoors();
+	}
 
 	Pursuit::Pursuit(RE::Actor* a_attacker, RE::TESObjectREFR* a_target, bool a_shootsThrough)
 	{
@@ -810,10 +1039,8 @@ namespace Portal::Sight
 		held_ = true;
 		// Having come to the doorway after whom it fights, it goes through: on the far side the two
 		// share a space, and the engine's fight is whole.
-		const auto  away = attacker - chase_.point;
-		const float atDoor = kAtDoor;
-		if (away.x * away.x + away.y * away.y < atDoor * atDoor && std::abs(away.z) < best->halfHeight) {
-			UseDoor(a_attacker, way->fromHere ? best->hereDoor : best->behindDoor);
+		if (AtDoorway(attacker, chase_.point, best->halfHeight)) {
+			UseDoor(a_attacker, way->fromHere ? best->hereDoor : best->behindDoor, false);
 		}
 	}
 

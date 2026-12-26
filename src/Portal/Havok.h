@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Hooks.h"
+
 // Rigid bodies' places and speeds in game units and Gamebryo's types. A body's own are in Havok's
 // units (bhkWorld::GetWorldScale) with the rotation as columns.
 namespace Portal::Havok
@@ -50,6 +52,21 @@ namespace Portal::Havok
 	{
 		const float scale = RE::bhkWorld::GetWorldScale();
 		return RE::hkVector4(a_point.x * scale, a_point.y * scale, a_point.z * scale, 0.0f);
+	}
+
+	// Whether anything moves in the world when it is stepped (cleared by the console's tcl, and in a
+	// street gone indoors from).
+	inline bool& Active(RE::bhkWorld* a_world)
+	{
+		static const auto offset = Hooks::Offset(0xC5F9, 0xC5F9, 0xC5F9, 0xC701);
+		return *reinterpret_cast<bool*>(reinterpret_cast<std::uintptr_t>(a_world) + offset);
+	}
+
+	// As the engine's attach of the cell walked into does (ID 18976 + 0xCE).
+	inline void Activate(RE::bhkWorld* a_world)
+	{
+		static REL::Relocation<std::uint8_t*> collisionOff{ REL::RelocationID(514184, 400334) };  // the console's tcl
+		Active(a_world) = *collisionOff == 0;
 	}
 
 	// Where the body has the node it drives, in its world's coordinates (scale 1).

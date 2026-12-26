@@ -509,7 +509,8 @@ Frame rate:
   seen from indoors (`refs_near` sees the player's cell only). Polled at 10 Hz it shows people
   walking or standing still (people moving in jumps showed up as still between steps of 100+ units).
   Also `inCombat`, `dead`, `base`, and why someone isn't seen: `fade` (the engine's fade state
-  and alpha), `culled`, `drawnAt` (its 3D), `walked` (NpcTravel is walking it through a door).
+  and alpha), `culled`, `drawnAt` (its 3D), `walked` (NpcTravel is walking it through a door);
+  `teammate`, and `package`, what its AI is about.
 - Bridge `sight`: the doorways open to sight, the last detections across one, `worked` (all
   detections so far; standing still means none run) and `detectionOn` (off after `tdetect`).
   `sight {ref}`: that actor's line of sight to the player step by step, and in a fight its
@@ -550,6 +551,11 @@ Frame rate:
   porch sometimes stands off its edge for 20 s and more without a blow ("Close Movement Idle"
   with "Attack"), also one spawned outside with portals off: the engine's, not the door's.
   Spawned above the ground they stand still for good: use a spot an NPC has walked on.
+- Followers: save `SeamlessTestFollower` (in Belethor's with Lydia, 000A2C94, recruited; made for SE
+  1.5.97: `SeamlessTestSE-Follower`), route `belethors-follower-comes-in`. To recruit elsewhere:
+  `enable`, `moveto player` and `setrelationshiprank player 3` on her, then `activate` and pick the
+  line with `press_key` (`cqf DialogueFollower SetFollower` does nothing). To order her: the
+  second line, aim, `use_pick`; its `target` must be empty, or it picked her, standing in the way.
 - A whole garrison after the player: routes `greymoor-chasers-follow-far-in` (the player goes on
   inside, the street is let go) and `greymoor-archers-follow-in`.
 - Archers and mages through a doorway: routes `pinewatch-archer-through-doorway`,
@@ -658,13 +664,17 @@ plugins folder, trainwreck). Same shared Documents folder.
 - It closes at startup: it can't parse the `ContentCatalog.txt` that 1.7.104 writes into the
   shared `%LOCALAPPDATA%\Skyrim Special Edition` (keys `CSV2_<guid>`). Move that file aside until
   the main menu is up, then put it back.
+- **It turns the AE game's mods off:** after runs of it (November, 2026-12-26) the shared `Plugins.txt`
+  had all plugins but one off and another order, and 1.7.104 quit at startup. Copy the file before, put it back after
+  quitting. Lost: order from `loadorder.txt` next to it (untouched), what was on from a save of that
+  day (`build/se-port/loadorder/savplugins.py`; Vortex's copy in its profile can be older).
 - Its exe on disk is encrypted too: `dump.py` as for 1.5.97. `addrlib.py` reads its
   `versionlib` (format 2).
 - Deploy by hand like 1.5.97, into `E:\Oldrim-1.6.1170\Data\SKSE\Plugins`.
 
 ### AE 1.6.353
 
-A game at `E:\Oldrim-1.6.353` (SKSE 2.1.5, `versionlib-1-6-353-0.bin`, trainwreck, no Community
+Not on this machine any more (2026-12-26), only its dumped exe. It was a game at `E:\Oldrim-1.6.353` (SKSE 2.1.5, `versionlib-1-6-353-0.bin`, trainwreck, no Community
 Shaders), its folder copied from another install. Same shared Documents folder.
 
 - The `ContentCatalog.txt` trap of 1.6.1170 applies: move it aside around the launch. From a

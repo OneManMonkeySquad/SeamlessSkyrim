@@ -1238,6 +1238,9 @@ namespace Bridge
 						 list.back()["drawnAt"] = { at.x, at.y, at.z };
 					 }
 					 list.back()["walked"] = Portal::NpcTravel::Walking(actor.get());
+					 // Whether it follows the player at all: a recruit that didn't take walks home instead.
+					 list.back()["teammate"] = actor->IsPlayerTeammate();
+					 list.back()["package"] = ActorTrace::RunningPackage(actor.get());
 				 }
 				 return list;
 			 } } },

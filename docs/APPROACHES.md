@@ -100,6 +100,17 @@ in the doorway, and within 120 units of it is put through the door as if it had 
 - **Dropped:** the place a group keeps of its target put into the doorway (sent a fighter already
   through back in).
 
+## Followers through a doorway (`Sight`)
+
+- **The way:** a path that whoever is with the player asks for into the space behind a doorway goes
+  to that doorway instead (`PathHook`, at the entry of ID 37820, so also for orders).
+- **Through it:** within 120 units of the doorway they use the door like a pursuer (`SendHeaded`,
+  looked at every frame: their package looks only every 1-2.5 s). A shut door is opened first. Not
+  in the half second after the player's own crossing: they stood behind the door at once, unseen.
+- **Orders:** the ray that finds the place is cast on in the space behind (`OrderHook`).
+- City gates have no part in it: the follower keeps their distance there and comes when the player goes on.
+- **Dropped:** hooks at the package's own calls for a path (one per procedure; orders came through none).
+
 ## Loose things through a doorway (`ItemTravel`)
 
 For anything with one loose physics body that isn't a person or an arrow in flight, at a doorway

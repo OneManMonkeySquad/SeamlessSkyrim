@@ -6,6 +6,7 @@ goes into `issues/<name>.md`, linked from the line.
 - Enemies through doorways (`Sight`): twice in one evening of tests and not since, detection stopped in the whole game (a bandit beside the player doesn't notice them; bridge `sight`: `worked` stands still while `detectionOn` is true), minutes after bandits in a fight were disabled or moved by console
 - Enemies through doorways: an enemy outside rarely notices a player in a dark room. A user's bandits "running on the spot" at that door not reproduced
 - Enemies through doorways, not run: a save made while a fighter is walked through (`HoldMovement`) or still on the way after the player (`followers`); archers and mages shooting into a room
+- A follower now and then takes 5-7.5 s to come through a door after the player (Belethor's; most come within 3 s). Not looked into
 - An NPC that wants out bumps a player standing idle in the doorway again and again; bumped past the door's plane, they are carried through (once, not back)
 - Users put back into the space left by an NPC walking out: fixed for a player within ~25 units of the door; not reproduced further in; not looked at: the player set down inside an NPC in the doorway (`issues/npc-pushes-player-back.md`)
 - Seen from indoors, someone walking where the floor belongs to a cell beyond the nine shown is stopped at its edge again and again (Commander Caius, Whiterun) until the player walks out: kept from falling (`NpcTravel::KeepOnGround`), the floor itself is still missing
@@ -58,6 +59,7 @@ goes into `issues/<name>.md`, linked from the line.
 
 - Once: a crash in the engine (SkyrimSE.exe+2CAA77, ID 19165+0x847, a cell's room bounds) ~1 s after a move from the Guardian Vault (ccBGSSSE013Lair, the Ratway merged behind its grate) to Red Eagle Redoubt; not again in 4 such moves
 - Once: a crash at an attach (SkyrimSE.exe+2DD0D8, ID 19486 from 19437: the cell's worldspace has no reference map, +0x138) at Blackreach's lift to Alftand (0004E504), right after moves between Labyrinthian and its maze; not again in 4 such moves
+- Once: a crash loading a save from the street, ~1700 units from the shop just walked in and out of (AE 1.7.104, SkyrimSE.exe+2C5D75, ID 19118 from 13363: a freed cell in `TES::exteriorBuffer`); not again in 13 such loads (2026-12-26)
 - Once: a crash in SPS.dll (another mod; +AB00D, in its player update) within a second of the street merging behind Belethor's door after loading, the player standing in the shop; not again in the next launch
 - Once: the game gone without a crash log as Riften Fishery's door (00042288) was used; not again in 6 runs
 - MultithreadedPhysicsNG 1.1.3 (another mod): its Havok solver (ID 64803, 64744) overruns its 4 MB buffer: hangs at Falkreath's doors 00017762 and 0001775F, crashes at SkyrimSE.exe+C26954 and +C1A66B, with portals off too. `SolverBufferMB=32` in its ini or the mod off cures it (30 of 30). 1.2.2, which no longer has that setting, holds (75 of 75 arrivals at the two doors, portals on and off); 1.2.0 and 1.2.1 not run. With 1.1.3 or older the player is told once at the main menu (OtherMods.cpp)
@@ -75,6 +77,7 @@ goes into `issues/<name>.md`, linked from the line.
 ## Startup and versions
 
 - A user's 0.10.0 stopped at startup at Main::RenderWorld's call (not an E8 call there; Precision and the Community Shaders fork loaded). Game version unknown: a build whose offset wasn't read (1.6.640 and others fall in the 1.6.1170 bucket of `Hooks::Offset`) or another mod's patch. The log now gives the version and the bytes at the site
+- The hooks' trampoline is nearly full (1975 of 2048 bytes on 1.6.1170, 1950 on SE): a few more hooks need a bigger one
 - AE builds not read off (1.6.640, 1.6.1130, 1.6.1179) get 1.6.1170's offsets and stop at startup at the first site that differs, with a message box naming the game version and site (code review 2026-12-03)
 - The patch's version is read off its DLL and `Seamless.hlsli` only: its other shaders (`Lighting.hlsl` and the rest) left from another release by a lost file conflict go unnoticed; they fail to compile (doorways dark) or read the data as their release did (code review 2026-12-03)
 
@@ -86,7 +89,8 @@ goes into `issues/<name>.md`, linked from the line.
 
 ## Built or read off, not run
 
-- Enemies through doorways (`Sight`, `Ranged`, the beam's pick): on SE 1.5.97, AE 1.6.353 and 1.6.1170 hook sites and entries read off (`sepair.py`); the beam's pick is hooked by its vtable slot 0xB7, taken as the same there
+- Enemies through doorways (`Sight`, `Ranged`, the beam's pick): on SE 1.5.97, AE 1.6.353 and 1.6.1170 hook sites and entries read off (`sepair.py`), of which run: a bandit through Pinewatch's door both ways on 1.6.1170; the beam's pick is hooked by its vtable slot 0xB7, taken as the same there
+- Followers through doorways, and the street's people walking on while the player is indoors (`Havok::Active`): run on AE 1.7.104, 1.6.1170 and SE 1.5.97; 1.6.353 read off
 - `ShotTravel`: on SE 1.5.97, AE 1.6.1170 and 1.6.353 the hooked entry's bytes and the called functions read off the dumped images
 - `ItemTravel`'s engine calls (IDs 40555, 19411, 60849 and their SE ids) were run on AE 1.7.104 only
 - Enemies searching and moving at a doorway (`SearchHook`, `SearchedHook`, `CoverHook`, `ArmsLength`'s ranges, the followers' `MoveTo_Impl`, `GoalSpaceHook`, `KeepArea`'s area): run on AE 1.7.104 only, the other versions' entries and offsets read off

@@ -768,6 +768,89 @@
       }
     ]
   },
+  "belethors-follower-comes-in": {
+    "note": "Whiterun, a follower (Lydia, recruited; save SeamlessTestFollower, inside Belethor's): out of the shop with them, then back in through the open door, stopping ~20 units past it. They must come in after the player within a few seconds. Was (up to 0.17.0): they stayed out in front of the open door until the player went ~300 units further in.",
+    "steps": [
+      {
+        "load": "SeamlessTestFollower"
+      },
+      {
+        "wait": 5
+      },
+      {
+        "walk": {
+          "pos": [
+            0,
+            -560,
+            68
+          ],
+          "timeout_seconds": 5
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            0,
+            -800,
+            68
+          ],
+          "timeout_seconds": 6
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            24600,
+            -7950,
+            -3390
+          ],
+          "timeout_seconds": 8
+        }
+      },
+      {
+        "wait": 5
+      },
+      {
+        "walk": {
+          "pos": [
+            24330,
+            -8140,
+            -3390
+          ],
+          "timeout_seconds": 6
+        }
+      },
+      {
+        "wait": 2
+      },
+      {
+        "walk": {
+          "pos": [
+            24080,
+            -8285,
+            -3390
+          ],
+          "timeout_seconds": 5
+        }
+      },
+      {
+        "wait": 10
+      },
+      {
+        "check": {
+          "cell": "WhiterunBelethorsGeneralGoods",
+          "name": "came-in",
+          "pursuers": {
+            "atLeast": 1,
+            "refs": [
+              "000A2C94"
+            ]
+          },
+          "scene": false
+        }
+      }
+    ]
+  },
   "belethors-out-in-bannered-mare": {
     "note": "Loaded in Belethor's, walked out and back in, then looking out through its door at the Bannered Mare's door (0001A6F7, stands open) across the market. Was: that door seen differently in the first frames after walking in (shut, open on its backing panel, open dark).",
     "steps": [

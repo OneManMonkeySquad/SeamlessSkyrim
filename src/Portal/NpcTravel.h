@@ -27,10 +27,14 @@ namespace Portal::NpcTravel
 	// falling through the world. a_shown: the cells of the space shown behind the door.
 	void KeepOnGround(const std::vector<RE::TESObjectCELL*>& a_shown);
 
-	// No portal: forget what was tracked.
 	// Main thread: a_actor is being walked through a doorway now.
 	bool Walking(RE::Actor* a_actor);
 
+	// Main thread, right before Update: a_actor is put through a door now, however far from it they
+	// stand.
+	void Expect(RE::Actor* a_actor);
+
+	// No portal: forget what was tracked.
 	void Reset();
 
 	// A save about to be loaded, or the world torn down for the main menu: walks under way are

@@ -407,7 +407,7 @@ the end. These were expensive to find. Add new ones in the same change that need
   - Can be skipped for a seamless walk in (`RemoteCell::keepGridOnEntry`, `GridDetachHook`): the
     street behind the door takes the cells as they are, and hands them back attached on the way
     out. The change still leaves the worldspace's Havok world inactive (`bhkWorld` + 0xC701 = 0,
-    `portal_status` `havok.remoteActive`): stepped, it moves nothing, and the street's people
+    + 0xC5F9 before 1.7.99, `Havok::Active`; `portal_status` `havok.remoteActive`): stepped, it moves nothing, and the street's people
     stood still, now and then jumping along their paths. Detached and attached again by
     `RemoteCell::AttachOne` it was active (which call sets it isn't looked up); kept, it is set by
     hand as 18976 + 0xCE sets it.
@@ -817,6 +817,23 @@ the end. These were expensive to find. Add new ones in the same change that need
 - **Moving a fighter by hand:** its AI goes on moving it between `SetPosition` calls (drawn at
   either place in turn). `kMovementBlocked` doesn't stop that;
   `movementController->SetControlsDriven()` does, `SetAIDriven()` gives it back.
+
+### Followers and orders
+
+- **A follower's package** (procedure Follow: ID 28644, SE 27911; its copy for actors outside the
+  high process 28645, SE 27912; 39639 is an older kind of package) looks after its target every
+  1-2.5 s and asks ID 37820 (SE 36804; actor, request, goal, cell, worldspace, radius) for a path. Into
+  another space the path leads through a load door of the engine's choice (from Belethor's front door
+  round to his back door) and ends the follow radius (384 or 256 units) short of the target, a door in
+  between or not.
+- **ID 40493** (SE 39418; the actor is the second argument): its current package follows the player.
+- **The player's side let go** with the follower still out there, the engine brings them in itself,
+  within a second.
+- **A path outlives a change of space by hand:** its end stayed in the old side's coordinates and
+  the follower walked off to them indoors. `Actor::StopMoving` (ID 37817) before the change.
+- **An order** ("I need you to do something", then a place): ID 40636 (SE 39550) casts the camera's
+  ray (18997, SE 18538) in the player's world and puts a marker at the hit, in the space of the
+  reference hit. The follower stays on that order, also with the player ~400 units off in the same street.
 
 ### Shooting and casting in a fight
 
@@ -1395,6 +1412,9 @@ Found porting the plugin; each was checked in the code of both.
   unused.
 - Player layout: the actor cull's drawn bits at +0x274 (AE +0x27C); the teleport's queue at
   +0x640 and its valid flag at +0x682 (AE +0x650, +0x692). TES's worldspace at +0x140 (AE +0x148).
+- `bhkWorld` is 0xC600 long before 1.7.99 (SE, AE 1.6.353, 1.6.1170), 0x108 less than from there on in
+  front of its last fields: the active flag at +0xC5F9, not +0xC701. Set at the later place, it was a
+  write past the object's end.
 - Same in both: fog property fields (+0x38..+0x88), task pool (vfunc 0x80, +0xE0, +0xF0), the
   grid array (+0x10 size, +0x18 cells), ShadowSceneNode allocation 0x308, the Havok step call
   (`call [rax+0x190]` at +0x18 of SE 18440 / 18466), the actor cull's first 19 bytes, culling

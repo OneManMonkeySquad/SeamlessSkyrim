@@ -624,8 +624,7 @@ namespace Portal
 			// Going indoors leaves the street's Havok world inactive. Detached and attached again by the
 			// engine's calls it came back active; kept attached it stayed inactive: stepped, it moved
 			// nothing, and the street's people stood still or jumped along their paths now and then.
-			static REL::Relocation<std::uint8_t*> collisionOff{ REL::RelocationID(514184, 400334) };  // the console's tcl
-			*(reinterpret_cast<std::uint8_t*>(a_cell->GetbhkWorld()) + 0xC701) = *collisionOff == 0;
+			Havok::Activate(a_cell->GetbhkWorld());
 			const auto ofCell = [&](const RE::BSLight* a_light) { return LightScene::LightUnder(a_light, cell3D.get()); };
 			adoptedLights += LightScene::Give(scene.get(), handedLights, ofCell);
 			adoptedLights += LightScene::Give(scene.get(), handedRoomLights, ofCell);
@@ -3259,8 +3258,7 @@ namespace Portal
 			}
 			RemoteCell::handedRoom = nullptr;
 			RemoteCell::roomTaken = a_cell;
-			static REL::Relocation<std::uint8_t*> collisionOff{ REL::RelocationID(514184, 400334) };  // the console's tcl
-			*(reinterpret_cast<std::uint8_t*>(a_cell->GetbhkWorld()) + 0xC701) = *collisionOff == 0;
+			Havok::Activate(a_cell->GetbhkWorld());
 			auto* worldScene = RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0];
 			if (!(a_cell->GetFormFlags() & 0x2000)) {  // as the engine: not for a cell with this flag
 				worldScene->SetPortalGraph(a_cell->GetRuntimeData().loadedData->portalGraph.get());

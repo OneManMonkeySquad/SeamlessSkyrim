@@ -14,6 +14,7 @@
 #include "Portal/DoorUse.h"
 #include "Portal/DoorwaySnapshot.h"
 #include "Portal/Emittance.h"
+#include "Portal/Havok.h"
 #include "Portal/ItemTravel.h"
 #include "Portal/LightOcclusion.h"
 #include "Portal/LightScene.h"
@@ -6555,7 +6556,7 @@ namespace Portal::Manager
 				 auto* remoteWorld = remote.Cell() ? remote.Cell()->GetbhkWorld() : nullptr;
 				 return json{ { "stepped", ptr(*current) }, { "playerCell", ptr(here ? here->GetbhkWorld() : nullptr) }, { "remote", ptr(remoteWorld) },
 					 // The flag the step reads (ENGINE.md, Havok): cleared, a world stepped does nothing.
-					 { "remoteActive", remoteWorld ? *(reinterpret_cast<const std::uint8_t*>(remoteWorld) + 0xC701) : -1 } };
+					 { "remoteActive", remoteWorld ? static_cast<int>(Havok::Active(remoteWorld)) : -1 } };
 			 }() },
 		};
 	}

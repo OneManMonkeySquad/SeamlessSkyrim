@@ -89,6 +89,9 @@ namespace
 	// Only NPCs that were at the door count: anything else that changes space (a script moving
 	// someone, a follower catching up) is none of our business.
 	constexpr float kDoorRange = 200.0f;
+	// And those sent through a door this frame (Sight), at a wide one from farther off its middle:
+	// they appeared behind it.
+	std::vector<RE::FormID> expected;
 
 	// An NPC using a load door stops a good metre in front of it, reaches for the door, and is put
 	// at the marker behind it: in an open doorway that is a pause and then a jump of a metre and
@@ -363,6 +366,8 @@ namespace Portal::NpcTravel
 
 	bool Walking(RE::Actor* a_actor) { return ::Walking(a_actor); }
 
+	void Expect(RE::Actor* a_actor) { expected.push_back(a_actor->GetFormID()); }
+
 	// The street seen from indoors is nine cells, and its physics run with most of its people on
 	// ground (RemoteCell::GroundUnderStreet): the rest stood on something recorded in a cell beyond
 	// (Whiterun's upper district, 0002E1D7) and fell, to their death from 300 units up. Walked out,
@@ -410,6 +415,7 @@ namespace Portal::NpcTravel
 		UpdateWalks();
 		UpdateVisible();
 		lastFrame.clear();
+		expected.clear();
 	}
 
 	// Cells whose references the engine fades in, shown at once until then (ShowAtOnce): the one
@@ -474,7 +480,7 @@ namespace Portal::NpcTravel
 				const auto  toSource = mapping.toLinked.Invert();
 				const bool  wentIn = !old.space;  // from the player's space into the one behind the door
 				const auto& door = wentIn ? mapping.sourceCenter : linkedCenter;
-				if (old.position.GetDistance(door) < kDoorRange) {
+				if (old.position.GetDistance(door) < kDoorRange || std::ranges::find(expected, actor->GetFormID()) != expected.end()) {
 					// DoorIdleHook keeps the usual reach for the door from starting; one started some
 					// other way (not every NPC came in through that handler: Jon Battle-Born, following
 					// Carlotta in, didn't) would play on through the walk below. Not with a weapon out:
@@ -532,6 +538,8 @@ namespace Portal::NpcTravel
 						root->Update(update);
 					}
 					KeepVisible(actor.get());
+					// (Back again within the seconds of the last: that one's height is the other side's.)
+					std::erase_if(arrivals, [&](const Arrival& a_arrival) { return a_arrival.actor == actor->GetHandle(); });
 					arrivals.push_back({ actor->GetHandle(), through->doorway->pair.sourceDoor });
 					FrameHooks::CaptureEventFrames(L"npc", 60);  // run_route(capture=true): every frame of the walk
 					Manager::RefreshMergedShapes(through->doorway->pair.sourceDoor);
@@ -543,6 +551,7 @@ namespace Portal::NpcTravel
 			now.emplace(actor->GetFormID(), seen);
 		}
 		lastFrame = std::move(now);
+		expected.clear();
 		UpdateVisible();
 	}
 

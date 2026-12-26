@@ -19,6 +19,8 @@ namespace ActorTrace
 	void Start(const Request& a_request);
 	// Main thread, once a frame.
 	void Frame();
+	// The AI package someone runs: form ID and editor ID, empty without one.
+	std::string RunningPackage(const RE::Actor* a_actor);
 	// The rows so far, and whether the trace is over (time up, or the actor gone).
 	json Result();
 }
