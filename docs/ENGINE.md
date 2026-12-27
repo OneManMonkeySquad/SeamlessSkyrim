@@ -322,6 +322,10 @@ the end. These were expensive to find. Add new ones in the same change that need
 - **The teleport's cost** (ID 40438, loading screen and waits skipped): 15-40 ms into an interior,
   25-60 ms out to a street seen before, ~57 ms out of Belethor's the first time after a load
   (170 ms before `RemoteCell::Prewarm`).
+- **The teleport runs `TES::Update` (ID 13291) twice** (ID 40744 + 0x72C, ID 40438 + 0x916): the
+  cells' animated references and particles a frame on, on the task pool, waited for (2-5 ms). The
+  frame's own (ID 39067) comes after it all the same, so a seamless trip leaves both out
+  (`AnimateCellsHook`).
 - **What the engine queued for deletion goes in the teleport** (`GarbageCollector`, ID 400329): its
   sink deletes the whole queue (ID 36470) on `PositionPlayerEvent` kPost (ID 40438 + 0x895), all at
   once. Otherwise only temporary effects go each frame (ID 36469); the rest waits for the
@@ -378,8 +382,7 @@ the end. These were expensive to find. Add new ones in the same change that need
       attach sinks (DynDOLOD) make it ~1 ms a cell in Whiterun. The first walk out leaves the
       grid's edge to one cell a frame afterwards (`RemoteCell::AttachDeferredGrid`): ~89 -> ~72 ms.
     - What remains of that frame is mostly the player's cell change sent to every mod
-      (ID 19411 + 0x257 -> 40466 -> DynDOLOD, ~16 ms for the nine cells handed over) and a wait
-      for a job list (ID 13291 + 0x205 on ID 400397, ~8 ms).
+      (ID 19411 + 0x257 -> 40466 -> DynDOLOD, ~16 ms for the nine cells handed over).
   - Coming from an interior it first detaches it (+0x82: ID 19130 (cell, true)), then, the cell
     found in the interior buffer, demotes its actors (ID 19046), or else unloads it (ID 13721).
     With `bPreemptivelyUnloadCells:General` set (off by default) and more than
@@ -570,7 +573,8 @@ the end. These were expensive to find. Add new ones in the same change that need
   materials after leaving for an empty cell and `pcb`, and ones whose `NiSourceTexture` and
   renderer texture are freed but whose D3D texture and view stay alive with no outside reference,
   also after `ClearState` and `Flush`. Not tried: the game without SKSE.
-- **Two spikes after a walk out in the test load order aren't ours:** at ~0.2 s the main thread waits
+- **Two spikes after a walk out in the test load order aren't ours** (the first also after walking
+  into Whiterun by its gate): at ~0.2 s the main thread waits
   (ID 35409) for the player's model being made anew (ID 40255, queued by ID 36947 from SKSE's Papyrus
   `QueueNiNodeUpdate`, so by another mod's script, with RaceMenu's morphs), ~30 ms; at ~0.4 s, 9-21 ms
   in "remote step", Precision puts its copies of people's skeletons into the new Havok world
@@ -1211,6 +1215,10 @@ the end. These were expensive to find. Add new ones in the same change that need
   - The engine queues a second `BSLight` for each light of a space within a crossing; when the first
     is active already (moved in as it was), the update only walks the scene again for it. Dropped
     from the queue during the frames after a crossing (`UpdateLightsSpread`).
+  - It also puts each light moved in as it was into the queue to walk again (+0x190), all within the
+    teleport: 4 ms for Whiterun's 38. With Community Shaders they are taken out and walk 4 a frame,
+    the nearest first (`RemoteCell::SpreadRefresh`; no difference in the frames at 22:00). The game's
+    own shaders light a shape only by the lights that have walked over it, so there they stay in.
   - The update (ID 106335): the add queue (+0x160; a queued light whose `NiLight` is active already
     only walks again), a queue of lights to walk again (+0x190), the remove queue (+0x178), then
     the new geometry.

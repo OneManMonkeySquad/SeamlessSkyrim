@@ -346,7 +346,8 @@ namespace Portal
 
 	void RemoteCell::TakeGateSideLights()
 	{
-		LightScene::Dispose(handedLights);
+		// What Release put there: the lights of the side about to be entered.
+		enteredLights = std::move(handedLights);
 		lightsToRefresh.clear();
 		handedLights = TakeGridLights([](RE::TESObjectCELL* a_cell) { return OnGateSide(a_cell); });
 	}
@@ -373,18 +374,42 @@ namespace Portal
 
 	void RemoteCell::GiveStreetLights()
 	{
-		if (handedLights.empty()) {
+		GiveToWorld(handedLights);
+	}
+
+	void RemoteCell::GiveEnteredLights()
+	{
+		GiveToWorld(enteredLights);
+	}
+
+	void RemoteCell::GiveToWorld(std::vector<RE::NiPointer<RE::BSLight>>& a_lights)
+	{
+		if (a_lights.empty()) {
 			return;
 		}
 		auto*      world = RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0];
-		const auto held = handedLights.size();
-		auto       given = handedLights;
-		const int  taken = LightScene::Give(world, handedLights, [](const RE::BSLight*) { return true; });
-		std::erase_if(given, [&](const RE::NiPointer<RE::BSLight>& a_light) { return std::ranges::find(handedLights, a_light) != handedLights.end(); });
+		const auto held = a_lights.size();
+		auto       given = a_lights;
+		const int  taken = LightScene::Give(world, a_lights, [](const RE::BSLight*) { return true; });
+		std::erase_if(given, [&](const RE::NiPointer<RE::BSLight>& a_light) { return std::ranges::find(a_lights, a_light) != a_lights.end(); });
+		// The nearest walk first (from the back).
+		const auto at = RE::PlayerCharacter::GetSingleton()->GetPosition();
+		std::ranges::sort(given, std::greater{}, [&](const RE::NiPointer<RE::BSLight>& a_light) { return a_light->light->world.translate.GetSquaredDistance(at); });
 		lightsToRefresh = std::move(given);
 		// The rest the world scene has made anew already.
 		logger::info("portal: {} of the street's {} light(s) moved into the world scene as they were", taken, held);
-		LightScene::Dispose(handedLights);
+		LightScene::Dispose(a_lights);
+	}
+
+	void RemoteCell::SpreadRefresh(RE::BSTArray<RE::NiPointer<RE::BSLight>>& a_queue)
+	{
+		RE::BSTArray<RE::NiPointer<RE::BSLight>> others;
+		for (auto& light : a_queue) {
+			if (std::ranges::find(lightsToRefresh, light) == lightsToRefresh.end()) {
+				others.push_back(light);
+			}
+		}
+		a_queue = std::move(others);
 	}
 
 	void RemoteCell::RefreshStreetLights()
@@ -880,6 +905,7 @@ namespace Portal
 				logger::warn("portal: {} is not the worldspace's cell at its coordinates", Probe::DescribeCell(a_cell));
 			}
 		}
+		const auto keptBefore = keptGrid.size();
 		AttachOne(a_cell);
 		// Outdoors the doorway looks out over more than the one cell its door is in: an exterior
 		// cell's land and objects only reach to its border, so the neighbours are attached too.
@@ -915,6 +941,7 @@ namespace Portal
 				}
 			}
 		}
+		whole = keptBefore - keptGrid.size() == cells.size();
 		// The rest of the grid walked in from (see keepGridOnEntry). Behind an interior, or a street of
 		// another worldspace, they are nobody's.
 		if (!a_cell->IsInteriorCell()) {
@@ -1015,6 +1042,21 @@ namespace Portal
 		return true;
 	}
 
+	// RE::BSVisit's walk without its std::function: a city's cells are walked several times in the
+	// frame of a crossing.
+	template <class F>
+	void EachObject(RE::NiAVObject* a_root, const F& a_visit)
+	{
+		a_visit(a_root);
+		if (auto* node = a_root->AsNode()) {
+			for (auto& child : node->GetChildren()) {
+				if (child) {
+					EachObject(child.get(), a_visit);
+				}
+			}
+		}
+	}
+
 	void UpdateMoved(RE::NiAVObject* a_root)
 	{
 		// A node with a collision object leaves its world transform to that object's update
@@ -1043,10 +1085,7 @@ namespace Portal
 	// draws warped, layered copies of it. The previous transform is set to the current one.
 	void SettleMotion(RE::NiAVObject* a_root)
 	{
-		RE::BSVisit::TraverseScenegraphObjects(a_root, [&](RE::NiAVObject* a_object) {
-			a_object->previousWorld = a_object->world;
-			return RE::BSVisit::BSVisitControl::kContinue;
-		});
+		EachObject(a_root, [](RE::NiAVObject* a_object) { a_object->previousWorld = a_object->world; });
 	}
 
 	void ShowFadedIn(RE::NiAVObject* a_root)
@@ -1409,20 +1448,21 @@ namespace Portal
 	// then follows the cell like the rest.
 	void RemoteCell::StillUnder(RE::NiAVObject* a_root)
 	{
-		RE::BSVisit::TraverseScenegraphObjects(a_root, [&](RE::NiAVObject* a_object) {
-			auto* collision = a_object->collisionObject ? netimmerse_cast<RE::bhkNiCollisionObject*>(a_object->collisionObject.get()) : nullptr;
-			bool  ofActor = false;
-			for (auto* up = a_object; collision && up && up != a_root->parent; up = up->parent) {
-				if (auto* owner = up->GetUserData(); owner && owner->Is(RE::FormType::ActorCharacter)) {
-					ofActor = true;  // skeletons keep their ragdoll and controller ties
-					break;
-				}
+		EachObject(a_root, [&](RE::NiAVObject* a_object) { StillOne(a_root, a_object); });
+	}
+
+	void RemoteCell::StillOne(const RE::NiAVObject* a_root, RE::NiAVObject* a_object)
+	{
+		auto* collision = a_object->collisionObject ? netimmerse_cast<RE::bhkNiCollisionObject*>(a_object->collisionObject.get()) : nullptr;
+		if (!collision || !collision->flags.any(RE::bhkNiCollisionObject::Flag::kActive)) {
+			return;
+		}
+		for (auto* up = a_object; up && up != a_root->parent; up = up->parent) {
+			if (auto* owner = up->GetUserData(); owner && owner->Is(RE::FormType::ActorCharacter)) {
+				return;  // skeletons keep their ragdoll and controller ties
 			}
-			if (collision && !ofActor && collision->flags.any(RE::bhkNiCollisionObject::Flag::kActive)) {
-				Still(a_object, collision);
-			}
-			return RE::BSVisit::BSVisitControl::kContinue;
-		});
+		}
+		Still(a_object, collision);
 	}
 
 	void RemoteCell::HangPersistentInCells()
@@ -1453,8 +1493,7 @@ namespace Portal
 				}
 			}
 			if (merged) {
-				movedBounds.Capture(node.get());
-				movedBounds.UnfixBeforeMove(node.get());
+				movedBounds.BeforeMove(node.get());
 			}
 			scene->DetachChild(node.get());
 			holder->AttachChild(node.get(), true);
@@ -1767,6 +1806,7 @@ namespace Portal
 	void RemoteCell::Update(float a_delta)
 	{
 		const Perf::Scope scope("remote update");
+		justMerged = false;
 		if (!Healthy()) {
 			StepWorld(nullptr);
 			return;
@@ -1787,6 +1827,7 @@ namespace Portal
 			if (auto* cell = CellAt(cells.front()->GetRuntimeData().worldSpace, x, y); cell && Attachable(cell)) {
 				AttachOne(cell);
 				attached = true;
+				whole = false;
 			}
 		}
 		// Readiness. refsFullyLoaded is useless here: the engine sets it (ID 19146, which also fires
@@ -1829,7 +1870,8 @@ namespace Portal
 		// Every quarter of a second each cell is looked over (Check, below): one cell per frame,
 		// a round at a time. All nine of a street in one frame took ~2 ms, four times a second,
 		// felt as judder. While the space is still loading every cell is looked over every frame.
-		const bool loading = quietSeconds < 3.0f;
+		whole = whole && quiet;
+		const bool loading = quietSeconds < 3.0f && !whole;
 		fadeForced = loading;
 		// Nobody sees it: lights animated and a world stepped for no one were most of what a kept
 		// room cost each frame. Still loading, it carries on, or it would be found half-built when
@@ -1878,7 +1920,10 @@ namespace Portal
 					ShowLand(cell);
 				}
 			}
-			AnimateReferences(cell);
+			// Not in an arrival's extra update: this frame's own follows, and would move them on twice.
+			if (a_delta > 0.0f) {
+				AnimateReferences(cell);
+			}
 			// A merged street's lights were adopted before the merge. In the world scene the engine
 			// registers one of them anew every frame; taking each into ours, the world scene's queued
 			// removal of the one before crashed (ID 106335 -> 106342).
@@ -2360,8 +2405,7 @@ namespace Portal
 					cell3D->parent->DetachChild(cell3D);
 					a_parent->AttachChild(cell3D, true);
 				}
-				movedBounds.Capture(cell3D);
-				movedBounds.UnfixBeforeMove(cell3D);
+				movedBounds.BeforeMove(cell3D);
 				cell3D->local = a_toSource;
 				UpdateMoved(cell3D);
 				SettleMotion(cell3D);
@@ -2444,7 +2488,7 @@ namespace Portal
 		// takes it in. Moved to a door, every such bound, and every room above one, spanned the map
 		// from there to the origin, and the engine's walk of the scene for each light it adds (on
 		// crossing, ~150 of them in Understone Keep) could skip none of it.
-		auto* switchNode = netimmerse_cast<RE::NiSwitchNode*>(a_root);
+		auto* switchNode = a_root->AsSwitchNode();
 		auto  index = 0;
 		for (auto& child : node->GetChildren()) {
 			if (child && switchNode && index != switchNode->index) {
@@ -2460,34 +2504,29 @@ namespace Portal
 		a_root->worldBound = bound;
 	}
 
-	void MovedBounds::Capture(RE::NiAVObject* a_root)
+	void MovedBounds::BeforeMoveOne(RE::NiAVObject* a_object)
 	{
-		RE::BSVisit::TraverseScenegraphObjects(a_root, [&](RE::NiAVObject* a_object) {
-			auto* node = a_object->AsMultiBoundNode();
-			auto* bound = node ? node->GetRuntimeData().multiBound.get() : nullptr;
-			auto* shape = bound ? bound->data.get() : nullptr;
-			const auto type = shape ? shape->GetType() : 0;
-			if (type == 1 || type == 2) {  // 1 axis-aligned box, 2 oriented box
-				auto* box = static_cast<RE::BSMultiBoundAABB*>(shape);
-				Saved saved{ RE::NiPointer<RE::BSMultiBoundShape>(shape), box->center, box->size, {} };
-				if (type == 2) {
-					saved.rotation = static_cast<RE::BSMultiBoundOBB*>(shape)->rotation;
-				}
-				moved.push_back(std::move(saved));
+		auto*      node = a_object->AsMultiBoundNode();
+		auto*      bound = node ? node->GetRuntimeData().multiBound.get() : nullptr;
+		auto*      shape = bound ? bound->data.get() : nullptr;
+		const auto type = shape ? shape->GetType() : 0;
+		if (type == 1 || type == 2) {  // 1 axis-aligned box, 2 oriented box
+			auto* box = static_cast<RE::BSMultiBoundAABB*>(shape);
+			Saved saved{ RE::NiPointer<RE::BSMultiBoundShape>(shape), box->center, box->size, {} };
+			if (type == 2) {
+				saved.rotation = static_cast<RE::BSMultiBoundOBB*>(shape)->rotation;
 			}
-			return RE::BSVisit::BSVisitControl::kContinue;
-		});
+			moved.push_back(std::move(saved));
+		}
+		if (a_object->GetFlags().any(RE::NiAVObject::Flag::kFixedBound)) {
+			a_object->GetFlags().reset(RE::NiAVObject::Flag::kFixedBound);
+			fixed.emplace_back(a_object);
+		}
 	}
 
-	void MovedBounds::UnfixBeforeMove(RE::NiAVObject* a_root)
+	void MovedBounds::BeforeMove(RE::NiAVObject* a_root)
 	{
-		RE::BSVisit::TraverseScenegraphObjects(a_root, [&](RE::NiAVObject* a_object) {
-			if (a_object->GetFlags().any(RE::NiAVObject::Flag::kFixedBound)) {
-				a_object->GetFlags().reset(RE::NiAVObject::Flag::kFixedBound);
-				fixed.emplace_back(a_object);
-			}
-			return RE::BSVisit::BSVisitControl::kContinue;
-		});
+		EachObject(a_root, [&](RE::NiAVObject* a_object) { BeforeMoveOne(a_object); });
 	}
 
 	void MovedBounds::Move(RE::NiAVObject* a_root, const RE::NiTransform& a_move)
@@ -2578,7 +2617,7 @@ namespace Portal
 
 	void RemoteCell::UnfixNewBounds(const RE::TESObjectCELL* a_cell)
 	{
-		if (!merged) {
+		if (!merged || justMerged) {
 			return;
 		}
 		if (auto* cell3D = Cell3D(a_cell)) {
@@ -2919,12 +2958,14 @@ namespace Portal
 			RE::NiPointer<RE::NiAVObject> cell3D(Cell3D(cell));
 			if (cell3D && cell3D->parent == root) {
 				movedCells.push_back(cell);
-				movedBounds.Capture(cell3D.get());
-				movedBounds.UnfixBeforeMove(cell3D.get());
+				// One walk for all of it: each walk of a city's cells is a millisecond of the crossing.
+				EachObject(cell3D.get(), [&](RE::NiAVObject* a_object) {
+					movedBounds.BeforeMoveOne(a_object);
+					StillOne(cell3D.get(), a_object);
+				});
 				root->DetachChild(cell3D.get());
 				worldParent->AttachChild(cell3D.get(), true);
 				cell3D->local = a_toSource;
-				StillUnder(cell3D.get());
 				UpdateMoved(cell3D.get());
 				SettleMotion(cell3D.get());
 				++moved;
@@ -2961,6 +3002,7 @@ namespace Portal
 		// street around the door, through walls, took shadow slots from the town's own lights (its
 		// shadows changed as doors were passed) and stayed behind after the room was let go.
 		merged = true;
+		justMerged = true;
 		return { { "cells", moved }, { "parent", worldParent->name.c_str() } };
 	}
 

@@ -451,6 +451,26 @@ namespace
 		static inline REL::Relocation<decltype(Thunk)> func;
 	};
 
+	// The teleport moves the world's animated references and particles on by a frame, twice (ID 40744 +
+	// 0x72C, ID 40438 + 0x916: ID 13291, on the task pool, waited for), behind its loading screen. The
+	// frame it is in does the same once more: seamless, everything that moves jumped three frames ahead.
+	struct AnimateCellsHook
+	{
+		static void Teleport(RE::TES* a_tes, float a_delta)
+		{
+			if (!seamlessTeleport) {
+				teleport(a_tes, a_delta);
+			}
+		}
+		static void AfterTeleport(RE::TES* a_tes, float a_delta)
+		{
+			if (!seamlessTeleport) {
+				afterTeleport(a_tes, a_delta);
+			}
+		}
+		static inline REL::Relocation<decltype(Teleport)> teleport, afterTeleport;
+	};
+
 	// After the change of space the teleport tells of it (PositionPlayerEvent, kPost), and the engine
 	// deletes everything queued for deletion at once: through a city gate the large references of the
 	// worldspace left, 9 to 17 ms on top of the change's own ~70. A frame later instead, at the same
@@ -547,6 +567,11 @@ namespace
 		{
 			RE::BSSpinLockGuard locker(data.lightQueueLock);
 			auto&               queue = data.lightQueueAdd;
+			// The game's own shaders light a shape by the lights that have walked over it: spread, a
+			// street's lamps would come on one after another.
+			if (world && !::Render::Backend::GameShaders()) {
+				Portal::RemoteCell::SpreadRefresh(data.unk190);
+			}
 			// A light queued whose NiLight the scene has active already is only walked for again
 			// (ID 106335 + 0x10D), and the engine queues one for each light that changed scene with its
 			// space (RemoteCell's hand-overs): ~4 ms of a crossing. The hand-overs queue what has to
@@ -810,6 +835,7 @@ namespace
 				if (seamlessTeleport && gateSide && !Portal::RemoteCell::HandedOver().empty()) {
 					Portal::RemoteCell::InstallHandedGraph();
 				}
+				Portal::RemoteCell::GiveEnteredLights();
 				Portal::RemoteCell::keepInteriorOnExit = seamlessTeleport && Portal::RemoteCell::keepInterior && from && from->IsInteriorCell();
 				Portal::RemoteCell::deferGridEdge = seamlessTeleport && from && from->IsInteriorCell();
 				func(a_player);
@@ -1180,6 +1206,13 @@ namespace Portal::Travel
 			requireCall(gridWait.address(), kWaitForLoads);
 			Hooks::RedirectCall(GridLoadWaitHook::func, gridWait.address(), GridLoadWaitHook::Thunk);
 		}
+		const REL::RelocationID         kAnimateCells(13151, 13291);
+		REL::Relocation<std::uintptr_t> animateInTeleport{ REL::RelocationID(39657, 40744), 0x72C };
+		REL::Relocation<std::uintptr_t> animateAfterTeleport{ REL::RelocationID(39366, 40438), REL::Relocate(0x886, 0x916) };
+		requireCall(animateInTeleport.address(), kAnimateCells);
+		requireCall(animateAfterTeleport.address(), kAnimateCells);
+		Hooks::RedirectCall(AnimateCellsHook::teleport, animateInTeleport.address(), AnimateCellsHook::Teleport);
+		Hooks::RedirectCall(AnimateCellsHook::afterTeleport, animateAfterTeleport.address(), AnimateCellsHook::AfterTeleport);
 		REL::Relocation<std::uintptr_t> collector{ RE::GarbageCollector::VTABLE[0] };
 		Hooks::RedirectVfunc(DeletionsHook::func, collector.address(), 0x1, DeletionsHook::Thunk);
 		requireCall(closeLoadScreen.address(), REL::RelocationID(13214, 13363));

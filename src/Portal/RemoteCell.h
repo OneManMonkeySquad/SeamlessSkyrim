@@ -18,12 +18,11 @@ namespace Portal
 	class MovedBounds
 	{
 	public:
-		// Before a_root is moved (its local transform set, or its parent's): its multibounds as they
-		// are, what they go back to.
-		void Capture(RE::NiAVObject* a_root);
-		// Before a_root is moved and updated: its fixed bounds unfixed, so that the update computes
-		// them (one update of the whole cell, not a second one to unfix them after).
-		void UnfixBeforeMove(RE::NiAVObject* a_root);
+		// Before a_root is moved (its local transform set, or its parent's) and updated: its multibounds
+		// kept as they are, what they go back to, and its fixed bounds unfixed, so that the update
+		// computes them (one update of the whole cell, not a second one to unfix them after).
+		void BeforeMove(RE::NiAVObject* a_root);
+		void BeforeMoveOne(RE::NiAVObject* a_object);  // for a walk of the caller's own
 		// After a_root was moved by a_move and updated: bounds recomputed, and the boxes captured
 		// that the scene update didn't move along are moved by hand.
 		void Move(RE::NiAVObject* a_root, const RE::NiTransform& a_move);
@@ -195,8 +194,12 @@ namespace Portal
 		static inline bool moveLights = true;  // diagnostics (travel_options): off, lights are made anew
 		static void TakeStreetLights();
 		static void GiveStreetLights();
+		static void GiveEnteredLights();  // through a city gate, once the graph is installed (enteredLights)
 		// Per frame: a few of the lights given back walk the world scene again (LightScene::Refresh).
 		static void RefreshStreetLights();
+		// The engine queues each light moved in as it was to walk once more, all of them in the frame of
+		// the crossing: ~4 ms for Whiterun's 38. Taken out of that queue, they walk a few a frame.
+		static void SpreadRefresh(RE::BSTArray<RE::NiPointer<RE::BSLight>>& a_queue);
 		static void StepAtEndOfFrame();
 
 		// Diagnostics: the cached render passes of the remote cells' shapes; a_drop forgets the
@@ -222,6 +225,7 @@ namespace Portal
 		[[nodiscard]] bool               FullyLoaded() const;
 		// This frame's Update showed every reference of every cell at full fade (still loading).
 		[[nodiscard]] bool               FadeForced() const { return fadeForced; }
+		[[nodiscard]] bool               Whole() const { return whole; }
 		// The cell the portal door leads into (the neighbours only fill the view).
 		[[nodiscard]] RE::TESObjectCELL* Cell() const { return cells.empty() ? nullptr : cells.front(); }
 		[[nodiscard]] RE::NiAVObject*    Cell3D() const;
@@ -312,6 +316,7 @@ namespace Portal
 		std::vector<Stilled> stilledClutter;
 		void                 Still(RE::NiAVObject* a_object, RE::bhkNiCollisionObject* a_collision);
 		void                 StillUnder(RE::NiAVObject* a_root);
+		void                 StillOne(const RE::NiAVObject* a_root, RE::NiAVObject* a_object);
 		// The persistent references' nodes hung beside the cells (AdoptPersistent) into the cells they
 		// stand in, to be merged, culled and listed with them: a city seen through its gate is mostly
 		// these. Before the merge, and now and then while merged, for the ones loaded since; the end of
@@ -377,6 +382,10 @@ namespace Portal
 		std::size_t            roundNext = 0;           // cells of the round still to be looked over
 		PersistentByCell       roundPersistent;         // as found when the round began
 		bool                   fadeForced = false;      // every cell's references shown this frame
+		// Every cell taken over attached, as the player left it: nothing in it is still to load.
+		bool                   whole = false;
+		// Merged since the last update: no bound can have been fixed since (UnfixNewBounds).
+		bool                   justMerged = false;
 
 		// A street behind a door or a city gate: what the engine's change into it on the way through
 		// would read from disk, read beforehand, one piece a frame once the space is ready (Prewarm).
@@ -421,12 +430,15 @@ namespace Portal
 		// the world scene that have yet to walk it again.
 		static inline std::vector<RE::NiPointer<RE::BSLight>> handedLights;
 		static inline std::vector<RE::NiPointer<RE::BSLight>> lightsToRefresh;
+		// Through a city gate both sides' lights change scene in one trip: those of the side entered.
+		static inline std::vector<RE::NiPointer<RE::BSLight>> enteredLights;
 		// An interior's lights between two scenes. Its shadow casters go the engine's way (AddLight),
 		// which sets their shadow maps up; they keep their culling process.
 		static inline std::vector<RE::NiPointer<RE::BSLight>> handedRoomLights;
 		static inline std::vector<RE::NiPointer<RE::BSLight>> handedRoomShadowLights;
 		static inline RE::TESObjectCELL*                      handedRoom = nullptr;    // see Release
 		static inline RE::TESObjectCELL*                      roomTaken = nullptr;     // between the two walk-in hooks
+		static void                                           GiveToWorld(std::vector<RE::NiPointer<RE::BSLight>>& a_lights);
 		static RE::NiNode*                                    KeptRoot();
 		static void                                           TakeRoomLights(RE::ShadowSceneNode* a_scene, const RE::NiAVObject* a_cell3D);
 		// The lights of the outer cells, in no scene while the player is indoors.

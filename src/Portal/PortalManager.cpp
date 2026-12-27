@@ -1577,8 +1577,7 @@ namespace
 				continue;
 			}
 			mergedLOD->persistent.push_back({ node, RE::NiPointer<RE::NiNode>(node->parent), node->local });
-			mergedLOD->bounds.Capture(node.get());
-			mergedLOD->bounds.UnfixBeforeMove(node.get());
+			mergedLOD->bounds.BeforeMove(node.get());
 			node->local = mergedLOD->toSource * node->local;
 			// HangInto keeps the node where it is drawn now: not updated, that was still the street's
 			// place, and the moved ground and rocks stood there, out of the doorway's view.
@@ -1780,8 +1779,7 @@ namespace
 		// The LOD root's parent is the engine's objects root (TES::objRoot), which holds the outdoor
 		// grid's cells as well when the player walked in from the street: everything in it moves.
 		const auto moveBy = a_toSource * root->local.Invert();
-		state.bounds.Capture(root);
-		state.bounds.UnfixBeforeMove(root);
+		state.bounds.BeforeMove(root);
 		root->local = a_toSource;
 		// Updated before HangInto below, which keeps it where it is drawn now.
 		Portal::UpdateMoved(root);
@@ -5517,7 +5515,7 @@ namespace Portal::Manager
 				::Render::Backend::SetStreetCells(street ? a_space.Cells() : std::vector<RE::TESObjectCELL*>{});
 			}
 			// (Not when the remote cells' own update did the same this frame, still loading.)
-			if ((a_room.seconds += a_delta) < 3.0f && !a_space.FadeForced()) {
+			if ((a_room.seconds += a_delta) < 3.0f && !a_space.FadeForced() && !a_space.Whole()) {
 				SkipFadeIn(a_space);
 			}
 			HangActors(a_room, a_space);
@@ -5680,7 +5678,7 @@ namespace Portal::Manager
 			cull.doorShut = shut;
 			cull.gate = true;
 			a_culls.push_back(std::move(cull));
-			if ((a_room.seconds += a_delta) < 3.0f && !remote.FadeForced()) {
+			if ((a_room.seconds += a_delta) < 3.0f && !remote.FadeForced() && !remote.Whole()) {
 				SkipFadeIn(remote);
 			}
 			// The side the player is on is the one behind the gate once they walk through, there in the
