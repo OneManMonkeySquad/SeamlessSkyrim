@@ -140,6 +140,20 @@ Where 2.0 differs from 1.9.1, and what the port does about it:
     `TerrainHeightMap` after 3600: both stay. A seamless walk out has no loading screen to hide making
     them again. Physical Sky's cloud targets and View Atmosphere's are still freed after 600 idle
     frames; they come back when the street is merged in, before the player walks out.
+  - Extended Materials draws the ground from pages kept by worldspace coordinates (`TerrainVT`, filled
+    from what the last frames asked for), and flat grey where there is no page. A street merged into
+    an interior is drawn moved and turned, and indoors no page was made: its ground was grey.
+    - `Common/SeamlessGround.hlsli` turns a drawn position into the street's worldspace (from
+      `ShaderData::streetGround`), for the page lookups (`ExtendedMaterialsTerrainVT.hlsli`), the
+      requests (`TerrainVTFeedback.cs.hlsl`), the bake and the objects that fade into the ground
+      (`Lighting.hlsl`); `State::SeamlessGroundPosition` for the DLL. Not in `Seamless.hlsli`: the
+      other bases have no such pages, and their players would compile every shader again.
+    - `Util::ForEachGridCell` gives the merged street's cells indoors (`SeamlessPortal_SetStreetCells`),
+      `LodTerrain::CurrentLandWorldSpace` its worldspace.
+    - Pages and the land data behind them (`LodTerrain`) stay when the player goes indoors. Thrown away
+      there, the ground was blurred for some frames after every walk out, and clearing the
+      20 MB of land data took 10-12 ms of each crossing's frame, both ways.
+    - Distant land isn't snapped to the land heights while a street is merged into an interior.
   - The sun's cascades past the first are kept for up to 16 frames (`ShadowCascadeCacheFix`), until a
     loading screen. `SeamlessPortal_SpaceChanged` drops them too: both sides of a city gate share
     coordinates, and the far shadows of the side left would have stayed. The world's cascades are now
@@ -380,6 +394,7 @@ field of the shader data, set through `Render::Backend`.
 | `bool SeamlessPortal_StreetIBL()` | `IBL::SeamlessStreetIBL()`: the street merged into an interior can take the sky's IBL; the plugin then sends `SeamlessParams.w` 2. |
 | `SeamlessPortal_ColorToWorking(float[3])` | 2.0 and Bottled Shaders only: a colour of the game's into Linear Lighting's working space. |
 | `SeamlessPortal_BeginPass(NiDirectionalLight*, bool interior)` / `SeamlessPortal_EndPass()` | Around the separate portal pass: per-frame shared data (directional light, ambient SH, `InInterior`, no directional shadows) and the feature buffer describe the space behind the door, then the world's data is put back. Also starts precompiling the composite shaders. |
+| `SeamlessPortal_SetStreetCells(TESObjectCELL* const*, int count)` | 2.1.5 only: the cells of the street merged into the interior the player is in, each frame; 0: none. For the ground's pages ("New in 2.1.5"). |
 | `bool SeamlessPortal_SunFromMask()` | 2.1.5 only, true: the sun's sharp shadow is read from the engine's mask, so the plugin composes the merged side of a gate into that ("New in 2.1.5"). |
 | `SeamlessPortal_SetMergedSun(BSShadowDirectionalLight*, ID3D11ShaderResourceView* shadowMaps, ID3D11ShaderResourceView* volumetricShadowMaps)` | Open Shaders 2.29.0 and 2.1.5; having it is what lets city gates be merged. As `SetPortalShadows`, for the merged other side of a gate, before each player view; `nullptr` = none. |
 | `SeamlessPortal_SetPortalShadows(BSShadowDirectionalLight*, ID3D11ShaderResourceView* shadowMaps, ID3D11ShaderResourceView* volumetricShadowMaps)` | The sun's shadows of the outdoor space the next portal passes draw: the plugin ran that space's own sun shadow light with the portal camera into shadow map arrays made like `kSHADOWMAPS_ESRAM` and `kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM` (`State::portalShadows`); `nullptr` = none. `BeginPortalSharedData` then sets `HasDirectionalShadows`, uploads the light to t98 (`Deferred::UploadShadowLight`, split out of `CopyShadowLightData`) and builds the VSM from those arrays (`VolumetricShadows::Build`, split out of `CopyShadowLightData`, into the same textures); `EndPortalSharedData` uploads the world's again and rebuilds the world's VSM from the view `CopyShadowLightData` last read (`VolumetricShadows::RestoreWorld`). Without it, the low sun's specular glinted on trees through a city gate that the other side's cliffs shade. |

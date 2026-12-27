@@ -39,6 +39,10 @@ OWN_MODULES = {
     "SeamlessSkyrim": Path(__file__).parents[2] / "build/RelWithDebInfo/SeamlessSkyrim.dll",
     "CommunityShaders": Path("E:/projects/CommunityShaders-Seamless/build/ALL/Release/CommunityShaders.dll"),
 }
+# Any plugin installed with its PDB beside it (Precision); before the build folders, which hold
+# another branch's Community Shaders as often as not.
+for pdb in (server.GAME_DIR / "Data/SKSE/Plugins").glob("*.pdb"):
+    OWN_MODULES[pdb.stem] = pdb.with_suffix(".dll")
 SYMBOLIZER = next(iter(sorted(glob.glob("C:/Program Files/Microsoft Visual Studio/*/*/VC/Tools/MSVC/*/bin/Hostx64/x64/llvm-symbolizer.exe"))), None)
 symbols: dict[tuple[str, int], str] = {}
 

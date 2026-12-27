@@ -43,7 +43,11 @@ namespace Render
 		// stand. Each an upright box: xyz its centre (world), w its half height (0: none); then xy its
 		// unit horizontal axis across, z its half width, w its half thickness.
 		Float4 doorLeaves[4];
-		Float4 unused[3];              // the forks' array is 64 long: room to grow without rebuilding them
+		// The street merged into an interior, from its place there back to its own worldspace, where
+		// Community Shaders 2.1.5 keeps the ground's material: the x row of the turn and its offset, w: 1
+		// while set; then the y row and its offset, w: the offset in z.
+		Float4 streetGround[2];
+		Float4 unused[1];              // the forks' array is 64 long: room to grow without rebuilding them
 	};
 	inline constexpr int kShaderDataFloat4s = 64;
 	static_assert(sizeof(ShaderData) == kShaderDataFloat4s * sizeof(Float4));

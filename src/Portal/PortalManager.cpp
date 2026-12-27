@@ -3854,6 +3854,7 @@ namespace Portal::Manager
 		// Cells kept attached across a crossing (for up to 3 s) stayed attached through a load,
 		// which crashed it (ENGINE.md, Crossing).
 		Portal::RemoteCell::DropKeptGrid();
+		Portal::RemoteCell::DetachLeaving(true);
 		Portal::RemoteCell::SettleLargeRefs(nullptr);
 		Portal::RemoteCell::UnloadDetachedExteriors();
 		ForgetDoors();
@@ -5513,6 +5514,7 @@ namespace Portal::Manager
 			if (primary) {
 				SendInteriorSun(street);
 				SendStreetSky(street ? linked->GetWorldspace() : nullptr, mapping.toLinked.Invert());
+				::Render::Backend::SetStreetCells(street ? a_space.Cells() : std::vector<RE::TESObjectCELL*>{});
 			}
 			// (Not when the remote cells' own update did the same this frame, still loading.)
 			if ((a_room.seconds += a_delta) < 3.0f && !a_space.FadeForced()) {
@@ -5722,6 +5724,7 @@ namespace Portal::Manager
 				UnmergeLOD();
 				SendInteriorSun(false);
 				SendStreetSky(nullptr, {});
+				::Render::Backend::SetStreetCells({});
 				::Render::Backend::SetFrontFog(nullptr);
 				AimSunShadow(nullptr);
 			}

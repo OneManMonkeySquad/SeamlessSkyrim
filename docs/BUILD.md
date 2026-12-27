@@ -424,7 +424,8 @@ Diagnostics:
 - `travel_options {keepStreet: false}`: walking in, the street's cells are detached by the engine
   and attached again, as before; `{keepGate: false}`: through a city gate the side left is detached
   and purged, as before (also `[Portals] bKeepStreetOnEntry=0`, `bKeepGateSide=0` in the ini, not
-  listed in the shipped one); for timing both ways in one session (two launches differ by more
+  listed in the shipped one); `{spreadDetach: false}`: outdoor cells let go of all in one frame;
+  for timing both ways in one session (two launches differ by more
   than the change does). `portal_merge {gates: false}`: city gates by the portal pass again, from the
   next attach. `{deferDeletions: false}`: through a city gate the people left are deleted in the crossing's frame. `{moveLights: false}`: lights are made anew at each crossing. `{keepInterior: false}`: the
   interior is detached and attached again at each crossing. `{moveBodies: true}`: the move of a
@@ -600,8 +601,9 @@ Frame rate:
   frame of that name (the engine functions below one of ours). Several crossings' files pooled
   (the first 55 ms of each) give a crossing frame ~0.25 ms per sample.
 - On SE 1.5.97 `sampler_report.py` names the engine's functions by the AE table, wrongly; our own are right.
-- `sampler_report.py file [from_ms to_ms]` names the functions in SeamlessSkyrim's and the fork's
-  frames from their build folders' PDBs, so the DLLs in the game must be those builds.
+- `sampler_report.py file [from_ms to_ms]` names the functions of every plugin whose PDB lies beside its
+  DLL in the game's plugins folder; SeamlessSkyrim's and the fork's without one there from their build
+  folders, so the DLLs in the game must then be those builds.
 - The camera moving changes the numbers a lot. Measure with nobody at the controls.
 - Left alone, the game's idle camera starts orbiting the player after a while (camera state 1 in
   bridge `camera`), so pictures and numbers taken a few seconds apart look in different

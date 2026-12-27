@@ -184,6 +184,12 @@ namespace Portal
 		static void AttachDeferredGrid(bool a_all);
 		// A save loaded or a loading screen: the grid is set up anew by the engine.
 		static void ForgetDeferredGrid();
+		// Outdoor cells let go of while the player stays in a space they aren't part of: detached one a
+		// frame, hanging in no scene until then. All 25 behind a city gate, detached in the frame another
+		// door came nearer, were a hitch of 30 ms.
+		// a_all: every one now, before anything that attaches outdoor cells or loads them anew.
+		static void DetachLeaving(bool a_all);
+		static inline bool spreadDetach = true;  // diagnostics (travel_options): off, all at once
 		// After the teleport: a room handed over that the engine never took is given back detached.
 		static void ReturnHandedRoom();
 		static inline bool moveLights = true;  // diagnostics (travel_options): off, lights are made anew
@@ -409,6 +415,8 @@ namespace Portal
 		std::vector<RE::NiPointer<RE::NiAVObject>> outerPersistentRefs;
 		static inline std::vector<RE::TESObjectCELL*> keptGrid;  // see keepGridOnEntry
 		static inline RE::NiPointer<RE::NiNode>       keptRoot;  // their 3D hangs here meanwhile
+		static inline std::vector<RE::TESObjectCELL*> leaving;   // see DetachLeaving
+		static inline RE::NiPointer<RE::NiNode>       leavingRoot;
 		// The street's lights between two scenes (see TakeStreetLights), and those given back to
 		// the world scene that have yet to walk it again.
 		static inline std::vector<RE::NiPointer<RE::BSLight>> handedLights;

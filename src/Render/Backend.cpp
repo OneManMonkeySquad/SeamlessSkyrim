@@ -49,6 +49,7 @@ namespace
 		bool (*streetSunlightScaled)(float, float, float*) = nullptr;
 		void (*gameLightColor)(const RE::NiLight*, float*) = nullptr;
 		void (*setStreetSky)(RE::TESWorldSpace*, const float*) = nullptr;
+		void (*setStreetCells)(RE::TESObjectCELL* const*, int) = nullptr;
 	} fork;
 
 	template <class T>
@@ -82,6 +83,7 @@ namespace
 		Find(a_module, "SeamlessPortal_StreetSunlightScaled", fork.streetSunlightScaled);
 		Find(a_module, "SeamlessPortal_GameLightColor", fork.gameLightColor);
 		Find(a_module, "SeamlessPortal_SetStreetSky", fork.setStreetSky);
+		Find(a_module, "SeamlessPortal_SetStreetCells", fork.setStreetCells);
 	}
 
 	// What was last set for the fork's shaders, built into Render::ShaderData at every change.
@@ -113,6 +115,7 @@ namespace
 		bool  interiorSun = false;
 		float portalClip[4]{};
 		Render::Float4 doorLeaves[4]{};
+		Render::Float4 streetGround[2]{};
 	} state;
 
 	bool AnyRoom()
@@ -190,6 +193,7 @@ namespace
 		}
 		if (first.enabled) {
 			std::ranges::copy(state.doorLeaves, data.doorLeaves);
+			std::ranges::copy(state.streetGround, data.streetGround);
 		}
 		return data;
 	}
@@ -208,6 +212,7 @@ namespace
 		std::ranges::fill(data.hostDaylight, Render::Float4{});
 		// In the player's space, which the pass doesn't draw: an interior's coordinates are another's.
 		std::ranges::fill(data.doorLeaves, Render::Float4{});
+		std::ranges::fill(data.streetGround, Render::Float4{});
 		data.frontFogNear.w = 0.0f;
 		if (state.rooms[0].enabled && state.gatePassage <= 0.0f) {
 			data.params = { 1.0f, 0.0f, data.params.z, 0.0f };
@@ -575,6 +580,10 @@ namespace Render::Backend
 
 	void SetStreetSky(RE::TESWorldSpace* a_worldspace, const RE::NiTransform& a_toInterior)
 	{
+		const auto  toStreet = a_toInterior.Invert();
+		const auto& turn = toStreet.rotate.entry;
+		state.streetGround[0] = { turn[0][0], turn[0][1], toStreet.translate.x, a_worldspace ? 1.0f : 0.0f };
+		state.streetGround[1] = { turn[1][0], turn[1][1], toStreet.translate.y, toStreet.translate.z };
 		if (kind == Kind::kCommunityShaders && fork.setStreetSky) {
 			// Rows of the rotation, then interior z = street z * scale + offset.
 			float placement[11]{};
@@ -586,6 +595,14 @@ namespace Render::Backend
 			placement[9] = a_toInterior.scale;
 			placement[10] = a_toInterior.translate.z;
 			fork.setStreetSky(a_worldspace, a_worldspace ? placement : nullptr);
+			SendWorld();
+		}
+	}
+
+	void SetStreetCells(const std::vector<RE::TESObjectCELL*>& a_cells)
+	{
+		if (kind == Kind::kCommunityShaders && fork.setStreetCells) {
+			fork.setStreetCells(a_cells.data(), static_cast<int>(a_cells.size()));
 		}
 	}
 

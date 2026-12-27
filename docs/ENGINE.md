@@ -99,6 +99,10 @@ the end. These were expensive to find. Add new ones in the same change that need
   Detached with the 3D still under our root, it took `objRoot`'s first child instead, the
   temporary node manager (`TES+0x98`). The game then crashed in its update (`NiAVObject::Update`
   from ID 13292).
+  - About 1.2 ms a cell of Whiterun: a gate's 25 at once were a frame of 48 ms, so outdoor cells the
+    player isn't among go one a frame (`RemoteCell::DetachLeaving`), hung in no scene until then. All
+    that are left go at once before outdoor cells are attached and before the engine takes over (a
+    trip of its own, a load, a crossing).
 - **A trip with the loading screen into a cell we hold attached** (Fort Greymoor's trapdoor into
   the prison merged behind another door): the engine makes it the player's cell as it is. Detached
   after that (released on arrival), the frame never ended: the current interior's update (ID
@@ -566,6 +570,11 @@ the end. These were expensive to find. Add new ones in the same change that need
   materials after leaving for an empty cell and `pcb`, and ones whose `NiSourceTexture` and
   renderer texture are freed but whose D3D texture and view stay alive with no outside reference,
   also after `ClearState` and `Flush`. Not tried: the game without SKSE.
+- **Two spikes after a walk out in the test load order aren't ours:** at ~0.2 s the main thread waits
+  (ID 35409) for the player's model being made anew (ID 40255, queued by ID 36947 from SKSE's Papyrus
+  `QueueNiNodeUpdate`, so by another mod's script, with RaceMenu's morphs), ~30 ms; at ~0.4 s, 9-21 ms
+  in "remote step", Precision puts its copies of people's skeletons into the new Havok world
+  (`ActiveActor::UpdateClone`).
 
 ## Simulation
 

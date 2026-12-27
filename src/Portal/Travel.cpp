@@ -255,6 +255,7 @@ namespace
 		auto* leaving = player->GetParentCell();
 		const bool keepRooms = leaving && a_portal.cell && (leaving->IsInteriorCell() || a_portal.cell->IsInteriorCell());
 		Portal::Manager::ReleaseAll("player walked through the doorway", 3.0f, a_portal.cell != nullptr, keepRooms);
+		Portal::RemoteCell::DetachLeaving(true);
 		Portal::Manager::TellOfCrossing(door);
 
 		*skipLoadScreen = true;
@@ -727,6 +728,7 @@ namespace
 		}
 		Portal::Manager::ReleaseAll("the engine is taking the player to another space", 3.0f);
 		Portal::RemoteCell::DropKeptGrid();
+		Portal::RemoteCell::DetachLeaving(true);
 		Portal::RemoteCell::SettleLargeRefs(nullptr);
 	}
 
@@ -1241,10 +1243,11 @@ namespace Portal::Travel
 		moveLights = a_options.value("moveLights", moveLights);
 		Portal::CullingProcess::SetFast(a_options.value("fastCulling", Portal::CullingProcess::Fast()));
 		Portal::RemoteCell::deferGrid = a_options.value("deferGrid", Portal::RemoteCell::deferGrid);
+		Portal::RemoteCell::spreadDetach = a_options.value("spreadDetach", Portal::RemoteCell::spreadDetach);
 		Portal::RemoteCell::moveLights = moveLights;
 		return { { "skipLoadWait", skipLoadWait }, { "skipLoadScreenClose", skipLoadScreenClose }, { "skipExtraFrame", skipExtraFrame },
 			{ "spreadLights", spreadLights }, { "deferDeletions", deferDeletions }, { "keepStreet", keepStreet }, { "keepGate", keepGate }, { "moveLights", moveLights }, { "keepInterior", Portal::RemoteCell::keepInterior }, { "moveBodies", Portal::moveBodies },
-			{ "skipAttached", Portal::skipAttached }, { "fastCulling", Portal::CullingProcess::Fast() }, { "deferGrid", Portal::RemoteCell::deferGrid } };
+			{ "skipAttached", Portal::skipAttached }, { "fastCulling", Portal::CullingProcess::Fast() }, { "deferGrid", Portal::RemoteCell::deferGrid }, { "spreadDetach", Portal::RemoteCell::spreadDetach } };
 	}
 
 	void ThroughDoorTo(RE::TESObjectREFR* a_door, const RE::NiPoint3& a_position, float a_yaw)
@@ -1286,6 +1289,7 @@ namespace Portal::Travel
 		Sampler::SetMainThread();
 		std::scoped_lock guard(lock);
 		Portal::RemoteCell::AttachDeferredGrid(false);
+		Portal::RemoteCell::DetachLeaving(false);
 		Portal::RemoteCell::TellScriptsPending();
 		if (purgeDeadline && (!LoadsPending() || Clock::now() >= *purgeDeadline)) {
 			const bool timedOut = Clock::now() >= *purgeDeadline;

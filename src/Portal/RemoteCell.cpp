@@ -837,6 +837,9 @@ namespace Portal
 
 	bool RemoteCell::Attach(RE::TESObjectCELL* a_cell, bool a_toMerge, bool a_show, int a_radius, std::optional<GridPlace> a_centre)
 	{
+		if (!a_cell->IsInteriorCell()) {
+			DetachLeaving(true);
+		}
 		if (!cells.empty() || !Attachable(a_cell)) {
 			return false;
 		}
@@ -1598,6 +1601,20 @@ namespace Portal
 		}
 		worldMapClouds.reset();
 		const Perf::Scope detachScope("release: detach");
+		// Not cells of the player's own worldspace: the engine's grid may move onto them any frame, and
+		// leaves a cell it finds attached as it is, hanging in no scene.
+		const bool spread = spreadDetach && !cells.front()->IsInteriorCell() && here && (here->IsInteriorCell() || here->GetRuntimeData().worldSpace != cells.front()->GetRuntimeData().worldSpace);
+		const auto letGo = [&](RE::TESObjectCELL* a_cell, RE::NiAVObject* a_cell3D) {
+			if (!spread || a_cell->cellState.get() != CellState::kAttached) {
+				DetachCell(a_cell, true);
+				return;
+			}
+			if (!leavingRoot) {
+				leavingRoot.reset(RE::NiNode::Create(0));
+			}
+			leavingRoot->AttachChild(a_cell3D, true);
+			leaving.push_back(a_cell);
+		};
 		for (auto* cell : cells | std::views::reverse) {
 			auto* cell3D = Cell3D(cell);
 			if (handRoom && cell3D && cell3D->parent == root && cell->cellState.get() == CellState::kAttached && cell != here) {
@@ -1617,8 +1634,9 @@ namespace Portal
 				// Off our root *before* the engine detach: detaching with cell3D still under our root
 				// crashed seconds later (S2f). If the engine has meanwhile re-parented the cell (the
 				// player walked in normally), it owns it now and we only forget it.
+				RE::NiPointer<RE::NiAVObject> keep(cell3D);
 				root->DetachChild(cell3D);
-				DetachCell(cell, true);
+				letGo(cell, cell3D);
 			} else {
 				logger::info("portal: forgot {} (taken over by the engine)", Probe::DescribeCell(cell));
 			}
@@ -1635,7 +1653,7 @@ namespace Portal
 				engineRoot->AttachChild(cell3D.get(), true);
 				handedOver.push_back(cell);
 			} else {
-				DetachCell(cell, true);
+				letGo(cell, cell3D.get());
 			}
 		}
 		outer.clear();
@@ -1650,6 +1668,22 @@ namespace Portal
 		fadeForced = false;
 		adoptedLights = 0;
 		LightScene::Retire(std::move(scene));
+	}
+
+	void RemoteCell::DetachLeaving(bool a_all)
+	{
+		if (leaving.empty()) {
+			return;
+		}
+		const Perf::Scope scope("detach leaving");
+		do {
+			auto*                         cell = leaving.front();
+			RE::NiPointer<RE::NiAVObject> cell3D(Cell3D(cell));
+			SEAMLESS_ASSERT(cell->cellState.get() == CellState::kAttached && cell3D->parent == leavingRoot.get());
+			leavingRoot->DetachChild(cell3D.get());
+			DetachCell(cell, true);
+			leaving.erase(leaving.begin());
+		} while (a_all && !leaving.empty());
 	}
 
 	// Loading a save takes the worldspace left down, its portal graph with it, and then moves the
@@ -3663,6 +3697,7 @@ namespace Portal
 		// come off the buffer's end. Freed there, the one the player had been sent to was read by the
 		// distant land's update in the same teleport (ID 31802 + 0x12F, a crash walking into Riften).
 		return a_cell && (std::ranges::find(held, a_cell) != held.end() || std::ranges::find(keptGrid, a_cell) != keptGrid.end() || a_cell == handedRoom ||
+						  std::ranges::find(leaving, a_cell) != leaving.end() ||
 						  std::ranges::find(handedOver, a_cell) != handedOver.end());
 	}
 
@@ -3672,7 +3707,7 @@ namespace Portal
 		// shapes in full view.
 		auto&      left = GateSideLargeRefHook::largeRefsLeft;
 		const auto ofTheirs = [&](RE::TESObjectCELL* a_cell) { return a_cell->GetRuntimeData().worldSpace == left.back().world; };
-		if (left.empty() || std::ranges::any_of(held, ofTheirs) || std::ranges::any_of(keptGrid, ofTheirs)) {
+		if (left.empty() || std::ranges::any_of(held, ofTheirs) || std::ranges::any_of(keptGrid, ofTheirs) || std::ranges::any_of(leaving, ofTheirs)) {
 			return false;
 		}
 		const Perf::Scope scope("large references");

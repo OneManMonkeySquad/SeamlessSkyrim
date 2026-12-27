@@ -113,6 +113,8 @@ namespace Render::Backend
 	// The street merged into the interior: its worldspace (nullptr: none) and its placement there,
 	// for Community Shaders 2.0's Physical Sky to draw its sky and distance as outdoors.
 	void SetStreetSky(RE::TESWorldSpace* a_worldspace, const RE::NiTransform& a_toInterior);
+	// Its cells, for Community Shaders 2.1.5 to know whose ground is drawn: the engine's grid is empty indoors.
+	void SetStreetCells(const std::vector<RE::TESObjectCELL*>& a_cells);
 	// The player walked out of a doorway: lighting that builds up over time is settled at once.
 	void SettleSkylighting();
 	// The camera was carried through a doorway into the other space for this frame.

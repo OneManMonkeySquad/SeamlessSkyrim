@@ -2,6 +2,10 @@
 
 ## Latest
 
+- **No plain grey ground outside when you look out through a doorway**, and no blurred ground for the
+  first moments after you walk out (Community Shaders 2).
+- Shorter hitch when you walk through a door (Community Shaders 2).
+- No 30 ms hitch as you walk on into a city from its gate.
 - No crash outdoors with No Grass In Objects when it extends the grass's range.
 
 ## 0.19.0
