@@ -142,6 +142,17 @@
       0.3499559164047241
     ]
   },
+  "honningbrew-outside-look-in": {
+    "cell": "HonningbrewMeaderyExterior01",
+    "headingDeg": 173.9,
+    "interior": false,
+    "note": "In front of Honningbrew Meadery's door (0003CF65; bridge `doors {force: 1}`), looking in at the bar and the barrels. Without Community Shaders the street's grass stood on the room's floor by the rug.",
+    "pos": [
+      30757,
+      -17927,
+      -4346
+    ]
+  },
   "jorrvaskr-front-door": {
     "cell": "WhiterunWindDistrict03",
     "headingDeg": 90.0,
@@ -195,6 +206,17 @@
       173408.734375,
       -100059.546875,
       11499.9677734375
+    ]
+  },
+  "nightgate-look-out-se": {
+    "cell": "NightgateInn",
+    "headingDeg": 180.0,
+    "interior": true,
+    "note": "SE 1.5.97, no Community Shaders: inside Nightgate Inn, 130 units in front of its front door 00017062, looking out at the snowy forest (bridge doors {force: 1} opens it). Distant trees were black, now lit as outside.",
+    "pos": [
+      1823.853515625,
+      -443.19622802734375,
+      0.34994757175445557
     ]
   },
   "pinewatch-door-look-in": {
@@ -492,17 +514,6 @@
       116589.9921875,
       113229.9921875,
       -7743.64892578125
-    ]
-  },
-  "honningbrew-outside-look-in": {
-    "cell": "HonningbrewMeaderyExterior01",
-    "headingDeg": 173.9,
-    "interior": false,
-    "note": "In front of Honningbrew Meadery's door (0003CF65; bridge `doors {force: 1}`), looking in at the bar and the barrels. Without Community Shaders the street's grass stood on the room's floor by the rug.",
-    "pos": [
-      30757,
-      -17927,
-      -4346
     ]
   }
 }

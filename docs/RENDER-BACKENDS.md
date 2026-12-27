@@ -114,6 +114,9 @@ directional ambient at ID 390984. For the length of the engine's call these are 
   `RenderSnowSSS` (ENGINE.md) with the world scene's sun colour, the interior's: the street's snow
   lay darker than outside. For the length of that call the sun light's diffuse is the street's
   (`SnowSSSHook`). Only the default colour mode (2) is covered.
+- Street merged into an interior: grass and distant trees. Their shaders are lit by the world's sun light
+  alone (ENGINE.md), the interior's, which left them black. Around their setup (`StreetSunSwap`) it has
+  the weather's sunlight and ambient colour (`SetStreetSunColors`) and the street's sun direction.
 - Room merged into the street: its cell's own fog on its shapes. The SSAO composite fogs every
   pixel alike and keeps the street's (it takes the merged fog only with the player indoors).
 - Street merged into an interior: the sun's shadows. The frame setup (ID 36561 + 0x374) marks an
@@ -123,6 +126,8 @@ directional ambient at ID 390984. For the length of the engine's call these are 
   street's shapes get `kShadowDir | kDefShadow` added to their technique (they come with an
   interior's, which doesn't read the mask); the interior's shapes don't, so the outdoor sun's
   shadows don't fall on them. The shadow light points at the outdoor sun (`AimSunShadow`).
+  Distant objects have no shader with those bits: set up again without them (`LightingTechniqueHook`),
+  or the mountains are missing but for their fogged depth.
 - Portal pass (a city through its gate): the sun's shadows. The game's lighting shader reads a
   screen-space shadow mask (PS t14, `.x` the sun) that the engine builds only for the main view.
   The portal pass gets one of its own (`NativePortalShadows.cpp`): a depth prepass first (the

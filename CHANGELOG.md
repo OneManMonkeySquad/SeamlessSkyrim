@@ -5,6 +5,8 @@
 - **The Community Shaders 2 patch is for 2.1.5** (was 2.0.7).
 - No black street for two seconds when you first walk out after loading a save indoors (Community
   Shaders 2).
+- No black trees and bushes outside when you look out from inside, and no flat blue mountains (without
+  Community Shaders).
 - Followers no longer run on the spot at an inn's front door when you have gone on towards its other door
   (the Bannered Mare).
 

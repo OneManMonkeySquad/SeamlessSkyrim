@@ -55,6 +55,7 @@ namespace Render::Native
 
 	// NativeLighting.cpp: the light of the merged space and of the portal pass.
 	void SetMergedLighting(const float* a_lighting);
+	void SetStreetSunColors(const RE::NiColor* a_sunlight, const RE::NiColor* a_ambient);
 	void SetMergedFog(const float* a_fog);
 	// The street merged into the interior: the engine draws the sun's shadows as outdoors.
 	void SetStreetSun(bool a_on);
@@ -63,6 +64,24 @@ namespace Render::Native
 	[[nodiscard]] bool MergedDoorSet();  // NativeMask.cpp: a space is merged in this frame
 	[[nodiscard]] std::optional<Doorway::Door> MergedDoor();
 	[[nodiscard]] json DescribeLighting();
+
+	// The world's sun light is the street's while this lives, with the street merged into an interior:
+	// around the engine's setup of the grass and distant tree shaders (NativeMask.cpp), which take
+	// their light from it and not from the pass. No shape is asked for: an interior has neither.
+	class StreetSunSwap
+	{
+	public:
+		StreetSunSwap();
+		~StreetSunSwap();
+		StreetSunSwap(const StreetSunSwap&) = delete;
+		StreetSunSwap& operator=(const StreetSunSwap&) = delete;
+
+	private:
+		RE::NiDirectionalLight* sun = nullptr;  // nullptr: nothing changed
+		RE::NiColor             ambient;
+		RE::NiColor             diffuse;
+		RE::NiPoint3            direction;
+	};
 
 	// Called by NativeMask.cpp's hook on BSLightingShader::SetupGeometry around the engine's own:
 	// changes what the engine reads for this pass, and Restore puts everything back.

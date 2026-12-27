@@ -66,6 +66,10 @@ namespace Render::Backend
 	// nullptr: lit like the world. a_sunScale: the image space's sunlight scale the engine would
 	// multiply the directional colour by (the street's; 1 for a room).
 	void SetMergedLighting(int a_room, const float* a_lighting, float a_sunScale);
+	// The street merged into an interior (room 0): the sun light's sunlight and ambient colour as the
+	// sky sets them outdoors, without the sunlight scale; nullptr: none. For the game's own grass and
+	// distant tree shaders (native backend); the forks' take SetMergedLighting's.
+	void SetStreetSunColors(const RE::NiColor* a_sunlight, const RE::NiColor* a_ambient);
 	// What the fork's shaders multiply all lights on a_room's shapes by: that scale, 1 for a room lit
 	// like the world.
 	[[nodiscard]] float LightScale(int a_room);

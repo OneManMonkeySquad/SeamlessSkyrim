@@ -36,6 +36,12 @@ namespace
 	std::mutex                            lightingLock;
 	std::optional<std::array<float, 19>> mergedLighting;  // under lightingLock
 	std::optional<std::array<float, 10>> mergedFog;       // under lightingLock
+	struct SunColors
+	{
+		RE::NiColor sunlight;
+		RE::NiColor ambient;
+	};
+	std::optional<SunColors> streetSunColors;  // under lightingLock
 
 	struct Stats
 	{
@@ -44,6 +50,7 @@ namespace
 		std::uint64_t lightsGiven = 0;
 		std::uint64_t ownLight = 0;  // merged passes lit with the room's own sun and ambient
 		std::uint64_t ownFog = 0;    // merged passes fogged with the street's fog
+		std::uint64_t streetSuns = 0;  // setups of grass and distant trees lit by the street's sun
 	} stats;
 
 	// The fog the lighting shader's technique setup (ID 107320, from SetupTechnique) uploads: the
@@ -440,6 +447,50 @@ namespace Render::Native
 		storageInUse = false;
 	}
 
+	StreetSunSwap::StreetSunSwap()
+	{
+		std::optional<std::array<float, 19>> lighting;
+		std::optional<SunColors>             colors;
+		{
+			std::scoped_lock lock(lightingLock);
+			lighting = mergedLighting;
+			colors = streetSunColors;
+		}
+		if (!lighting || !colors) {
+			return;
+		}
+		static REL::Relocation<RE::ShadowSceneNode**> world{ REL::RelocationID(513211, 390951) };
+		sun = skyrim_cast<RE::NiDirectionalLight*>((*world)->GetRuntimeData().sunLight->light.get());
+		auto& data = sun->GetLightRuntimeData();
+		auto& along = sun->GetDirectionalLightRuntimeData().worldDir;
+		ambient = data.ambient;
+		diffuse = data.diffuse;
+		direction = along;
+		const float scale = (*lighting)[18];
+		data.ambient = colors->ambient * scale;
+		data.diffuse = colors->sunlight * scale;
+		// The light shines along its direction; the array has the way towards it.
+		along = { -(*lighting)[3], -(*lighting)[4], -(*lighting)[5] };
+		++stats.streetSuns;
+	}
+
+	StreetSunSwap::~StreetSunSwap()
+	{
+		if (!sun) {
+			return;
+		}
+		auto& data = sun->GetLightRuntimeData();
+		data.ambient = ambient;
+		data.diffuse = diffuse;
+		sun->GetDirectionalLightRuntimeData().worldDir = direction;
+	}
+
+	void SetStreetSunColors(const RE::NiColor* a_sunlight, const RE::NiColor* a_ambient)
+	{
+		std::scoped_lock lock(lightingLock);
+		streetSunColors = a_sunlight ? std::optional(SunColors{ *a_sunlight, *a_ambient }) : std::nullopt;
+	}
+
 	void SetMergedLighting(const float* a_lighting)
 	{
 		std::scoped_lock lock(lightingLock);
@@ -502,6 +553,7 @@ namespace Render::Native
 			{ "ownLightPasses", stats.ownLight },
 			{ "mergedFog", fog },
 			{ "ownFogPasses", stats.ownFog },
+			{ "streetSunSetups", stats.streetSuns },
 		};
 	}
 }

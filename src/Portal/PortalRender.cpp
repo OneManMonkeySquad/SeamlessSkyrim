@@ -838,6 +838,7 @@ namespace
 	struct Outdoors
 	{
 		RE::NiColor  sun;
+		RE::NiColor  plainAmbient;  // the weather's ambient without a direction
 		AmbientState ambient;
 		SkyColors    sky;
 		// Distance fog: near and far distance, power, the most it covers, and its two colours.
@@ -881,6 +882,7 @@ namespace
 		};
 		Outdoors result;
 		result.sun = color(RE::TESWeather::ColorTypes::kSunlight);
+		result.plainAmbient = color(RE::TESWeather::ColorTypes::kAmbient);
 		result.sky = { color(RE::TESWeather::ColorTypes::kSkyUpper), color(RE::TESWeather::ColorTypes::kHorizon), color(RE::TESWeather::ColorTypes::kSkyLower) };
 
 		// The directional ambient the same way (ID 26252, which also hands it to the renderer, so it
@@ -3670,6 +3672,11 @@ namespace Portal::Render
 		const auto computed = OutdoorSunDirection();
 		result["computedDirection"] = { computed.x, computed.y, computed.z };
 		return result;
+	}
+
+	std::optional<SunColors> OutdoorSunColors()
+	{
+		return WeatherLighting().transform([](const Outdoors& a_weather) { return SunColors{ a_weather.sun, a_weather.plainAmbient }; });
 	}
 
 	std::optional<RE::NiColor> OutdoorAmbient(const RE::NiPoint3& a_normal)

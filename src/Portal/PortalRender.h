@@ -63,6 +63,14 @@ namespace Portal::Render
 	// a few thousand units deep and dark, turned the distant mountains black): near, far, power,
 	// most it covers, near colour, far colour. From the weather, as WeatherLighting.
 	[[nodiscard]] std::optional<std::array<float, 10>> MergedFog();
+	// What the sky gives the sun's light outdoors, from the weather: its sunlight and its one ambient
+	// colour. The game's grass and distant tree shaders are lit by these two alone.
+	struct SunColors
+	{
+		RE::NiColor sunlight;
+		RE::NiColor ambient;
+	};
+	[[nodiscard]] std::optional<SunColors> OutdoorSunColors();
 	// The outdoors' directional ambient for a surface facing a_normal (world), from the weather.
 	[[nodiscard]] std::optional<RE::NiColor> OutdoorAmbient(const RE::NiPoint3& a_normal);
 	// The light on the street's ground at a_cell (exterior): the outdoor ambient from above and the

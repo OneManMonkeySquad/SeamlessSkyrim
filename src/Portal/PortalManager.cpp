@@ -239,6 +239,7 @@ namespace
 		std::vector<RE::NiPointer<RE::BSShaderProperty>> unshadowed;
 		float                                lightingTimer = 0.0f;
 		std::optional<std::array<float, 19>> lighting;
+		std::optional<Portal::Render::SunColors> sunColors;  // the street's, merged into an interior
 		RE::FormID                           door = 0;         // the door in the player's space it is merged behind
 		float                                daylight = 0.0f;  // as sent (Render::Backend::SetMergedDaylight)
 		// Between two interiors, as sent: the player's space's light into the room, and the room's out.
@@ -5468,6 +5469,7 @@ namespace Portal::Manager
 				a_room.lightingTimer = 1.0f;  // the cell's lighting doesn't change, the world's state might be reset
 				const auto* outdoors = OutdoorImageSpace();
 				a_room.lighting = mergedOwnLighting ? Render::MergedLighting(a_portal.cell, mapping.toLinked.Invert().rotate, StreetAltitude(a_portal), outdoors ? outdoors->hdr.sunlightScale : 1.0f) : std::nullopt;
+				a_room.sunColors = street && mergedOwnLighting ? Render::OutdoorSunColors() : std::nullopt;
 			}
 			{
 				// Seen from across the street, the room is drawn as an eye used to the street sees
@@ -5559,6 +5561,7 @@ namespace Portal::Manager
 				const auto* outdoors = street ? OutdoorImageSpace() : nullptr;
 				SendMergedLighting(a_slot, lighting ? lighting->data() : nullptr, outdoors ? outdoors->hdr.sunlightScale : 1.0f);
 				if (primary) {
+					::Render::Backend::SetStreetSunColors(a_room.sunColors ? &a_room.sunColors->sunlight : nullptr, a_room.sunColors ? &a_room.sunColors->ambient : nullptr);
 					if (street && lighting) {
 						const RE::NiPoint3 towardSun{ (*lighting)[3], (*lighting)[4], (*lighting)[5] };
 						AimSunShadow(&towardSun);
@@ -5642,6 +5645,7 @@ namespace Portal::Manager
 			::Render::Backend::SetMergedDaylight(a_slot, nullptr);
 			::Render::Backend::SetHostDaylight(a_slot, nullptr);
 			if (a_slot == 0) {
+				::Render::Backend::SetStreetSunColors(nullptr, nullptr);
 				::Render::Backend::SetDoorLeaves(nullptr, 0);
 			}
 		}

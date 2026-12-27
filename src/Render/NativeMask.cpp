@@ -37,6 +37,7 @@
 namespace
 {
 	using Render::Native::LightingSwap;
+	using Render::Native::StreetSunSwap;
 
 	// ---- state set from the portal code (main thread, as is rendering) ------------------------
 
@@ -1119,6 +1120,9 @@ namespace
 				}
 				const LightingSwap swap(a_shader, a_pass);
 				func(a_shader, a_pass, a_flags);
+			} else if constexpr (Shader == 5) {
+				const StreetSunSwap swap;
+				func(a_shader, a_pass, a_flags);
 			} else {
 				func(a_shader, a_pass, a_flags);
 			}
@@ -1136,6 +1140,33 @@ namespace
 			UnbindPass();
 			EndPass();
 			portalLightingDraw = false;
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+
+	// BSShader vfunc 2. The street's shapes get the sun's shadow bits (DrawPassHook), but the game has
+	// no shader with them for distant objects, and what it has no shader for it doesn't draw: the
+	// mountains through a doorway were their depth alone, fogged to a flat blue. Outdoors they are
+	// drawn without the bits.
+	struct LightingTechniqueHook
+	{
+		static bool Thunk(RE::BSShader* a_shader, std::uint32_t a_technique)
+		{
+			using Flag = RE::BSLightingShader::TechniqueFlag;
+			constexpr auto kSunShadow = static_cast<std::uint32_t>(Flag::kShadowDir) | static_cast<std::uint32_t>(Flag::kDefShadow);
+			return func(a_shader, a_technique) || ((a_technique & kSunShadow) && func(a_shader, a_technique & ~kSunShadow));
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+
+	// BSShader vfunc 2. The distant trees' light is uploaded here, once for all of them, where the
+	// other shaders' is with each pass.
+	struct TreeTechniqueHook
+	{
+		static bool Thunk(RE::BSShader* a_shader, std::uint32_t a_technique)
+		{
+			const StreetSunSwap swap;
+			return func(a_shader, a_technique);
 		}
 		static inline REL::Relocation<decltype(Thunk)> func;
 	};
@@ -1173,6 +1204,10 @@ namespace Render::Native
 		HookShader<4>(RE::VTABLE_BSWaterShader[0]);
 		HookShader<5>(RE::VTABLE_BSGrassShader[0]);
 		HookShader<6>(RE::VTABLE_BSDistantTreeShader[0]);
+		REL::Relocation<std::uintptr_t> lightingShader{ RE::VTABLE_BSLightingShader[0] };
+		Hooks::RedirectVfunc(LightingTechniqueHook::func, lightingShader.address(), 0x2, LightingTechniqueHook::Thunk);
+		REL::Relocation<std::uintptr_t> treeShader{ RE::VTABLE_BSDistantTreeShader[0] };
+		Hooks::RedirectVfunc(TreeTechniqueHook::func, treeShader.address(), 0x2, TreeTechniqueHook::Thunk);
 		REL::Relocation<std::uintptr_t> groupDraw{ REL::RelocationID(100847, 107637), REL::Relocate(0x745, 0x726) };
 		Hooks::RequireCall(groupDraw.address(), REL::RelocationID(75479, 77265), "native backend: a group of grass drawn");
 		Hooks::RedirectCall(GroupDrawHook::func, groupDraw.address(), GroupDrawHook::Thunk);

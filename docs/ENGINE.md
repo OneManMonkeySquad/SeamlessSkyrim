@@ -1093,6 +1093,15 @@ the end. These were expensive to find. Add new ones in the same change that need
   which binds the material's; a technique set up again after that (for another fog) leaves the
   placeholder unless the material is set up again too. Land shows it most: all its textures are
   the material's, so it came out black.
+- **A technique the game has no shader for isn't drawn:** `BSShader::BeginTechnique` (ID 108328) looks it
+  up in the shader's own maps and returns false, and the pass is dropped. Its depth is there all the
+  same, from the prepass, and is fogged. The lighting shader has no variant with `kShadowDir` and
+  `kDefShadow` for distant objects.
+- **Grass and distant trees are lit by the world scene's sun light alone** (`ShadowSceneNode::sunLight`
+  of State slot 0, whatever scene is drawn): its `diffuse`, `ambient` and `worldDir`, without its fade,
+  the sunlight scale or the directional ambient. Outdoors `Sun::Update` (ID 26352) writes the weather's
+  `kSunlight` and `kAmbient` there; indoors they are the cell's. `BSGrassShader` reads them in
+  `SetupGeometry` (ID 106685), `BSDistantTreeShader` in `SetupTechnique` (ID 527785), once for all trees.
 - **Two-sided at runtime:** setting `kTwoSided` on a shape's `BSShaderProperty` takes effect at its
   next draw. Community Shaders' lighting shader turns the normals of faces seen from behind (fading
   out past ~10000 units), so they are lit as their own side. Load doors' leaves are often modelled

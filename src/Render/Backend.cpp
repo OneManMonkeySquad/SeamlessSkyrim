@@ -437,6 +437,13 @@ namespace Render::Backend
 		}
 	}
 
+	void SetStreetSunColors(const RE::NiColor* a_sunlight, const RE::NiColor* a_ambient)
+	{
+		if (kind == Kind::kNative) {
+			Render::Native::SetStreetSunColors(a_sunlight, a_ambient);
+		}
+	}
+
 	float LightScale(int a_room)
 	{
 		const auto& room = state.rooms[a_room];
