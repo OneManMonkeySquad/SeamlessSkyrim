@@ -90,7 +90,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 		logger::error("{} needs Skyrim 1.5.97, or 1.6.353 or later", SKSE::GetPluginName());
 		return false;
 	}
-	SKSE::AllocTrampoline(2048);
+	SKSE::AllocTrampoline(4096);
 	if (auto* serialization = SKSE::GetSerializationInterface()) {
 		serialization->SetUniqueID('SMLS');
 		serialization->SetSaveCallback(Portal::Manager::SaveRoom);

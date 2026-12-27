@@ -1354,6 +1354,9 @@ the end. These were expensive to find. Add new ones in the same change that need
     `world` may be changed.
   - The job (ID 15372) may be called off, its cell gone, at any time but while it holds the cell's lock:
     from before it asks for a shape (ID 15383) to its end.
+  - Shapes are asked for by the job and by the two readers of files made ahead it calls (IDs 15373,
+    15374; SE 15205, 15206). No Grass In Objects with its extended range calls 15374 itself, without
+    the job, with a made-up cell (world and coordinates only) for each cell beyond the grid.
 - **Below the sky's dome** the picture is filled with `Sky::skyColor[kFogFar]`.
 - **The sky stays in the world scene**, but drawn only in an interior that shows the sky: there
   `Sky::mode` is 2 (dome only; the Bannered Mare), elsewhere 1 (interior, the sky's nodes culled;

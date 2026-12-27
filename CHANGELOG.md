@@ -2,6 +2,8 @@
 
 ## Latest
 
+- No crash outdoors with No Grass In Objects when it extends the grass's range.
+
 ## 0.19.0
 
 - **The Community Shaders 2 patch is for 2.1.5** (was 2.0.7).

@@ -163,6 +163,7 @@ namespace
 		// mov rax, rsp; mov [rax+18h], r8; and mov [rsp+20h], r9d; in every version.
 		static constexpr std::array<std::uint8_t, 7> kCellEntry{ 0x48, 0x8B, 0xC4, 0x4C, 0x89, 0x40, 0x18 };
 		static constexpr std::array<std::uint8_t, 5> kShapeEntry{ 0x44, 0x89, 0x4C, 0x24, 0x20 };
+		static constexpr std::array<std::uint8_t, 5> kFileEntry{ 0x48, 0x89, 0x54, 0x24, 0x10 };  // mov [rsp+10h], rdx
 
 		static RE::FormID CityKind(RE::FormID a_kind)
 		{
@@ -183,6 +184,13 @@ namespace
 			cell(a_manager, a_cell, a_cancel);
 		}
 
+		// Called by Cell's function, and by No Grass In Objects directly, for cells beyond the grid.
+		static bool FromFile(RE::BGSGrassManager* a_manager, RE::TESObjectCELL* a_cell)
+		{
+			adding = a_cell;
+			return fromFile(a_manager, a_cell);
+		}
+
 		static RE::BSMultiStreamInstanceTriShape* Shape(RE::BGSGrassManager* a_manager, RE::GrassParam* a_kind, std::uint32_t a_blockX, std::uint32_t a_blockY, void* a_id, void* a_model)
 		{
 			// Asked here, not where the job begins: it may have been called off and its cell be gone. By now
@@ -198,8 +206,9 @@ namespace
 			return found;
 		}
 
-		static inline decltype(&Cell)  cell = nullptr;
-		static inline decltype(&Shape) shape = nullptr;
+		static inline decltype(&Cell)     cell = nullptr;
+		static inline decltype(&FromFile) fromFile = nullptr;
+		static inline decltype(&Shape)    shape = nullptr;
 		static inline thread_local RE::TESObjectCELL* adding = nullptr;  // the cell whose grass this thread's job adds
 		static inline thread_local bool               city = false;
 	};
@@ -228,6 +237,7 @@ namespace Portal::StreetGrass
 		Hooks::RequireCall(inRange.address(), REL::RelocationID(13137, 13277), "portal: grass grown as a cell comes into range");
 		SKSE::GetTrampoline().write_call<5>(inRange.address(), RegrowHook::Grow);
 		Hooks::AtEntry(CityGrassHook::cell, REL::RelocationID(15204, 15372), CityGrassHook::kCellEntry, CityGrassHook::Cell, "portal: a cell's grass added");
+		Hooks::AtEntry(CityGrassHook::fromFile, REL::RelocationID(15206, 15374), CityGrassHook::kFileEntry, CityGrassHook::FromFile, "portal: a cell's grass read from its file");
 		Hooks::AtEntry(CityGrassHook::shape, REL::RelocationID(15214, 15383), CityGrassHook::kShapeEntry, CityGrassHook::Shape, "portal: the shape for a kind of grass");
 	}
 

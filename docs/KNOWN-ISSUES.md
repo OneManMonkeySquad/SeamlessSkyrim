@@ -86,7 +86,6 @@ goes into `issues/<name>.md`, linked from the line.
 ## Startup and versions
 
 - A user's 0.10.0 stopped at startup at Main::RenderWorld's call (not an E8 call there; Precision and the Community Shaders fork loaded). Game version unknown: a build whose offset wasn't read (1.6.640 and others fall in the 1.6.1170 bucket of `Hooks::Offset`) or another mod's patch. The log now gives the version and the bytes at the site
-- The hooks' trampoline is nearly full (1975 of 2048 bytes on 1.6.1170, 1950 on SE): a few more hooks need a bigger one
 - AE builds not read off (1.6.640, 1.6.1130, 1.6.1179) get 1.6.1170's offsets and stop at startup at the first site that differs, with a message box naming the game version and site (code review 2026-12-03)
 - The patch's version is read off its DLL and `Seamless.hlsli` only: its other shaders (`Lighting.hlsl` and the rest) left from another release by a lost file conflict go unnoticed; they fail to compile (doorways dark) or read the data as their release did (code review 2026-12-03)
 
