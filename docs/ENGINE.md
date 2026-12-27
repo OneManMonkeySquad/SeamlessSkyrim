@@ -765,6 +765,13 @@ the end. These were expensive to find. Add new ones in the same change that need
   other way stays in the table, and the next lookup with its key calls into freed memory. A
   reference is added under the lock. Community Shaders' PBR materials have their vtable in its
   DLL. Bridge `materials` lists entries whose material is gone (AE only).
+- **The game's own crash, not ours: loading a save while an actor made during play is fading out to
+  be disabled** (`disable 1`, a script's `Disable(true)`): SkyrimSE.exe+7964F2 on 1.7.104, ID 41702
+  from 38065, 19801, 36991. The load lowers the actor's process level, which queues the disable (ID
+  37501 -> 37267, task 0x50; read off), and deletes its form; the queue (ID 36890), worked off later,
+  makes a movement controller by form ID and finds no actor. Each of three tries: the actor behind a
+  merged gate, on the player's side of it, and with the portals switched off (our DLL and the other
+  mods still loaded).
 
 ### Detection and fights between two spaces
 
