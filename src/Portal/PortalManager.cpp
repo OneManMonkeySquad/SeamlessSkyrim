@@ -2601,7 +2601,10 @@ namespace
 		// city's in the gateway, in the Havok world both share, and stopped the player 13 units
 		// before the crossing, for good.
 		static float heldFor = 0.0f;
-		heldFor = !merged && walkingIn && inDoorway && depth >= -(lead + 30.0f) && !approaching ? heldFor + a_delta : 0.0f;
+		// By the door's face at a merged gate too: by its own lead, 9 units less, the player held in
+		// Whiterun's gateway stood 2 units inside the reach.
+		const float     heldReach = kCrossLead + mapping.halfDepth + 30.0f;
+		heldFor = !merged && walkingIn && inDoorway && depth >= -heldReach && !approaching ? heldFor + a_delta : 0.0f;
 		const bool      cross = merged ? (depth >= 15.0f && cameraDepth >= 2.0f) || depth >= kMergedCrossDepth :
 		                                 (depth >= -lead && inDoorway && (approaching || (depth >= 0.0f && !cameOut))) || cameraAtPicture || heldFor >= 0.2f;
 		if (crossCooldown <= 0.0f && cross && !(Portal::RemoteCell::debugSkip & 2048)) {
@@ -6468,6 +6471,10 @@ namespace Portal::Manager
 					auto* data = land ? land->loadedData : nullptr;
 					auto* coordinates = cell->GetCoordinates();
 					const auto cellCenter = toSource * RE::NiPoint3{ (coordinates->cellX + 0.5f) * 4096.0f, (coordinates->cellY + 0.5f) * 4096.0f, 0.0f };
+					// Read, but never built: a hole down to the water.
+					if (data && std::ranges::none_of(data->mesh, [](const auto* a_mesh) { return a_mesh != nullptr; })) {
+						merged.problems.push_back(std::format("land of {:08X} isn't built", cell->GetFormID()));
+					}
 					for (int quad = 0; data && quad < 4; ++quad) {
 						auto* mesh = data->mesh[quad];
 						if (!mesh) {

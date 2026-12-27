@@ -691,9 +691,11 @@ namespace
 	std::atomic<bool> arrivalFrame = false;  // the next frame drawn is the first in the new space
 
 	// The trip queued for ID 40438 takes the player out of their space. One within the same interior
-	// (TES::SetCurrentCell returns at once for it) or the same worldspace leaves what is held behind
-	// doors alone, as walking there would. ID 40438 takes a queued worldspace over a queued interior,
-	// and the place of a fast-travel marker from the marker itself.
+	// (TES::SetCurrentCell returns at once for it) or a short one within the same worldspace leaves
+	// what is held behind doors alone, as walking there would. Farther than ID 40438 goes without a
+	// loading screen, it takes the worldspace down like any other trip: a city still merged behind its
+	// gate was drawn with no worldspace, and the game crashed. ID 40438 takes a queued worldspace over
+	// a queued interior, and the place of a fast-travel marker from the marker itself.
 	bool LeavesSpace(RE::PlayerCharacter* a_player)
 	{
 		const auto& queued = a_player->GetPlayerRuntimeData().queuedTargetLoc;
@@ -706,7 +708,9 @@ namespace
 			return true;
 		}
 		if (queued.world) {
-			return here->IsInteriorCell() || here->GetRuntimeData().worldSpace != queued.world;
+			constexpr float kWithoutLoadingScreen = 4096.0f;
+			const auto      way = queued.location - a_player->GetPosition();
+			return here->IsInteriorCell() || here->GetRuntimeData().worldSpace != queued.world || std::hypot(way.x, way.y) > kWithoutLoadingScreen;
 		}
 		return queued.interior && queued.interior != here;
 	}

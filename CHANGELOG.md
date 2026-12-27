@@ -9,6 +9,7 @@
   Shaders; Solitude).
 - No missing land or streets behind an open city gate for the first seconds after a loading screen: the
   screen stays up until they are there, up to 10 seconds longer.
+- No crash when a script moves you far across Skyrim from an open city gate.
 - No black street for two seconds when you first walk out after loading a save indoors (Community
   Shaders 2).
 - No black trees and bushes outside when you look out from inside, and no flat blue mountains (without

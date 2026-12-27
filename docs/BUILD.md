@@ -644,6 +644,12 @@ copied from the AE game's plugins folder, trainwreck, no Community Shaders). It 
   player: `message_box("No")`.
 - Doors start locked in a new game (the Smelter Overseer's House): a locked door gets no portal
   from outside.
+  Whiterun's gate too: a script unlocks it a few seconds after the first arrival.
+- Fast travel in a test: `re_call 54824` (the script function `Game.FastTravel`, SE's ID) with three
+  `{int: 0}` and `{ref: <map marker>}`: 000162CE Whiterun, 00096A46 Riften, 0004D0F4 Solitude,
+  0001C38A Markarth.
+- Bridge commands don't run on the main thread there but beside it (the thread number in the log
+  differs): what `portal_status` calls must only read.
 - The user's mod list runs it through Mod Organizer 2 (`C:\Modding\MO2`, shortcut
   `moshortcut://Skyrim Special Edition 1.5.97:SKSE`). MO2 must be started with `SEAMLESS_AGENT=1`
   in its environment, or the game it launches has no bridge: an MO2 the user started has to be

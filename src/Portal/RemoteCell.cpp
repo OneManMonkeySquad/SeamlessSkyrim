@@ -106,7 +106,15 @@ namespace
 
 	void BuildLand(RE::TESObjectCELL* a_cell)
 	{
-		a_cell->GetRuntimeData().cellLand->LoadVertices(true, true);
+		auto* land = a_cell->GetRuntimeData().cellLand;
+		land->LoadVertices(true, true);
+		// While a loading screen is up it leaves out the meshes and their collision (it goes by the
+		// screen's flag, ID 400336): a gate attached under the screen opened on a hole where the
+		// ground was, filled a cell at a time by Prewarm. Its step that makes them doesn't ask.
+		if (!land->loadedData->mesh[0]) {
+			static REL::Relocation<void (*)(RE::TESObjectLAND*, bool)> buildMeshes{ REL::RelocationID(18334, 18750) };
+			buildMeshes(land, true);
+		}
 		// The engine puts a cell's land collision into the Havok world as it attaches the cell (IDs
 		// 18976, 19063), when this land wasn't built yet. Left out, no ground was found under the
 		// street, which was never simulated: its people stood in their bind pose.

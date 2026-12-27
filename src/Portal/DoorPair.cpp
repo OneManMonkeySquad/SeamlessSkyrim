@@ -79,17 +79,6 @@ namespace Portal::Doors
 			return nullptr;
 		}
 
-		// a_object's transform in the door's model space (its 3D root's frame), with the door closed.
-		RE::NiTransform ToRoot(RE::FormID a_door, const RE::NiAVObject* a_object, const RE::NiAVObject* a_root)
-		{
-			RE::NiTransform result;
-			for (auto* node = a_object; node && node != a_root; node = node->parent) {
-				const auto* closed = ClosedLocal(a_door, node);
-				result = (closed ? *closed : node->local) * result;
-			}
-			return result;
-		}
-
 		// The nodes the door's opening animation moves (NiMultiTargetTransformController targets),
 		// outermost only: a handle animated on its panel moves with it.
 		std::vector<RE::NiAVObject*> AnimatedNodes(RE::NiAVObject* a_root)
@@ -161,6 +150,7 @@ namespace Portal::Doors
 		struct Leaf
 		{
 			RE::NiPointer<RE::NiAVObject> node;
+			RE::NiTransform               shut;   // its local transform with the door shut (ShutLocal)
 			Box                           box;    // its shapes, in the door's space (Geometry::upright)
 			RE::NiPoint3                  pivot;  // its origin there: what its animation turns it around
 			// Modelled from the front only: a load door's back faces the other cell and was never
@@ -168,6 +158,17 @@ namespace Portal::Doors
 			// carvings' rims).
 			bool oneSided = false;
 		};
+
+		// a_object's transform in the door's model space (its 3D root's frame), with the door shut.
+		RE::NiTransform ToRoot(const std::vector<Leaf>& a_leaves, const RE::NiAVObject* a_object, const RE::NiAVObject* a_root)
+		{
+			RE::NiTransform result;
+			for (auto* node = a_object; node && node != a_root; node = node->parent) {
+				const auto leaf = std::ranges::find(a_leaves, node, [](const Leaf& a_leaf) { return a_leaf.node.get(); });
+				result = (leaf != a_leaves.end() ? leaf->shut : node->local) * result;
+			}
+			return result;
+		}
 
 		// How far open (0 shut .. 1 open) a leaf stands through one of its door's own animations,
 		// sampled evenly over its length.
@@ -239,6 +240,64 @@ namespace Portal::Doors
 		};
 		static_assert(sizeof(QuatTransform) == 0x20);
 
+		RE::NiControllerManager* Sequences(RE::NiAVObject* a_root)
+		{
+			for (auto* controller = a_root->GetControllers(); controller; controller = controller->next.get()) {
+				if (auto* manager = netimmerse_cast<RE::NiControllerManager*>(controller)) {
+					return manager;
+				}
+			}
+			return nullptr;
+		}
+
+		// Only a transform controller's: a node can also carry a visibility or a colour track,
+		// whose interpolator fills no transform.
+		RE::NiInterpolator* LeafInterpolator(RE::NiControllerSequence* a_sequence, const RE::NiAVObject* a_leaf)
+		{
+			for (std::uint32_t i = 0; i < a_sequence->arraySize; ++i) {
+				const auto& tag = a_sequence->idTagArray.data()[i];
+				if (tag.avObjectName == a_leaf->name && tag.ctlrType == "NiTransformController") {
+					return a_sequence->interpArray.data()[i].interpolator.get();
+				}
+			}
+			return nullptr;
+		}
+
+		QuatTransform PoseAt(RE::NiInterpolator* a_interpolator, float a_time)
+		{
+			QuatTransform value{};
+			a_interpolator->Update1(a_time, nullptr, reinterpret_cast<RE::NiQuatTransform&>(value));
+			return value;
+		}
+
+		// A leaf's local transform with the door shut: where its "Open" animation starts from. Not how
+		// it stands: a door can come loaded as "Close" starts and stay so, a few degrees open. Measured
+		// like that Whiterun's gateway was 8 units off, and the step in it held the player short of the
+		// crossing.
+		RE::NiTransform ShutLocal(RE::NiAVObject* a_root, const RE::NiAVObject* a_leaf)
+		{
+			auto  shut = a_leaf->local;
+			auto* manager = Sequences(a_root);
+			auto* open = manager ? manager->GetSequenceByName("Open") : nullptr;
+			auto* interpolator = open ? LeafInterpolator(open, a_leaf) : nullptr;
+			if (!interpolator) {
+				return shut;
+			}
+			const auto pose = PoseAt(interpolator, open->beginKeyTime);
+			// -FLT_MAX: a part the animation leaves alone.
+			if (pose.translate.x != -FLT_MAX) {
+				shut.translate = pose.translate;
+			}
+			if (pose.rotate.w != -FLT_MAX) {
+				const auto [w, x, y, z] = std::array{ pose.rotate.w, pose.rotate.x, pose.rotate.y, pose.rotate.z };
+				shut.rotate = RE::NiMatrix3(
+					{ 1.0f - 2.0f * (y * y + z * z), 2.0f * (x * y - w * z), 2.0f * (x * z + w * y) },
+					{ 2.0f * (x * y + w * z), 1.0f - 2.0f * (x * x + z * z), 2.0f * (y * z - w * x) },
+					{ 2.0f * (x * z - w * y), 2.0f * (y * z + w * x), 1.0f - 2.0f * (x * x + y * y) });
+			}
+			return shut;
+		}
+
 		// For a door whose mesh has no animation: the game never moves it, so there is nothing to
 		// copy. Eased both ways over the length of a common door's.
 		Motion StillDoorMotion(bool a_opening)
@@ -259,44 +318,25 @@ namespace Portal::Doors
 		// share to give: every amount divided by its zero movement.
 		std::optional<std::pair<Motion, Motion>> OwnMotion(RE::NiAVObject* a_root, const std::vector<RE::NiAVObject*>& a_leaves)
 		{
-			RE::NiControllerManager* manager = nullptr;
-			for (auto* controller = a_root->GetControllers(); controller && !manager; controller = controller->next.get()) {
-				manager = netimmerse_cast<RE::NiControllerManager*>(controller);
-			}
+			auto* manager = Sequences(a_root);
 			auto* open = manager ? manager->GetSequenceByName("Open") : nullptr;
 			auto* close = manager ? manager->GetSequenceByName("Close") : nullptr;
 			if (!open || !close) {
 				return std::nullopt;
 			}
-			// Only a transform controller's: a node can also carry a visibility or a colour track,
-			// whose interpolator fills no transform.
-			const auto interpolatorOf = [](RE::NiControllerSequence* a_sequence, RE::NiAVObject* a_leaf) -> RE::NiInterpolator* {
-				for (std::uint32_t i = 0; i < a_sequence->arraySize; ++i) {
-					const auto& tag = a_sequence->idTagArray.data()[i];
-					if (tag.avObjectName == a_leaf->name && tag.ctlrType == "NiTransformController") {
-						return a_sequence->interpArray.data()[i].interpolator.get();
-					}
-				}
-				return nullptr;
-			};
-			const auto at = [](RE::NiInterpolator* a_interpolator, float a_time) {
-				QuatTransform value{};
-				a_interpolator->Update1(a_time, nullptr, reinterpret_cast<RE::NiQuatTransform&>(value));
-				return value;
-			};
 			for (auto* leaf : a_leaves) {
-				auto* openInterpolator = interpolatorOf(open, leaf);
-				auto* closeInterpolator = interpolatorOf(close, leaf);
+				auto* openInterpolator = LeafInterpolator(open, leaf);
+				auto* closeInterpolator = LeafInterpolator(close, leaf);
 				if (!openInterpolator || !closeInterpolator) {
 					continue;
 				}
-				const auto shut = at(openInterpolator, open->beginKeyTime);
+				const auto shut = PoseAt(openInterpolator, open->beginKeyTime);
 				const auto turned = [&](const QuatTransform& a_value) {
 					const float dot = std::abs(a_value.rotate.w * shut.rotate.w + a_value.rotate.x * shut.rotate.x + a_value.rotate.y * shut.rotate.y + a_value.rotate.z * shut.rotate.z);
 					return 2.0f * std::acos(std::min(dot, 1.0f));
 				};
 				const auto  moved = [&](const QuatTransform& a_value) { return a_value.translate.GetDistance(shut.translate); };
-				const auto  opened = at(openInterpolator, open->endKeyTime);
+				const auto  opened = PoseAt(openInterpolator, open->endKeyTime);
 				const bool  slides = turned(opened) < RE::deg_to_rad(1.0f);
 				const float full = slides ? moved(opened) : turned(opened);
 				constexpr float kStill = 1.0f;  // units: under this the leaf doesn't slide either
@@ -307,7 +347,7 @@ namespace Portal::Doors
 					Motion motion{ (a_sequence->endKeyTime - a_sequence->beginKeyTime) / a_sequence->frequency, std::vector<float>(kMotionSamples) };
 					for (std::size_t i = 0; i < kMotionSamples; ++i) {
 						const float t = static_cast<float>(i) / static_cast<float>(kMotionSamples - 1);
-						const auto  value = at(a_interpolator, a_sequence->beginKeyTime + t * (a_sequence->endKeyTime - a_sequence->beginKeyTime));
+						const auto  value = PoseAt(a_interpolator, a_sequence->beginKeyTime + t * (a_sequence->endKeyTime - a_sequence->beginKeyTime));
 						motion.amount[i] = (slides ? moved(value) : turned(value)) / full;
 					}
 					return motion;
@@ -332,7 +372,7 @@ namespace Portal::Doors
 			geometry.root.reset(a_root);
 			geometry.upright = Upright(id, a_root);
 			// a_object's transform in the door's space.
-			const auto toDoor = [&](const RE::NiAVObject* a_object) { return Turned(geometry.upright, ToRoot(id, a_object, a_root)); };
+			const auto toDoor = [&](const RE::NiAVObject* a_object) { return Turned(geometry.upright, ToRoot(geometry.leaves, a_object, a_root)); };
 			const auto animated = AnimatedNodes(a_root);
 			const auto leafOf = [&](const RE::NiAVObject* a_object) -> int {
 				for (auto* node = a_object; node && node != a_root; node = node->parent) {
@@ -343,10 +383,11 @@ namespace Portal::Doors
 				return animated.empty() ? 0 : -1;
 			};
 			if (animated.empty()) {
-				geometry.leaves.push_back({ RE::NiPointer<RE::NiAVObject>(a_root), {}, {} });
+				geometry.leaves.push_back({ RE::NiPointer<RE::NiAVObject>(a_root), a_root->local });
 			}
 			for (auto* node : animated) {
-				geometry.leaves.push_back({ RE::NiPointer<RE::NiAVObject>(node), {}, toDoor(node).translate });
+				geometry.leaves.push_back({ RE::NiPointer<RE::NiAVObject>(node), ShutLocal(a_root, node) });
+				geometry.leaves.back().pivot = toDoor(node).translate;
 			}
 			if (const auto own = OwnMotion(a_root, animated)) {
 				std::tie(geometry.opening, geometry.shutting) = *own;
@@ -551,8 +592,10 @@ namespace Portal::Doors
 		}
 		if (swung.empty()) {
 			for (const auto& leaf : geometry.leaves) {
-				swung.push_back({ leaf.node, leaf.node->local });
-				Pristine::Moved(leaf.node.get(), leaf.node->local);
+				// A door not animated is its own leaf, and may have been moved since it was measured.
+				const auto shut = leaf.node.get() == door3D ? door3D->local : leaf.shut;
+				swung.push_back({ leaf.node, shut });
+				Pristine::Moved(leaf.node.get(), shut);
 			}
 			// Swung open, a leaf shows its back to whoever looks through the doorway, from either
 			// side. Without one, its front is drawn there too; the lighting shader turns the normals
@@ -625,7 +668,7 @@ namespace Portal::Doors
 				node->local = swung[i].closedLocal * upright.Invert() * turn * upright;
 			} else {
 				// The leaf's parent, in the door's space: the turn is carried into the leaf's own frame.
-				const auto parent = upright * (node->parent ? ToRoot(id, node->parent, door3D) : RE::NiTransform{});
+				const auto parent = upright * (node->parent ? ToRoot(geometry.leaves, node->parent, door3D) : RE::NiTransform{});
 				node->local = parent.Invert() * turn * parent * swung[i].closedLocal;
 			}
 		}

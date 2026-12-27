@@ -166,6 +166,9 @@ the end. These were expensive to find. Add new ones in the same change that need
   ~1 ms a land; it can come frames after the attach.
   - Its collision goes into the cell's Havok world by ID 18996 (SE 18537), called at the attach: a
     land built later needs it called too, or people fall through.
+  - `TESObjectLAND::LoadVertices` (ID 18747) reads the heights but makes neither meshes nor collision
+    while a loading screen is up (the flag ID 400336, cleared by ID 13363 as its last step). The step
+    that makes them (ID 18750, SE 18334) doesn't ask; `BuildLand` calls it itself then.
   - Its material takes `kNoLODLandBlend` (property bit 46; ID 18791) from the worldspace the player
     is in: built while indoors the land came out black outside.
 - **`TESWorldSpace::LoadCell`** reads a cell that isn't in memory from the plugin files on the
@@ -249,6 +252,10 @@ the end. These were expensive to find. Add new ones in the same change that need
   only declares it). Whiterun's house doors: 0.6 s each; `Open` stands still for the first
   0.15 s, then eases in and out; `Close` eases in and out. Portal doors replay them
   (`Doors::SwingAmount`), turned by the pair's own angle and towards the side they open into.
+  - A door doesn't always load shut: its leaves can stand at the start of `Close`, which is the end of
+    `Open` (only 2-9 degrees for a load door), and stay there. Seen on SE at Whiterun's gate and
+    Understone Keep's doors, on coming back to them. The shut pose is `Open`'s at its first key
+    (`ShutLocal`): the 15 or so models looked at stand exactly there when shut.
 - **A door's open and close sounds** are its base form's `TESObjectDOOR::openSound` and
   `closeSound`; `BSAudioManager::GetSoundHandle`, then `SetPosition`/`SetObjectToFollow`, `Play`.
   An NPC using a load door gets its open sound from `TESObjectDOOR::Activate` (ID 17922, vfunc
@@ -488,7 +495,9 @@ the end. These were expensive to find. Add new ones in the same change that need
   `cow`) queues it and calls ID 40438 itself (+0x270; SE, 1.6.353, 1.6.1170 +0x26A). Its other
   callers: ID 36549 (once at launch, before ID 36544's main loop starts) and ID 36642 (no code
   refers to it). Loading a save is ID 35652, which calls ID 40744 itself. ID 40438 goes by the queued worldspace if there is one,
-  else the interior, or a fast-travel marker's place (+0x2EA). Every trip ends in ID 40744, which
+  else the interior, or a fast-travel marker's place (+0x2EA). Within the same worldspace, up to 4096
+  units away it only places the player; farther, there is a loading screen and `TES::worldSpace` is
+  null while it comes up, with frames still drawn. Every trip ends in ID 40744, which
   calls `TES::SetCurrentCell` or `SetWorldSpace` + ID 13317; `SetCurrentCell` with the current
   interior only places the player (ID 13288).
 - **Quitting to the main menu** is `Main::ResetGame` (ID 36601, SE 35593), called by the main loop
