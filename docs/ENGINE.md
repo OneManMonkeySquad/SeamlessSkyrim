@@ -321,6 +321,9 @@ the end. These were expensive to find. Add new ones in the same change that need
   way) runs inside ID 40438 on the main thread, which waits there for the task pool; the loading
   screen's frames are presented from another thread meanwhile. A lock held through the teleport
   and taken in `Present` hung the game for good (a `moveto` out of the Frozen Hearth).
+  - The screen closes at ID 40438 + 0x952, after loading a save at ID 35780 + 0xBF (SE 34870 + 0xB5), both
+    calls of ID 13363. What is attached right before and waited for with ID 75708 is complete: the wait also
+    finishes on the main thread what the loader has read (ID 75705). `LoadGateInLoadScreen` does so.
 - **The change into an exterior** (ID 13317) sets the grid up around the arrival cell
   (13288 -> 13428 -> 13430) and calls ID 13427 for *every* grid cell: `TESWorldSpace::LoadCell`
   (from the plugin files if not in memory), the attach if the cell isn't in the grid yet, then

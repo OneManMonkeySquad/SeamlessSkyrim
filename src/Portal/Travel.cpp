@@ -388,6 +388,12 @@ namespace
 		static inline REL::Relocation<decltype(Thunk)> func;
 	};
 
+	void WaitForLoads()
+	{
+		static REL::Relocation<void**> taskPool{ REL::RelocationID(524542, 411121) };
+		WaitForLoadsHook::func(*taskPool, 5);  // 5 as at every call of it
+	}
+
 	// The change into an exterior (ID 13317) sets the worldspace up anew when the game's grid isn't
 	// set up yet (the first trip outdoors after loading a save made indoors), and then waits for
 	// the task pool twice (+0x4A0, +0x4D5), until the whole grid around the player has loaded: the
@@ -488,6 +494,20 @@ namespace
 				Note("closing the loading screen skipped");
 				return false;
 			}
+			if (*loadScreenUp) {
+				Portal::Manager::LoadGateInLoadScreen(WaitForLoads);
+			}
+			return func(a_show, a_arg2, a_arg3, a_arg4);
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+
+	// ID 35780 + 0xBF: the same at the end of loading a save, which doesn't go through ID 40438.
+	struct CloseLoadScreenAfterLoadHook
+	{
+		static bool Thunk(bool a_show, void* a_arg2, bool a_arg3, bool a_arg4)
+		{
+			Portal::Manager::LoadGateInLoadScreen(WaitForLoads);
 			return func(a_show, a_arg2, a_arg3, a_arg4);
 		}
 		static inline REL::Relocation<decltype(Thunk)> func;
@@ -1158,6 +1178,9 @@ namespace Portal::Travel
 		Hooks::RedirectVfunc(DeletionsHook::func, collector.address(), 0x1, DeletionsHook::Thunk);
 		requireCall(closeLoadScreen.address(), REL::RelocationID(13214, 13363));
 		Hooks::RedirectCall(CloseLoadScreenHook::func, closeLoadScreen.address(), CloseLoadScreenHook::Thunk);
+		REL::Relocation<std::uintptr_t> closeAfterLoad{ REL::RelocationID(34870, 35780), REL::Relocate(0xB5, 0xBF) };
+		requireCall(closeAfterLoad.address(), REL::RelocationID(13214, 13363));
+		Hooks::RedirectCall(CloseLoadScreenAfterLoadHook::func, closeAfterLoad.address(), CloseLoadScreenAfterLoadHook::Thunk);
 		REL::Relocation<std::uintptr_t> endOfFrame{ REL::RelocationID(35565, 36564), Hooks::Offset(0x5E8, 0xAA8, 0xAAD, 0xABF) };
 		requireCall(endOfFrame.address(), REL::RelocationID(34554, 35409));
 		Hooks::RedirectCall(EndOfFrameHook::func, endOfFrame.address(), EndOfFrameHook::Thunk);

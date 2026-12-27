@@ -38,6 +38,9 @@ namespace Portal::Manager
 
 	// Main thread, every frame (PlayerCharacter::Update hook).
 	void Update(float a_delta);
+	// Main thread, a loading screen about to close: the other side of a city gate the player comes out
+	// next to is loaded first. a_waitForLoads: the engine's own wait for its loader.
+	void LoadGateInLoadScreen(void (*a_waitForLoads)());
 	// The image space blended across the doorway, for where the camera is now. Update does it too;
 	// a crossing calls it again once it has placed the camera in the new space, where the engine's
 	// own image space is still the space's just left (a_engineHasSpace false).

@@ -3861,6 +3861,102 @@ namespace Portal::Manager
 		Portal::ShotTravel::Update({});
 	}
 
+	namespace
+	{
+		Active ActiveFor(const Candidate& a_candidate)
+		{
+			return { a_candidate.door->GetFormID(), a_candidate.linkedDoor, a_candidate.cell };
+		}
+
+		// RemoteCell::Read for the space behind a door.
+		bool ReadBehind(const Candidate& a_candidate)
+		{
+			const auto next = ActiveFor(a_candidate);
+			return Portal::RemoteCell::Read(a_candidate.cell, GateRadius(next), GateCentre(next));
+		}
+
+		// The space behind a door, read already, attached to be shown in its doorway.
+		void AttachBehind(const Candidate& a_candidate, RE::TESObjectCELL* a_here)
+		{
+			const auto next = ActiveFor(a_candidate);
+			const int  radius = GateRadius(next);
+			const auto centre = GateCentre(next);
+			const auto attachStarted = std::chrono::steady_clock::now();
+			bool       attached = false;
+			if (const auto kept = std::ranges::find(warm, a_candidate.cell, &Portal::RemoteCell::Cell); kept != warm.end()) {
+				// Attached out of sight already (UpdateWarm): only its light scene becomes the drawn one.
+				// Merged beside the shown one already, it is drawn on as it was.
+				TakeBeside(a_candidate.cell);
+				std::swap(remote, *kept);
+				warm.erase(kept);
+				remote.SetParked(false);
+				remote.SetPaused(false);
+				remote.Show();
+				attached = true;
+				logger::info("portal: {} was kept behind its door{}", Probe::DescribeCell(a_candidate.cell), remote.FullyLoaded() ? ", loaded" : ", still loading");
+			} else {
+				const Perf::Scope scope("attach");
+				attached = remote.Attach(a_candidate.cell, a_here->IsInteriorCell() ? Mergeable(a_here, a_candidate.cell) : GateMergeable(next), true, radius, centre);
+			}
+			logger::info("portal: attach took {:.1f} ms", std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - attachStarted).count());
+			if (attached) {
+				SetActive(Active{ a_candidate.door->GetFormID(), a_candidate.linkedDoor, a_candidate.cell, remote.Generation() });
+				// Decided for this door from the next frame on; kept from the last portal's (an inn's
+				// door standing open), a shut door swung open for a moment as its space came.
+				doorWanted = false;
+				lastEvent = std::format("activated door {:08X} -> {}", a_candidate.door->GetFormID(), Probe::DescribeCell(a_candidate.cell));
+				// Loaded behind a door, the engine faded the space's references in as they came:
+				// the street opened with its market stalls missing for a fifth of a second.
+				for (auto* cell : remote.Cells()) {
+					NpcTravel::ShowAtOnce(cell, kShowAtOnceSeconds);
+				}
+				// Indoors, the street's distant LOD is placed for it from now on, not from the merge:
+				// the engine's own update at the crossing, centred on the interior, showed the low LOD
+				// town and land in the street's houses for the half second the portal's picture was
+				// drawn before the merge.
+				if (const auto mapping = Doors::TryCompute(*GetActive()); mapping && a_here->IsInteriorCell() && !a_candidate.cell->IsInteriorCell()) {
+					Portal::StreetLOD::Show(a_candidate.cell, mapping->toLinked, false);
+				}
+			} else {
+				failedCell = a_candidate.cell->GetFormID();
+				failedCooldown = kRetryCooldown;
+				lastEvent = std::format("could not attach {}", Probe::DescribeCell(a_candidate.cell));
+			}
+			logger::info("portal: {}", lastEvent);
+		}
+	}
+
+	// A city gate next to where a loading screen ends stood open on a hole for ~9 s: the attach waited
+	// out the first frames (attachHoldoff), then everything behind it had to load. Under the screen it
+	// loads faster, and nobody sees it. Not a house's door or one out of a building: they stay shut
+	// until the space behind them is there.
+	void LoadGateInLoadScreen(void (*a_waitForLoads)())
+	{
+		// Rather the hole than a screen that doesn't end, where the disk is slow or a reference stays queued.
+		constexpr auto kLongest = std::chrono::seconds(10);
+		auto*          player = RE::PlayerCharacter::GetSingleton();
+		auto*          here = player->GetParentCell();
+		if (!enabled || here->IsInteriorCell() || GetActive()) {
+			return;
+		}
+		const auto started = std::chrono::steady_clock::now();
+		a_waitForLoads();  // the doors on this side
+		scanTimer = 0.0f;
+		const auto candidate = CandidateDoor(player, 0.0f);
+		if (!candidate || candidate->cell->IsInteriorCell()) {
+			return;
+		}
+		while (!ReadBehind(*candidate)) {
+		}
+		AttachBehind(*candidate, here);
+		while (GetActive() && !remote.FullyLoaded() && std::chrono::steady_clock::now() - started < kLongest) {
+			a_waitForLoads();
+			remote.Update(0.25f);  // RemoteCell counts the queues' quiet in frame time
+		}
+		logger::info("portal: loading screen held {:.1f} s for the other side of gate {:08X} ({})", std::chrono::duration<float>(std::chrono::steady_clock::now() - started).count(),
+			candidate->door->GetFormID(), remote.FullyLoaded() ? "loaded" : "not loaded yet");
+	}
+
 	void Update(float a_delta)
 	{
 		approachLimit.reset();
@@ -4007,53 +4103,9 @@ namespace Portal::Manager
 		// Before the portal's own door handling: a door a stand-in held is handed over this frame.
 		UpdateStandIns(player, here, a_delta);
 		WalkIntoStandIns(player, here, a_delta);
-		const auto next = candidate ? Active{ candidate->door->GetFormID(), candidate->linkedDoor, candidate->cell } : Active{};
-		const int  radius = candidate ? GateRadius(next) : 0;
-		const auto centre = candidate ? GateCentre(next) : std::nullopt;
 		if (!GetActive() && candidate && attachHoldoff <= 0.0f && !(candidate->cell->GetFormID() == failedCell && failedCooldown > 0.0f) &&
-			Portal::RemoteCell::Read(candidate->cell, radius, centre)) {
-			const auto attachStarted = std::chrono::steady_clock::now();
-			bool       attached = false;
-			if (const auto kept = std::ranges::find(warm, candidate->cell, &Portal::RemoteCell::Cell); kept != warm.end()) {
-				// Attached out of sight already (UpdateWarm): only its light scene becomes the drawn one.
-				// Merged beside the shown one already, it is drawn on as it was.
-				TakeBeside(candidate->cell);
-				std::swap(remote, *kept);
-				warm.erase(kept);
-				remote.SetParked(false);
-				remote.SetPaused(false);
-				remote.Show();
-				attached = true;
-				logger::info("portal: {} was kept behind its door{}", Probe::DescribeCell(candidate->cell), remote.FullyLoaded() ? ", loaded" : ", still loading");
-			} else {
-				const Perf::Scope scope("attach");
-				attached = remote.Attach(candidate->cell, here->IsInteriorCell() ? Mergeable(here, candidate->cell) : GateMergeable(next), true, radius, centre);
-			}
-			logger::info("portal: attach took {:.1f} ms", std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - attachStarted).count());
-			if (attached) {
-				SetActive(Active{ candidate->door->GetFormID(), candidate->linkedDoor, candidate->cell, remote.Generation() });
-				// Decided for this door from the next frame on; kept from the last portal's (an inn's
-				// door standing open), a shut door swung open for a moment as its space came.
-				doorWanted = false;
-				lastEvent = std::format("activated door {:08X} -> {}", candidate->door->GetFormID(), Probe::DescribeCell(candidate->cell));
-				// Loaded behind a door, the engine faded the space's references in as they came:
-				// the street opened with its market stalls missing for a fifth of a second.
-				for (auto* cell : remote.Cells()) {
-					NpcTravel::ShowAtOnce(cell, kShowAtOnceSeconds);
-				}
-				// Indoors, the street's distant LOD is placed for it from now on, not from the merge:
-				// the engine's own update at the crossing, centred on the interior, showed the low LOD
-				// town and land in the street's houses for the half second the portal's picture was
-				// drawn before the merge.
-				if (const auto mapping = Doors::TryCompute(*GetActive()); mapping && here->IsInteriorCell() && !candidate->cell->IsInteriorCell()) {
-					Portal::StreetLOD::Show(candidate->cell, mapping->toLinked, false);
-				}
-			} else {
-				failedCell = candidate->cell->GetFormID();
-				failedCooldown = kRetryCooldown;
-				lastEvent = std::format("could not attach {}", Probe::DescribeCell(candidate->cell));
-			}
-			logger::info("portal: {}", lastEvent);
+			ReadBehind(*candidate)) {
+			AttachBehind(*candidate, here);
 		}
 		UpdateWarm(here, a_delta);
 		{
