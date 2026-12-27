@@ -423,9 +423,13 @@ namespace
 				SpaceOf(actor->GetParentCell()) != SpaceOf(door->GetParentCell()) || Portal::NpcTravel::Walking(actor.get())) {
 				continue;
 			}
+			// The player gone on to the space's other door (an inn's kitchen door), the doorway is that one
+			// and nothing swings this one open any more: waited for, whoever was on their way here ran
+			// against it (the Bannered Mare). They use it shut, as any load door.
+			const bool doorway = std::ranges::any_of(openings, [&](const Opening& a_opening) { return a_opening.hereDoor == doorID || a_opening.behindDoor == doorID; });
 			// Asked for again until it stands open. One that doesn't open (locked behind the player)
 			// doesn't keep a follower out in the game either.
-			if (opens && !Portal::DoorUse::StandsOpen(doorID) && !door->IsLocked() && !door->IsActivationBlocked()) {
+			if (opens && doorway && !Portal::DoorUse::StandsOpen(doorID) && !door->IsLocked() && !door->IsActivationBlocked()) {
 				Portal::DoorUse::NoteActorUse(doorID);
 				continue;
 			}
@@ -435,7 +439,9 @@ namespace
 				// they stood on the other side a few seconds later, at coordinates outside its rooms.
 				actor->StopMoving(1.0f);
 			}
-			Portal::NpcTravel::Expect(actor.get());
+			if (doorway) {
+				Portal::NpcTravel::Expect(actor.get());  // else walked through the other door
+			}
 			process->high->fadeState = RE::HighProcessData::FADE_STATE::kTeleportOut;
 			door->GetBaseObject()->Activate(door, actor.get(), 0, nullptr, 1);
 		}

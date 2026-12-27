@@ -50,6 +50,144 @@
       }
     ]
   },
+  "bannered-mare-follower-side-door": {
+    "note": "Whiterun, a follower (Lydia, save SeamlessTestFollower) ~1000 units behind as the player runs into the Bannered Mare and on to its kitchen door: the doorway changes from the front door (0001A6F4) to the kitchen's (0002CC62) while she is still on her way to the front. She must come in within ~7 s. Was (0.18.0): she ran against the front door for 3-5 s, then went round to the kitchen door (in after 11-13 s).",
+    "steps": [
+      {
+        "load": "SeamlessTestFollower"
+      },
+      {
+        "wait": 4
+      },
+      {
+        "walk": {
+          "pos": [
+            0,
+            -560,
+            68
+          ],
+          "timeout_seconds": 5
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            0,
+            -800,
+            68
+          ],
+          "timeout_seconds": 6
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            24600,
+            -7950,
+            -3390
+          ],
+          "timeout_seconds": 8
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            25250,
+            -7700,
+            -3390
+          ],
+          "timeout_seconds": 8
+        }
+      },
+      {
+        "wait": 4
+      },
+      {
+        "walk": {
+          "pos": [
+            24300,
+            -7750,
+            -3390
+          ],
+          "run": true,
+          "timeout_seconds": 8
+        }
+      },
+      {
+        "wait": 5
+      },
+      {
+        "move": [
+          25500,
+          -7672,
+          -3300
+        ]
+      },
+      {
+        "wait": 0.3
+      },
+      {
+        "walk": {
+          "pos": [
+            25900,
+            -7631,
+            -3190
+          ],
+          "run": true,
+          "timeout_seconds": 6
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            -128,
+            -450,
+            68
+          ],
+          "run": true,
+          "timeout_seconds": 5
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            -500,
+            -450,
+            68
+          ],
+          "run": true,
+          "timeout_seconds": 5
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            -820,
+            -540,
+            68
+          ],
+          "run": true,
+          "timeout_seconds": 5
+        }
+      },
+      {
+        "wait": 3.5
+      },
+      {
+        "check": {
+          "cell": "WhiterunBanneredMare",
+          "name": "came-in",
+          "pursuers": {
+            "atLeast": 1,
+            "refs": [
+              "000A2C94"
+            ]
+          },
+          "scene": false
+        }
+      }
+    ]
+  },
   "bannered-mare-helios-look-out": {
     "note": "Helios (Heliosphan's weather sync) installed: indoors the sky has Helios_SkyrimOvercastRainTU, outside SkyrimOvercastRainTU (0010A242). Front door opened from inside, looking out at the market after a load indoors. Was: no rain through the doorway, street lit by Helios's interior weather (dim sun, flat), darker than outside.",
     "steps": [

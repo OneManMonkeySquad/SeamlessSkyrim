@@ -107,6 +107,9 @@ in the doorway, and within 120 units of it is put through the door as if it had 
 - **Through it:** within 120 units of the doorway they use the door like a pursuer (`SendHeaded`,
   looked at every frame: their package looks only every 1-2.5 s). A shut door is opened first. Not
   in the half second after the player's own crossing: they stood behind the door at once, unseen.
+- **Two doors into one space** (an inn's front and kitchen door): the doorway is the one nearest the
+  player, and changes while a follower is on the way. Whoever stands at the other one uses it shut, as
+  any load door (waiting for it to open, they ran against it for seconds).
 - **Orders:** the ray that finds the place is cast on in the space behind (`OrderHook`).
 - City gates have no part in it: the follower keeps their distance there and comes when the player goes on.
 - **Dropped:** hooks at the package's own calls for a path (one per procedure; orders came through none).

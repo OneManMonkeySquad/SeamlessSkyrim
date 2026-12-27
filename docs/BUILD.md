@@ -553,7 +553,8 @@ Frame rate:
   with "Attack"), also one spawned outside with portals off: the engine's, not the door's.
   Spawned above the ground they stand still for good: use a spot an NPC has walked on.
 - Followers: save `SeamlessTestFollower` (in Belethor's with Lydia, 000A2C94, recruited; made for SE
-  1.5.97: `SeamlessTestSE-Follower`), route `belethors-follower-comes-in`. To recruit elsewhere:
+  1.5.97: `SeamlessTestSE-Follower`), routes `belethors-follower-comes-in` and
+  `bannered-mare-follower-side-door` (the doorway changes to the kitchen door on her way). To recruit elsewhere:
   `enable`, `moveto player` and `setrelationshiprank player 3` on her, then `activate` and pick the
   line with `press_key` (`cqf DialogueFollower SetFollower` does nothing). To order her: the
   second line, aim, `use_pick`; its `target` must be empty, or it picked her, standing in the way.
