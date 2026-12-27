@@ -2,6 +2,8 @@
 
 ## Latest
 
+## 0.19.0
+
 - **The Community Shaders 2 patch is for 2.1.5** (was 2.0.7).
 - **With Community Shaders 2 too, a city stays there when you walk out of its gate and look back**, and the
   gate looks the same before and after you walk through it.
@@ -9,6 +11,7 @@
   Shaders; Solitude).
 - No missing land or streets behind an open city gate for the first seconds after a loading screen: the
   screen stays up until they are there, up to 10 seconds longer.
+- No getting stuck in Whiterun's gateway after going through it several times.
 - No crash when a script moves you far across Skyrim from an open city gate.
 - No black street for two seconds when you first walk out after loading a save indoors (Community
   Shaders 2).
