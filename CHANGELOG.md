@@ -3,6 +3,10 @@
 ## Latest
 
 - **The Community Shaders 2 patch is for 2.1.5** (was 2.0.7).
+- **With Community Shaders 2 too, a city stays there when you walk out of its gate and look back**, and the
+  gate looks the same before and after you walk through it.
+- Mountains seen through a city gate in bad weather are in the haze, instead of standing out clear (Open
+  Shaders; Solitude).
 - No black street for two seconds when you first walk out after loading a save indoors (Community
   Shaders 2).
 - No black trees and bushes outside when you look out from inside, and no flat blue mountains (without

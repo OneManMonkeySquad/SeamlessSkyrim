@@ -39,6 +39,7 @@ namespace
 		bool (*firstFrameRight)() = nullptr;
 		void (*setPortalShadows)(RE::BSShadowDirectionalLight*, void*, void*) = nullptr;
 		void (*setMergedSun)(RE::BSShadowDirectionalLight*, void*, void*) = nullptr;
+		bool (*sunFromMask)() = nullptr;
 		void (*setPortalWorldspace)(RE::TESWorldSpace*) = nullptr;
 		void (*setPortalCamera)(float, float) = nullptr;
 		void (*beginPass)(RE::NiDirectionalLight*, bool) = nullptr;
@@ -71,6 +72,7 @@ namespace
 		Find(a_module, "SeamlessPortal_FirstFrameRight", fork.firstFrameRight);
 		Find(a_module, "SeamlessPortal_SetPortalShadows", fork.setPortalShadows);
 		Find(a_module, "SeamlessPortal_SetMergedSun", fork.setMergedSun);
+		Find(a_module, "SeamlessPortal_SunFromMask", fork.sunFromMask);
 		Find(a_module, "SeamlessPortal_SetPortalWorldspace", fork.setPortalWorldspace);
 		Find(a_module, "SeamlessPortal_SetPortalCamera", fork.setPortalCamera);
 		Find(a_module, "SeamlessPortal_BeginPass", fork.beginPass);
@@ -251,6 +253,12 @@ namespace
 		return 0;
 	}
 
+	// Open Shaders reads the shadow maps themselves, the others the engine's screen-space mask of them.
+	bool SunFromMask()
+	{
+		return fork.sunFromMask && fork.sunFromMask();
+	}
+
 	void UseNative(std::string a_why)
 	{
 		if (Render::Native::Install()) {
@@ -329,6 +337,9 @@ namespace Render::Backend
 			why = patched ? "Community Shaders' SeamlessSkyrim patch is another release's: install this release's" : "Community Shaders is loaded but is not the SeamlessSkyrim fork";
 		} else {
 			UseNative(Render::Enb::Present() ? "no Community Shaders; ENB runs on the game's own shaders" : "no Community Shaders: the game's own shaders");
+		}
+		if (kind == Kind::kCommunityShaders && SunFromMask()) {
+			Render::Native::InstallMergedSunMask();
 		}
 		logger::info("render: backend {} ({})", Name(), why);
 	}
@@ -529,9 +540,10 @@ namespace Render::Backend
 
 	void SetMergedSun(const Native::MergedSun* a_sun)
 	{
-		if (kind == Kind::kNative) {
+		if (kind == Kind::kNative || SunFromMask()) {
 			Render::Native::SetMergedSun(a_sun ? std::optional(*a_sun) : std::nullopt);
-		} else if (fork.setMergedSun) {
+		}
+		if (kind == Kind::kCommunityShaders && fork.setMergedSun) {
 			fork.setMergedSun(a_sun ? a_sun->light : nullptr, a_sun ? a_sun->shadowMaps->depthSRV : nullptr, a_sun ? a_sun->volumetricMaps->depthSRV : nullptr);
 		}
 	}
@@ -745,6 +757,7 @@ namespace Render::Backend
 			{ "mergedRooms", MergedRooms() },
 			{ "masksGates", CanMaskGate() },
 			{ "mergesGates", CanMergeGates() },
+			{ "mergedSun", Render::Native::DescribeMergedSun() },
 			{ "enb", Render::Enb::Describe() },
 		};
 		if (kind == Kind::kNative) {

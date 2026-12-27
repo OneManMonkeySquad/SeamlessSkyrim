@@ -2,6 +2,7 @@
 
 #include "Bridge/Perf.h"
 #include "Hooks.h"
+#include "Render/Backend.h"
 #include "Render/DoorwayPlanes.h"
 #include "Render/SavedContext.h"
 
@@ -20,6 +21,8 @@
 // Both are run a second time here, by the engine's own shader, with the other side's light and maps
 // and into a texture of ours: the two sides' shadows then have the same soft edges, the same grain.
 // Of that second result what lies on the other side goes into the engine's.
+//
+// The mask is also done for a Community Shaders fork whose shaders read it (SeamlessPortal_SunFromMask).
 namespace
 {
 	using Render::Doorway::Door;
@@ -144,7 +147,7 @@ namespace
 		ID3DBlob*     errors = nullptr;
 		const HRESULT result = ::D3DCompile(kSource, sizeof(kSource) - 1, "SeamlessMergedSun", nullptr, nullptr, a_entry, a_profile, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
 		if (FAILED(result)) {
-			logger::critical("native backend: merged sun {} failed: {}", a_entry, errors ? static_cast<const char*>(errors->GetBufferPointer()) : "?");
+			logger::critical("render: merged sun {} failed: {}", a_entry, errors ? static_cast<const char*>(errors->GetBufferPointer()) : "?");
 		}
 		SEAMLESS_ASSERT(SUCCEEDED(result));
 		if (errors) {
@@ -235,14 +238,15 @@ namespace
 	// How the merged space's points are told in this view; none: nothing of it is seen.
 	std::optional<Constants> MergedSpace()
 	{
-		const auto door = mergedSun ? Render::Native::MergedDoor() : std::nullopt;
-		if (!door) {
+		float raw[12];
+		if (!mergedSun || !Render::Backend::MergedDoor(0, raw)) {
 			return std::nullopt;
 		}
+		const auto door = Door::From(raw);
 		const auto eyeAt = Eye();
 		Plane      planes[5];
-		const bool through = Render::Doorway::Planes(*door, { eyeAt.x, eyeAt.y, eyeAt.z }, planes);
-		if (!through && !door->cameraMerged) {
+		const bool through = Render::Doorway::Planes(door, { eyeAt.x, eyeAt.y, eyeAt.z }, planes);
+		if (!through && !door.cameraMerged) {
 			return std::nullopt;
 		}
 		Constants c{};
@@ -253,7 +257,7 @@ namespace
 			c.planes[i][3] = static_cast<float>(planes[i].At({ eyeAt.x, eyeAt.y, eyeAt.z }));
 		}
 		c.through = through ? 1.0f : 0.0f;
-		c.cameraMerged = door->cameraMerged ? 1.0f : 0.0f;
+		c.cameraMerged = door.cameraMerged ? 1.0f : 0.0f;
 		return c;
 	}
 
@@ -414,11 +418,16 @@ namespace Render::Native
 		mergedSun = a_sun;
 	}
 
-	void InstallMergedSunHooks()
+	void InstallMergedSunMask()
 	{
 		REL::Relocation<std::uintptr_t> mask{ REL::RelocationID(100423, 107141), REL::Relocate(0x140, 0x1BF) };
-		Hooks::RequireCall(mask.address(), REL::RelocationID(100854, 107644), "native backend: the sun's part of the shadow mask");
+		Hooks::RequireCall(mask.address(), REL::RelocationID(100854, 107644), "render: the sun's part of the shadow mask");
 		Hooks::RedirectCall(SunMaskHook::func, mask.address(), SunMaskHook::Thunk);
+	}
+
+	void InstallMergedSunHooks()
+	{
+		InstallMergedSunMask();
 		REL::Relocation<std::uintptr_t> filled{ REL::RelocationID(100308, 107023), REL::Relocate(0x13E, 0x328) };
 		Hooks::RequireCall(filled.address(), REL::RelocationID(75538, 77338), "native backend: the sun's light in the air");
 		Hooks::RedirectCall(AirHook::func, filled.address(), AirHook::Thunk);

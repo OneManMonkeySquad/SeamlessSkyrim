@@ -5396,6 +5396,124 @@
       }
     ]
   },
+  "whiterun-gate-look-back": {
+    "note": "AE, a Community Shaders fork. Whiterun's gate at 14:00 in clear weather, first person, time stopped: look in from outside, walk in, look back out, walk out backwards looking at the city, stand, walk back in. Expected (merged gates): the city stays there through the crossing with the same sun shadows, haze, trees and grass before and after (with capture: the crossing's frames). Was with Community Shaders 2.1.5: the city gone for ~0.3 s after walking out, and the light through the gate changed at the step. portal_status backend.mergesGates says which way is drawn.",
+    "steps": [
+      {
+        "load": "SeamlessTestWhiterunGateOutside"
+      },
+      {
+        "console": "tgm"
+      },
+      {
+        "console": "set timescale to 0"
+      },
+      {
+        "console": "setini \"fAutoVanityModeDelay:Camera\" 100000"
+      },
+      {
+        "bridge": {
+          "cmd": "scene",
+          "detection": false,
+          "hour": 14,
+          "weather": "0000081A"
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "camera_view",
+          "firstPerson": true
+        }
+      },
+      {
+        "move": [
+          18600,
+          -7425,
+          -3770
+        ]
+      },
+      {
+        "heading": 90
+      },
+      {
+        "wait": 8
+      },
+      {
+        "check": {
+          "name": "outside-looking-in",
+          "scene": false,
+          "worldspace": "0000003C"
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            19900,
+            -7430
+          ],
+          "stop_distance": 40,
+          "timeout_seconds": 25
+        }
+      },
+      {
+        "wait": 4
+      },
+      {
+        "check": {
+          "name": "inside",
+          "scene": false,
+          "worldspace": "0001A26F"
+        }
+      },
+      {
+        "heading": 90
+      },
+      {
+        "wait": 1
+      },
+      {
+        "walk": {
+          "backwards": true,
+          "pos": [
+            18700,
+            -7425
+          ],
+          "stop_distance": 40,
+          "timeout_seconds": 25
+        }
+      },
+      {
+        "heading": 90
+      },
+      {
+        "wait": 4
+      },
+      {
+        "check": {
+          "name": "backed-out",
+          "scene": false,
+          "worldspace": "0000003C"
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            19900,
+            -7430
+          ],
+          "stop_distance": 40,
+          "timeout_seconds": 25
+        }
+      },
+      {
+        "check": {
+          "name": "back-in",
+          "scene": false,
+          "worldspace": "0001A26F"
+        }
+      }
+    ]
+  },
   "whiterun-gate-roundtrip-terrain-se": {
     "note": "SE 1.5.97 MO2 game with ENB (effects on, EnableTerrainBlending=true). Into an interior (coc Warmaiden's), load the save outside Whiterun's gate, run into the city and back out through the gate, stand by the stables looking at the gate. Was: the ground (landscape) a flat grey-brown, untextured. Not without the interior visit just before the load, not with the engine's own trip through the gate, not with the portal pass skipped (portal_switches skipPortalPass), not with ENB's terrain blending off or its effects toggled off.",
     "steps": [

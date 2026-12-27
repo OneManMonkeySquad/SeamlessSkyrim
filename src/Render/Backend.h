@@ -98,7 +98,7 @@ namespace Render::Backend
 	// gate stands in the world; 0 when room 0 isn't a gate. Only when CanMaskGate().
 	[[nodiscard]] bool CanMaskGate();
 	// A city gate's other side can be drawn into the player's outdoors, both under one sky: what the
-	// two share (Portal::Manager::IsSharedOutdoors) is left whole. Of the forks only one that shades
+	// two share (Portal::Manager::IsSharedOutdoors) is left whole. Of the forks only those that shade
 	// each side by its own sun shadows (SeamlessPortal_SetMergedSun).
 	[[nodiscard]] bool CanMergeGates();
 	// Those of the other side, drawn before the player's view, for this view; nullptr: none.

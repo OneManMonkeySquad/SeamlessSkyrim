@@ -51,6 +51,8 @@ namespace Render::Native
 	// Main thread, before the player's view: for this view, or none.
 	void SetMergedSun(const std::optional<MergedSun>& a_sun);
 	void InstallMergedSunHooks();
+	// Of those only the sun's shadow on surfaces, for a Community Shaders fork that reads the engine's mask.
+	void InstallMergedSunMask();
 	[[nodiscard]] json DescribeMergedSun();
 
 	// NativeLighting.cpp: the light of the merged space and of the portal pass.

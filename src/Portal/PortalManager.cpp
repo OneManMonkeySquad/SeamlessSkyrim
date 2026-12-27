@@ -6430,9 +6430,10 @@ namespace Portal::Manager
 						}
 					}
 				}
-				if (!mergedLOD) {
+				// (At a gate both sides share the player's own distant land.)
+				if (MergedOutdoors() && !mergedLOD) {
 					merged.problems.push_back("the distant LOD isn't shown with the street");
-				} else if (mergedLOD->root->world.translate.GetDistance(toSource.translate) > 1.0f) {
+				} else if (mergedLOD && mergedLOD->root->world.translate.GetDistance(toSource.translate) > 1.0f) {
 					const auto& at = mergedLOD->root->world.translate;
 					merged.problems.push_back(std::format("the distant LOD drawn at ({:.0f} {:.0f} {:.0f}), belongs at ({:.0f} {:.0f} {:.0f})", at.x, at.y, at.z, toSource.translate.x,
 						toSource.translate.y, toSource.translate.z));

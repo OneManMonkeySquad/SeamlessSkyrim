@@ -84,7 +84,8 @@ world space and clip distances interpolate perspective-correctly, so the cut is 
 - A merged gate (the fork's way: COMMUNITY-SHADERS-PATCH.md): each side has the sun's shadow maps, a shadow mask and the light in the air of its own
   (`NativeMergedSun.cpp`). The merged side's maps are drawn before the player's view with a shadow light
   aimed as the world's (`RenderMergedSun`). The mask and the light in the air are made once more by the
-  engine's own shaders with them, and what of that lies on the merged side goes into the engine's.
+  engine's own shaders with them, and what of that lies on the merged side goes into the engine's. The
+  mask also with the Community Shaders 2.1.5 fork, which reads the engine's (`Backend::SunFromMask`).
 - A merged shape gets its own space's lights and the player's (`PlayerLights`), these not scaled by
   `RoomLightScale`.
 
