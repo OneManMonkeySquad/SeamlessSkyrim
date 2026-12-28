@@ -88,7 +88,11 @@ in the doorway, and within 120 units of it is put through the door as if it had 
   lost, they are pursuers too, until they see it. Their weapons then reach as far as a mace
   (`ArmsLength`, for the fight's update): they move as those who fight hand to hand.
 - **The way to the doorway:** a path's goal gets the doorway's place and the fighter's own space
-  (`GoalSpaceHook`), so everyone comes to this door, not to another one into the same building.
+  (`GoalSpaceHook`), so everyone comes to this door, not to another one into the same building. Also
+  while they don't know where the target is (`LastKnownHook`): the group's last known place is in the
+  other space, no way led there, and only those near the door came.
+- **Several at once:** each looks for a place of its own in the doorway (`PlaceSearchHook`), not one
+  the others keep clear of. The second circled away from the door.
 - **Through the door** the fight's area moves along (`KeepArea`); left behind, those who came in
   turned their back on the player and stood there or went out again.
 - **Followers:** the player gone on, the space behind is let go, which ends the fights in it.
@@ -99,13 +103,16 @@ in the doorway, and within 120 units of it is put through the door as if it had 
 - **Dropped:** only ID 49454 hooked for pursuing archers: they stood still in "Fallback To Ranged".
 - **Dropped:** the place a group keeps of its target put into the doorway (sent a fighter already
   through back in).
+- **Dropped:** the room just left kept merged longer for its pursuers (no faster), and no stand-off
+  distance for the hurt (no difference).
 
 ## Followers through a doorway (`Sight`)
 
 - **The way:** a path that whoever is with the player asks for into the space behind a doorway goes
   to that doorway instead (`PathHook`, at the entry of ID 37820, so also for orders).
 - **Through it:** within 120 units of the doorway they use the door like a pursuer (`SendHeaded`,
-  looked at every frame: their package looks only every 1-2.5 s). A shut door is opened first. Not
+  looked at every frame: their package looks only every 1-2.5 s), also while a short package of the
+  engine's own covers theirs (`StaysWithPlayer`). A shut door is opened first. Not
   in the half second after the player's own crossing: they stood behind the door at once, unseen.
 - **Two doors into one space** (an inn's front and kitchen door): the doorway is the one nearest the
   player, and changes while a follower is on the way. Whoever stands at the other one uses it shut, as

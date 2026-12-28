@@ -2545,7 +2545,7 @@
     ]
   },
   "greymoor-prison-follows-in": {
-    "note": "Fort Greymoor: the same at the door from the fort into its prison, both rooms indoors. Were (0.17.0): they turned their backs on the player at that door.",
+    "note": "Fort Greymoor: the same at the door from the fort into its prison, both rooms indoors. Were (0.17.0): they turned their backs on the player at that door. The fort's bandits are made up to 14 s after the player arrives (portals off too), hence the long wait.",
     "steps": [
       {
         "load": "SeamlessTestWhiterunGateOutside"
@@ -2557,7 +2557,7 @@
         "console": "player.moveto 0005149C"
       },
       {
-        "wait": 9
+        "wait": 18
       },
       {
         "move": [
@@ -2639,6 +2639,120 @@
               "000E5F7B",
               "000E5F7F",
               "000E5F80"
+            ]
+          },
+          "scene": false
+        }
+      }
+    ]
+  },
+  "greymoor-prison-pursuers-to-fort": {
+    "note": "Fort Greymoor, prison -> fort (000514AA, a door between two rooms): two bandits the player attacked, ~1,000 units from the door, both come through after the player, who is far into the fort by then. Was: only one hunted from right at the door.",
+    "steps": [
+      {
+        "load": "SeamlessTestWhiterunGateOutside"
+      },
+      {
+        "bridge": {
+          "cmd": "scene",
+          "detection": true,
+          "hour": 13
+        }
+      },
+      {
+        "console": "player.setav health 100000"
+      },
+      {
+        "place": "greymoor-prison-before-fort-door"
+      },
+      {
+        "wait": 3
+      },
+      {
+        "console": "player.additem 0001D4EC 1"
+      },
+      {
+        "console": "player.equipitem 0001D4EC"
+      },
+      {
+        "move": [
+          612,
+          1760,
+          330
+        ]
+      },
+      {
+        "wait": 0.5
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "startcombat player",
+          "ref": "000E5F7A"
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "startcombat player",
+          "ref": "000E5F79"
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "startcombat player",
+          "ref": "000E5F78"
+        }
+      },
+      {
+        "wait": 4
+      },
+      {
+        "move": [
+          -685,
+          2191,
+          781
+        ]
+      },
+      {
+        "activate": "000514AA"
+      },
+      {
+        "wait": 0.6
+      },
+      {
+        "walk": {
+          "pos": [
+            -980,
+            2257
+          ],
+          "stop_distance": 30,
+          "timeout_seconds": 5
+        }
+      },
+      {
+        "walk": {
+          "pos": [
+            -436,
+            -1300
+          ],
+          "stop_distance": 60,
+          "timeout_seconds": 12
+        }
+      },
+      {
+        "wait": 6
+      },
+      {
+        "check": {
+          "cell": "FortGreymoor01",
+          "name": "came-through",
+          "pursuers": {
+            "atLeast": 2,
+            "refs": [
+              "000E5F7A",
+              "000E5F79"
             ]
           },
           "scene": false
@@ -6257,8 +6371,11 @@
       },
       {
         "walk": {
-          "ref": "00046BEC",
-          "stop_distance": 0,
+          "pos": [
+            150,
+            -1329
+          ],
+          "stop_distance": 40,
           "timeout_seconds": 20
         }
       },

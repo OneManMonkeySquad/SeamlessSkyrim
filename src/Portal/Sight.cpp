@@ -329,6 +329,27 @@ namespace
 		return followsPlayer(nullptr, a_actor);
 	}
 
+	// Who followed the player in the last frame, and in which of their packages.
+	struct Companion
+	{
+		RE::ActorHandle       who;
+		const RE::TESPackage* package;
+	};
+	std::vector<Companion> withPlayer;
+
+	// The same, also while the engine has laid a package of its own over that one for a few seconds:
+	// FollowsPlayer says no then. Whoever stood in the player's way in a doorway got one ("React to
+	// Destroyed Object") and stayed behind the door for up to eight seconds.
+	bool StaysWithPlayer(RE::Actor* a_actor)
+	{
+		if (FollowsPlayer(a_actor)) {
+			return true;
+		}
+		const auto* process = a_actor->GetActorRuntimeData().currentProcess;
+		const auto  before = std::ranges::find(withPlayer, a_actor->GetHandle(), &Companion::who);
+		return before != withPlayer.end() && before->package == process->currentPackage.package && process->GetRunningPackage() != before->package;
+	}
+
 	// Someone with the player whose way leads through a doorway (PathHook).
 	struct Headed
 	{
@@ -363,17 +384,23 @@ namespace
 		};
 		// Whoever follows the player, without waiting for their package: it looks after them only
 		// every two and a half seconds, and they came in five seconds late.
-		auto* const player = RE::PlayerCharacter::GetSingleton();
-		const auto* to = SpaceOf(player->GetParentCell());
+		auto* const            player = RE::PlayerCharacter::GetSingleton();
+		const auto*            to = SpaceOf(player->GetParentCell());
+		std::vector<Companion> now;
 		for (auto& handle : RE::ProcessLists::GetSingleton()->highActorHandles) {
 			const auto  actor = handle.get();
 			const auto* cell = actor ? actor->GetParentCell() : nullptr;
-			if (!openings.empty() && cell && SpaceOf(cell) != to && FollowsPlayer(actor.get())) {
+			if (!cell || !StaysWithPlayer(actor.get())) {
+				continue;
+			}
+			now.push_back({ handle, actor->GetActorRuntimeData().currentProcess->currentPackage.package });
+			if (!openings.empty() && SpaceOf(cell) != to) {
 				if (const auto through = ThroughDoorway(actor.get(), to, player->GetPosition())) {
 					send(actor.get(), *through);
 				}
 			}
 		}
+		withPlayer = std::move(now);
 		// And whoever is on an order of the player's.
 		std::scoped_lock held(headedLock);
 		std::erase_if(headed, [&](const Headed& a_headed) {
@@ -671,6 +698,16 @@ namespace
 		static inline REL::Relocation<decltype(Thunk)> func;
 	};
 
+	// Where the fight updated on this thread has its target across a doorway: in the doorway, in a
+	// pursuit, else where it is seen through it.
+	std::optional<RE::BGSWorldLocation> PlaceAcross(const RE::TESObjectREFR* a_ref)
+	{
+		if (chase && a_ref == chase->target) {
+			return RE::BGSWorldLocation{ chase->point, const_cast<RE::TESForm*>(chase->space) };
+		}
+		return Portal::Ranged::PlaceOf(a_ref);
+	}
+
 	// Where a reference is (ID 19784): its position and its space. A fight asks it of its target for
 	// every way it works out: how far off it is (ID 47322, "infinite" between two spaces), the place
 	// near it to strike from, whether a path reaches it (Check Unreachable Target: a path into the
@@ -682,18 +719,13 @@ namespace
 
 		static RE::BGSWorldLocation* Thunk(RE::TESObjectREFR* a_ref, RE::BGSWorldLocation* a_out)
 		{
-			if (!chase || a_ref != chase->target) {
-				// To an archer "infinitely" far off, it ran for cover at the target's coordinates in
-				// its own space, away from the door.
-				if (const auto place = Portal::Ranged::PlaceOf(a_ref)) {
-					*a_out = *place;
-					return a_out;
-				}
-				return original(a_ref, a_out);
+			// To an archer "infinitely" far off, it ran for cover at the target's coordinates in its
+			// own space, away from the door.
+			if (const auto place = PlaceAcross(a_ref)) {
+				*a_out = *place;
+				return a_out;
 			}
-			a_out->pos = chase->point;
-			a_out->space = const_cast<RE::TESForm*>(chase->space);
-			return a_out;
+			return original(a_ref, a_out);
 		}
 
 		static void Install() { Hooks::AtEntry(original, REL::RelocationID(19357, 19784), kEntry, Thunk, "sight: where a reference is"); }
@@ -712,13 +744,51 @@ namespace
 	{
 		static RE::TESForm* Thunk(RE::TESObjectREFR* a_ref)
 		{
-			if (chase && a_ref == chase->target) {
-				return const_cast<RE::TESForm*>(chase->space);
-			}
-			const auto place = Portal::Ranged::PlaceOf(a_ref);
+			const auto place = PlaceAcross(a_ref);
 			return place ? place->space : func(a_ref);
 		}
 		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+
+	// Where the fighter doesn't know at the moment where its target is (CombatState + 7), the goal's
+	// update (ID 50015) takes the place its group last knew instead (ID 44733, no other caller), in the
+	// coordinates of the space the target was in then. Together with the fighter's own space from
+	// GoalSpaceHook there was no way there: whoever had lost sight of the player as they left stood
+	// where they were for ten seconds, and only those near the door came after them (Fort Greymoor's
+	// prison).
+	struct LastKnownHook
+	{
+		static bool Thunk(RE::CombatGroup* a_group, RE::Actor* a_target, RE::BGSWorldLocation* a_out)
+		{
+			if (const auto place = PlaceAcross(a_target)) {
+				*a_out = *place;
+				return true;
+			}
+			return func(a_group, a_target, a_out);
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+
+	// Whoever advances on a target picks a place around it (ID 47011's search) and takes it, noted
+	// under the target's ID: the others keep clear of it. Around a doorway there is room for one. The
+	// second in a pursuit found no place, circled away from the door instead ("Circle Distant"), and
+	// came through many seconds later or not at all. Nobody stays in the doorway: each looks for a
+	// place of its own there, noted under its own ID.
+	struct PlaceSearchHook
+	{
+		static constexpr std::array<std::uint8_t, 5> kEntry{ 0x48, 0x89, 0x4C, 0x24, 0x08 };  // mov [rsp+8], rcx
+
+		static RE::CombatTargetLocationSearch* Thunk(RE::CombatTargetLocationSearch* a_search, RE::Actor* a_fighter, RE::Actor* a_target, float a_radius)
+		{
+			auto* search = original(a_search, a_fighter, a_target, a_radius);
+			if (chase && a_target == chase->target) {
+				search->target_formid = a_fighter->GetFormID();
+			}
+			return search;
+		}
+
+		static void Install() { Hooks::AtEntry(original, REL::RelocationID(45702, 47011), kEntry, Thunk, "sight: a place around a target"); }
+		static inline RE::CombatTargetLocationSearch* (*original)(RE::CombatTargetLocationSearch*, RE::Actor*, RE::Actor*, float) = nullptr;
 	};
 
 	// The path (ID 37820) the packages of whoever is with the player ask for: a follower's to the
@@ -955,6 +1025,7 @@ namespace Portal::Sight
 		DistanceHook::Install();
 		Hooks::RedirectCall(StartCombatHook::func, site(REL::RelocationID(37608, 38561), 0x11A, 0x11C, REL::RelocationID(19397, 19824), "sight: whom a fight can start with"), StartCombatHook::Thunk);
 		WhereHook::Install();
+		PlaceSearchHook::Install();
 		PathHook::Install();
 		Hooks::RedirectCall(OrderHook::func, site(REL::RelocationID(39550, 40636), 0x295, Hooks::Offset(0, 0x28B, 0x28B, 0x29A), REL::RelocationID(18538, 18997), "sight: where a follower is sent"), OrderHook::Thunk);
 		SearchHook::Install();
@@ -962,6 +1033,7 @@ namespace Portal::Sight
 		const auto space = REL::RelocationID(19387, 19814);
 		Hooks::RedirectCall(GoalSpaceHook<0>::func, site(REL::RelocationID(49062, 50010), 0x71, Hooks::Offset(0, 0x71, 0x71, 0x82), space, "sight: a path's goal"), GoalSpaceHook<0>::Thunk);
 		Hooks::RedirectCall(GoalSpaceHook<1>::func, site(REL::RelocationID(49067, 50015), 0x10B, Hooks::Offset(0, 0x10B, 0x10B, 0x112), space, "sight: a path's goal ahead"), GoalSpaceHook<1>::Thunk);
+		Hooks::RedirectCall(LastKnownHook::func, site(REL::RelocationID(49067, 50015), 0xCB, Hooks::Offset(0, 0xCB, 0xCB, 0xD2), REL::RelocationID(43509, 44733), "sight: a path's goal last known"), LastKnownHook::Thunk);
 		Hooks::RedirectCall(AngleHook::func, site(detection, 0x217, Hooks::Offset(0, 0x217, 0x217, 0x220), REL::RelocationID(36757, 37773), "sight: a target's angle"), AngleHook::Thunk);
 		const auto boundary = REL::RelocationID(46067, 47331);
 		const auto fight = [&](REL::RelocationID a_function, std::ptrdiff_t a_se, std::ptrdiff_t a_ae) {
@@ -1006,6 +1078,7 @@ namespace Portal::Sight
 	{
 		fighters.clear();
 		followers.clear();
+		withPlayer.clear();
 		{
 			std::scoped_lock held(headedLock);
 			headed.clear();

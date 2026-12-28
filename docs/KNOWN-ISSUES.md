@@ -5,8 +5,10 @@ goes into `issues/<name>.md`, linked from the line.
 
 - Enemies through doorways (`Sight`): twice in one evening of tests and not since, detection stopped in the whole game (a bandit beside the player doesn't notice them; bridge `sight`: `worked` stands still while `detectionOn` is true), minutes after bandits in a fight were disabled or moved by console
 - Enemies through doorways: an enemy outside rarely notices a player in a dark room. A user's bandits "running on the spot" at that door not reproduced
+- Enemies through doorways: one ~2,000 units or more from the door mostly loses the fight as the player goes through, and stays (Fort Greymoor's prison)
+- Enemies through doorways: the goal and place hooks of 2026-12-28 (`LastKnownHook`, `PlaceSearchHook`) were run on AE 1.7.104 only; on the others the addresses were checked, not the game
+- A player: a room's door in a jarl's hall opened, they couldn't walk in, and the game froze on the fifth try. Not reproduced at 11 doors in six palaces and halls. Wanted: which door, the versions, the log. MultithreadedPhysicsNG 1.1.3 (below) freezes at Falkreath's doors
 - Enemies through doorways, not run: a save made while a fighter is walked through (`HoldMovement`) or still on the way after the player (`followers`); archers and mages shooting into a room
-- A follower now and then takes 5-7.5 s to come through a door after the player (Belethor's; most come within 3 s). Not looked into
 - An NPC that wants out bumps a player standing idle in the doorway again and again; bumped past the door's plane, they are carried through (once, not back)
 - Users put back into the space left by an NPC walking out: fixed for a player within ~25 units of the door; not reproduced further in; not looked at: the player set down inside an NPC in the doorway (`issues/npc-pushes-player-back.md`)
 - Seen from indoors, someone walking where the floor belongs to a cell beyond the nine shown is stopped at its edge again and again (Commander Caius, Whiterun) until the player walks out: kept from falling (`NpcTravel::KeepOnGround`), the floor itself is still missing
@@ -26,7 +28,6 @@ goes into `issues/<name>.md`, linked from the line.
 - Walking out of Belethor's, arrived in WhiterunPLainsDistrict03: for 2-4 frames the porch roof, its arches, the near well and NPCs near it were missing (2 of 2, 2026-12-19). Not reproduced on 2026-12-23 (4 of 4 clean, one the first walk after launching); what changed isn't known. Route `belethors-walk-out-district03`, with capture
 - The first frame after a crossing is wrong and the frame before is shown again in its place (`FrameHooks`, `HoldOverArrival`), a workaround: lighting with every shader mod but Open Shaders 2.29.0 (fixed there; causes in ENGINE.md, not ported to or looked at on the others)
 - Open Shaders 2.29.0, Belethor's, for one frame: the weapon in hand too bright on the first walk out of a session; the sun's patch from the window missing on some walks in (likely the street's merge behind the player)
-- Route `winterhold-elements-two-rooms`: the walk from the Arcanaeum back to the Hall of the Elements gets stuck at the door (3 of 3, 2026-12-23, also without that day's changes); not looked into
 - Without Community Shaders, Alvor's house by day: the wardrobe, the fur on the wall and the basket are darker seen from the doorway than one step later (also in 0.16.0); likely lights that reach fewer shapes of a merged room. Not looked into
 - The player's body and what they hold take the light of the side they are on, so it changes at once at the crossing (a torch's wood lit by Riften's gate lamps)
 - The light the player carries on the other side of a doorway (`SeamlessPortal_PlayerLight`) was run in game on Open Shaders 2.29.0 only; Community Shaders 1.9.1, 2.0 and Bottled Shaders compiled

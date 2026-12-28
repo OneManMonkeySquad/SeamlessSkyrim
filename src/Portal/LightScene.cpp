@@ -176,6 +176,20 @@ namespace Portal::LightScene
 
 	namespace
 	{
+		// A light is noted, not held, in each room it shines into (BSMultiBoundRoom::lights). The
+		// scene's removal takes it out of them (ID 106333), but only while the light goes by the
+		// scene's own graph: taken into ours before that, which has none, it stayed in the rooms the
+		// player was in, and once it was gone the player's update read it there (ID 106350). The game
+		// crashed as a Firebolt cast through an open doorway ended behind it (Fort Greymoor's prison).
+		void LeaveRooms(const RE::ShadowSceneNode* a_scene, RE::BSLight* a_light)
+		{
+			const auto* graph = a_scene->GetRuntimeData().portalGraph;
+			if (graph && a_light->portalGraph == graph && !a_light->objectNode) {
+				static const REL::Relocation<void (*)(RE::BSLight*)> leaveRooms{ REL::RelocationID(101308, 108301) };
+				leaveRooms(a_light);
+			}
+		}
+
 		// The lights under a_cell3D out of an engine scene: those lit, and those waiting in its add
 		// queue for its next light update.
 		// The cell the player just left gets its lights made anew on the attach (ID 19059), and
@@ -192,6 +206,7 @@ namespace Portal::LightScene
 				}
 			});
 			for (auto& light : a_lit) {
+				LeaveRooms(a_scene, light.get());
 				a_scene->RemoveLight(light);
 			}
 			auto&               data = a_scene->GetRuntimeData();

@@ -81,7 +81,7 @@ namespace ActorTrace
 	{
 		const auto* process = a_actor->GetActorRuntimeData().currentProcess;
 		const auto* package = process ? process->GetRunningPackage() : nullptr;
-		return package ? std::format("{:08X} '{}'", package->GetFormID(), package->GetFormEditorID()) : "";
+		return package ? std::format("{:08X} '{}' {}", package->GetFormID(), package->GetFormEditorID(), package->GetObjectTypeName()) : "";
 	}
 
 	void Start(const Request& a_request)

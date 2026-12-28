@@ -2,6 +2,10 @@
 
 ## Latest
 
+- **Enemies come after you through a door between two rooms from across the room, and several at once**,
+  instead of only when they are right at the door (Fort Greymoor's prison).
+- Followers standing in your way in a doorway come after you at once, instead of up to 8 seconds later.
+- No crash when a spell such as Firebolt flies through an open doorway indoors.
 - **No plain grey ground outside when you look out through a doorway**, and no blurred ground for the
   first moments after you walk out (Community Shaders 2).
 - Shorter hitch when you walk through a door or a city gate.

@@ -46,10 +46,14 @@ class Problem(Exception):
     """This door can't be swept further; the game is fine."""
 
 
-def start_game() -> None:
-    tool("game_launch")(save=SAVE)
+def calm() -> None:
     # Nobody attacks or arrests the player on the way through 750 places.
     bridge.call("scene", hour=13, detection=False)
+
+
+def start_game() -> None:
+    tool("game_launch")(save=SAVE)
+    calm()
     bridge.call("console", command="player.setav health 100000")
 
 
@@ -271,7 +275,9 @@ def main() -> None:
         print(report(results) if args.report else "\n".join(map(str, sheets(folder, results))))
         return
     server.agent_game()  # raises when the user is playing
-    if not server.game_process():
+    if server.game_process():
+        calm()
+    else:
         start_game()
     todo = pairs()
     total = len(todo)
@@ -301,6 +307,9 @@ def main() -> None:
     print(f"swept in all: {len({r['door'] for r in results + fresh})} of {total}; pictures and results in {folder}")
     if args.quit and server.game_process():
         tool("game_quit")()
+    elif server.game_process():
+        # Outlasts loads: no enemy noticed anyone in the tests run after a sweep.
+        bridge.call("scene", detection=True)
 
 
 if __name__ == "__main__":

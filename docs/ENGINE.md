@@ -858,7 +858,11 @@ the end. These were expensive to find. Add new ones in the same change that need
   another space the path leads through a load door of the engine's choice (from Belethor's front door
   round to his back door) and ends the follow radius (384 or 256 units) short of the target, a door in
   between or not.
-- **ID 40493** (SE 39418; the actor is the second argument): its current package follows the player.
+- **ID 40493** (SE 39418; the actor is the second argument): its current package follows the player
+  (`AIProcess::followTarget`). No while the engine has laid a package of its own over that one
+  (`runOncePackage`, 4-8 s: "React to Destroyed Object" for a follower the player pushes past in a
+  doorway); `currentPackage` stays the same. A follower told to wait runs the same package as one
+  who follows.
 - **The player's side let go** with the follower still out there, the engine brings them in itself,
   within a second.
 - **A path outlives a change of space by hand:** its end stayed in the old side's coordinates and
@@ -894,7 +898,13 @@ the end. These were expensive to find. Add new ones in the same change that need
 - **A path's goal** (50010; its update 50015) takes the place from the prediction (47309) and the
   space from the target (19814): change both or neither. The doorway's place with the target's
   space led through whichever load door was nearest; the target's own place and space ends in
-  "Check Unreachable Target", nobody moves.
+  "Check Unreachable Target", nobody moves. While the fighter doesn't know where the target is
+  (`CombatState` +7), 50015 takes the place its group last knew instead (44733), in the coordinates
+  of the space the target was in then.
+- **Places around a target** ("Advance"): a search for a free angle on the navmesh (ID 47011,
+  SE 45702; run by 47016). Places taken are noted under the target's form ID (search +0x50; 47045),
+  the others keep clear of them. Around a doorway there is room for one: the next goes "Circle
+  Distant". The stand-off distance (50643, only when hurt less than 10 s ago) stops nobody at a door.
 - **"Surround"** is what "Out of Range Movement Selector" falls back to when "Advance" found no
   path in time (`CombatPath` +0x14 = 5): its way leads towards the target too.
 - **How a fighter moves:** "Ranged Movement" when ID 49454 (SE 48463; +0x19C less +0x1A8)
@@ -1189,6 +1199,10 @@ the end. These were expensive to find. Add new ones in the same change that need
   its constructor, ID 76551, builds a 4096-entry free list with an interlocked exchange per entry:
   about half of taking a light in). A `BSLight` moved from one scene's `activeLights` into
   another's goes on as it is, with no update of either scene (`LightScene::Take`, `Give`).
+  - **Rooms note their lights unheld** (`BSMultiBoundRoom::lights`, +0x180). A scene's removal
+    (ID 106333) takes the light out of them (ID 108301, SE 101308) only while the light's
+    `portalGraph` is that scene's own. Left in, the freed light is read by the player's update
+    (ID 106350): crash. `LightScene::Take`, `Give` and `Dispose` move lights without looking at this.
   - A scene's removal (ID 106333) doesn't undo them: the light's destructor does
     (`ClearGeometryList`, ID 108285), when its last reference goes. A reference kept past the
     removal and dropped between a frame's cull and its draw takes the light out of passes already
