@@ -753,6 +753,47 @@ namespace Portal
 		};
 	}
 
+	namespace
+	{
+		// What the save has on the forms of a cell just read waits in a list (BGSSaveLoadGame + 0x318, a
+		// BSTArray of pointers) until the next attach applies it (ID 35567). The engine attaches in the same
+		// frame. We read frames to seconds before, and a reference the save has as deleted was freed by the
+		// engine's garbage collector (ID 36480) meanwhile, the list still pointing at it: a crash at the
+		// attach. The collector leaves a reference that is held in its queue. Applied right after the read
+		// instead, an actor's animation was asked for with its cell not attached, and the game hung.
+		struct WaitingChange
+		{
+			std::byte    unk00[0x10];
+			RE::TESForm* form;
+		};
+		std::vector<RE::TESObjectREFRPtr> waitingRefs;
+
+		std::span<WaitingChange*> WaitingChanges()
+		{
+			auto* loader = reinterpret_cast<std::byte*>(RE::BGSSaveLoadGame::GetSingleton());
+			return { *reinterpret_cast<WaitingChange***>(loader + 0x318), *reinterpret_cast<std::uint32_t*>(loader + 0x328) };
+		}
+
+		// With the loader thread stopped: it adds to the list too.
+		void HoldWaitingRefs()
+		{
+			std::vector<RE::TESObjectREFRPtr> refs;
+			for (const auto* change : WaitingChanges()) {
+				if (auto* ref = change->form->AsReference()) {
+					refs.emplace_back(ref);
+				}
+			}
+			waitingRefs = std::move(refs);  // not emptied first: held throughout
+		}
+	}
+
+	void RemoteCell::ReleaseAppliedRefs()
+	{
+		if (!waitingRefs.empty() && WaitingChanges().empty()) {
+			waitingRefs.clear();
+		}
+	}
+
 	RE::TESObjectCELL* RemoteCell::CellAt(RE::TESWorldSpace* a_world, int a_x, int a_y)
 	{
 		struct Place
@@ -777,6 +818,7 @@ namespace Portal
 			// those of the land just walked out into, under the city whose cells were looked up meanwhile.
 			const LoaderStopped stopped;
 			cell = a_world->LoadCell(x, y);
+			HoldWaitingRefs();
 		}
 		// In the player's worldspace the engine makes one up to fill the grid, gone once the player leaves.
 		if (!empty && (!cell || cell->IsDynamicForm())) {

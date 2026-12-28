@@ -10,6 +10,7 @@
 - Someone a mod or a spell moves away from an open doorway is there at once, instead of sliding over from
   the door.
 - No crash or freeze when a room with people in it loads behind its door (Fort Snowhawk).
+- No crash a few seconds after loading some saves made indoors (Sleeping Giant Inn, Riverwood).
 - No crash when a spell such as Firebolt flies through an open doorway indoors.
 - **No plain grey ground outside when you look out through a doorway**, and no blurred ground for the
   first moments after you walk out (Community Shaders 2).

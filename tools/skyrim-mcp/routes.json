@@ -4985,6 +4985,45 @@
       }
     ]
   },
+  "sleeping-giant-load-deleted-animals": {
+    "note": "Riverwood, Sleeping Giant Inn (000133C6), a save that has two animals of the street as deleted (mudcrab 0008CACD, rabbit 00108306): loaded, and loaded again 2 s later, before the street is attached; then the front door (00013419) opened and walked out of. Was (before 2026-12-28): a crash ~3 s after every load as the street was attached (SkyrimSE.exe+615C01, ID 35567).",
+    "steps": [
+      {
+        "load": "SeamlessTestMirrorInn"
+      },
+      {
+        "wait": 2
+      },
+      {
+        "load": "SeamlessTestMirrorInn"
+      },
+      {
+        "wait": 14
+      },
+      {
+        "activate": "00013419"
+      },
+      {
+        "heading": 180
+      },
+      {
+        "wait": 4
+      },
+      {
+        "walk": {
+          "pos": [
+            -256,
+            -800
+          ],
+          "stop_distance": 30,
+          "timeout_seconds": 12
+        }
+      },
+      {
+        "wait": 3
+      }
+    ]
+  },
   "sleeping-giant-walk-out": {
     "note": "Riverwood, Sleeping Giant Inn (coc, a load): wait for the street to attach, open the front door (00013419), look at it, walk out into Riverwood. Was (before 2026-12-04): portal frames walked into freed render passes left in the portal accumulator's undrawn technique lists (a crash in SetupGeometry walking out here, once).",
     "steps": [

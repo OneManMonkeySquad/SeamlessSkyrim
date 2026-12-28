@@ -196,6 +196,17 @@ the end. These were expensive to find. Add new ones in the same change that need
   temporary references) crashed the AI update (ID 36031 under 35600 -> 35567), also after
   loading a game. Attached and detached again (IDs 18976, 19063, 19130) it stays kUnattached like
   a cell walked past.
+- **What the save has on a cell's references is applied at the next attach, not at the read.** Reading
+  (ID 18882, under `LoadCell` and 19111) queues it in `BGSSaveLoadGame` + 0x318 (count + 0x328; entries
+  of 0x28 bytes, the form's pointer at + 0x10, not counted as a reference). ID 35567 applies the whole
+  list, whichever cells it is for: from 18978 at an attach, from 13430 once the grid is attached, at the
+  end of loading a game.
+  - The engine reads and attaches in one frame. In a list left over frames, a reference the save has as
+    deleted is freed by the garbage collector (ID 36480, on the AI jobs' threads; it skips one with
+    more than 2 references) and the attach crashes (35567 + 0x111): `RemoteCell::CellAt` holds them.
+  - ID 35567 called right after the read, the cell not attached: the game hung in the same frame (1 of
+    1). An actor's animation request (callback ID 40071) was left with the lock of process data already
+    freed; the AI job waits for that lock (ID 63997), the main thread for the job (36555 + 0x348).
 - **A reference's 3D is a copy of a loaded one of the same model, as it is at that moment.** A
   shape hidden with `SetAppCulled` in the first instance of a model (loading a save inside The
   Drunken Huntsman: its own two doors) comes hidden in every instance loaded after (every Whiterun

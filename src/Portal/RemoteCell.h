@@ -67,6 +67,8 @@ namespace Portal
 		// The worldspace's cell at these coordinates, read from the plugin files if it isn't in memory;
 		// null where the files have none (round a city's edge).
 		[[nodiscard]] static RE::TESObjectCELL* CellAt(RE::TESWorldSpace* a_world, int a_x, int a_y);
+		// Main thread, each frame: lets go of the references CellAt holds once their attach has been.
+		static void ReleaseAppliedRefs();
 		// Main thread: this space's light scene becomes the one drawn and lit (LightScene::Show).
 		void Show();
 		[[nodiscard]] bool Shown() const { return LightScene::Shown(scene.get()); }

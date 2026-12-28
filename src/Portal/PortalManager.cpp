@@ -4060,6 +4060,7 @@ namespace Portal::Manager
 
 	void Update(float a_delta)
 	{
+		Portal::RemoteCell::ReleaseAppliedRefs();
 		approachLimit.reset();
 		Portal::Doors::UpdatePrompt();
 		ExpireLetGo(a_delta);
