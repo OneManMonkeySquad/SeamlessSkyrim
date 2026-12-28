@@ -2,6 +2,8 @@
 
 ## Latest
 
+## 0.20.0
+
 - **Enemies come after you through a door between two rooms from across the room, and several at once**,
   instead of only when they are right at the door (Fort Greymoor's prison).
 - **People walk through a city gate next to each other, over its whole width**, instead of all going to its
@@ -12,7 +14,7 @@
 - No crash or freeze when a room with people in it loads behind its door (Fort Snowhawk).
 - No crash a few seconds after loading some saves made indoors (Sleeping Giant Inn, Riverwood).
 - No crash when a spell such as Firebolt flies through an open doorway indoors.
-- **No plain grey ground outside when you look out through a doorway**, and no blurred ground for the
+- No plain grey ground outside when you look out through a doorway, and no blurred ground for the
   first moments after you walk out (Community Shaders 2).
 - **Shorter wait at a building's door when its inside hasn't loaded yet**, and the door swings open as it
   loads, instead of standing open with you stuck in front of it.
