@@ -208,6 +208,16 @@ the end. These were expensive to find. Add new ones in the same change that need
   and couldn't be used. A leaf's turn and a shape drawn two-sided would come the same way (not
   seen). What the portals change in a door's 3D goes
   through `Portal::Pristine`, which makes copies as before the change.
+  - `TESObjectREFR::Load3D` (vfunc 0x6A, ID 19727) gets the copy from the base object's `Clone3D(ref)`
+    (vfunc 0x4A; `TESObjectDOOR`'s own is ID 17934), mostly on a loading thread. Hooked there, a
+    door's 3D is seen by nobody yet. The main thread hangs it into the scene later (`Set3D`, vfunc
+    0x6C, from ID 13022); `Load3D(false)` sets it without that call.
+  - The copies share one mesh (`BSGraphics::TriShape`, `rendererData`), counted by its `refCount`:
+    ID 70648 (`BSTriShape`'s `CreateClone`) counts one more, a shape let go one less, and the last
+    frees the buffers and the mesh's copy in memory. A shape given a mesh of its own (`MirroredMesh`) must
+    get the shared one back before the engine lets go of it.
+  - A vertex: position as three floats, then the bitangent's x as a fourth; normal and tangent four
+    bytes each (0..255 for -1..1), the fourth of them the bitangent's y and z.
 
 ## Doors
 

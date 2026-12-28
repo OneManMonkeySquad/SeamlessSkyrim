@@ -11,8 +11,8 @@
 // original was before the change.
 namespace Portal::Pristine
 {
-	// Main thread. Each change is recorded once, by the one who made it, and put back by it (the
-	// second of each pair); while recorded, copies are made without it.
+	// Main thread. Each kind of change to an object is recorded once, by the one who made it, and put
+	// back by it (the second of each pair); while recorded, copies are made without it.
 
 	// a_shape hidden (it was shown).
 	void Hide(RE::BSGeometry* a_shape);
@@ -25,6 +25,11 @@ namespace Portal::Pristine
 	// a_property drawn from both sides (it wasn't).
 	void TwoSided(RE::BSShaderProperty* a_property);
 	void OneSided(RE::BSShaderProperty* a_property);
+
+	// a_shape about to get a mesh of its own (MirroredMesh), and its bound's middle moved with it;
+	// back to the one it shares with the rest of its model. From any thread.
+	void MeshChanged(RE::BSGeometry* a_shape);
+	void MeshBack(RE::BSGeometry* a_shape);
 
 	// a_object's collision layer changed from a_before.
 	void LayerChanged(RE::NiAVObject* a_object, RE::COL_LAYER a_before);

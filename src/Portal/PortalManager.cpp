@@ -453,28 +453,8 @@ namespace
 		if (!base || !base->Is(RE::FormType::Door) || a_ref->IsDisabled() || !a_ref->Get3D() || ShutToPlayer(a_ref)) {
 			return nullptr;
 		}
-		// A marker door is no doorway: unseen, used by scripts (Riften's prison marker, which takes
-		// an arrested player to the jail). Its portal stood in the open street, next to the keep.
-		if (static_cast<RE::TESObject*>(base)->IsMarker()) {
-			return nullptr;
-		}
-		// Nor is an automatic door (a cave mouth): nobody uses it, the engine sends the player
-		// through from a distance (ENGINE.md, Doors). Taken for a seamless door, its activation
-		// was swallowed as a use, and the Mist menu the engine had opened for the trip stayed open
-		// over the HUD and every other menu.
-		if (base->As<RE::TESObjectDOOR>()->flags.any(RE::TESObjectDOOR::Flag::kAutomatic)) {
-			return nullptr;
-		}
-		auto* teleport = a_ref->extraList.GetByType<RE::ExtraTeleport>();
-		auto  linked = teleport && teleport->teleportData ? teleport->teleportData->linkedDoor.get() : nullptr;
+		auto linked = Portal::Doors::DoorwayTo(a_ref);
 		if (!linked) {
-			return nullptr;
-		}
-		// A door that leads one way only (its far door takes nobody back) has no marker to map the far
-		// doorway by. Left to the engine, as without the mod: every door pair after this is taken to
-		// have both markers.
-		auto* back = linked->extraList.GetByType<RE::ExtraTeleport>();
-		if (!back || !back->teleportData) {
 			return nullptr;
 		}
 		// A persistent exterior door whose cell isn't loaded (a game loaded indoors) has no
@@ -3550,6 +3530,7 @@ namespace Portal::Manager
 		Portal::WeatherSounds::Install();
 		Portal::StreetWeather::Load();
 		MergedCull::Install();
+		Portal::Doors::InstallCloneHook();
 		Portal::Doors::InstallPromptHook(::GetPrivateProfileIntW(L"Portals", L"bPromptNamesDoor", 1, ini.c_str()) != 0);
 		RE::ScriptEventSourceHolder::GetSingleton()->AddEventSink<RE::TESActivateEvent>(&activateSink);
 		{
@@ -6733,6 +6714,7 @@ namespace Portal::Manager
 			{ "npcTravel", NpcTravel::Status() },
 			{ "itemTravel", ItemTravel::Status() },
 			{ "shotTravel", ShotTravel::Status() },
+			{ "mirroredDoors", Doors::MirroredDoors() },
 			// Which Havok world the engine steps against the player's and the remote one.
 			{ "havok", [] {
 				 auto*      here = RE::PlayerCharacter::GetSingleton()->GetParentCell();

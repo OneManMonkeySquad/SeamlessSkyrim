@@ -137,16 +137,24 @@ namespace Portal::Doors
 	};
 	[[nodiscard]] std::vector<LeafEdge> LeafEdges(RE::TESObjectREFR* a_door);
 
-	// The pair's two doors made to hinge on the same jamb. Where the other side's door
-	// is hung the other way (both hinged on the right, each seen walking through it), the one that
-	// isn't the correction door swings around its leaf's other end (Swing, LeafEdges), so the door
-	// doesn't jump across the doorway as the player crosses and the door drawn changes. Single
-	// animated leaves only. Once per pair, as soon as both doors have 3D; cheap after that.
+	// The door at the other end of a_door (a door with or without its 3D) if the pair can be a
+	// doorway to walk through, going by the two references alone. From any thread.
+	[[nodiscard]] RE::NiPointer<RE::TESObjectREFR> DoorwayTo(RE::TESObjectREFR* a_door);
+
+	// The pair's two doors made to hinge on the same jamb. Where the other side's door is hung the
+	// other way (both hinged on the right, each seen walking through it), the one that isn't the
+	// correction door is mirrored and swings around its leaf's other end (Swing, LeafEdges), so the
+	// door doesn't jump across the doorway as the player crosses and the door drawn changes. Single
+	// leaves only. Main thread, before the pair swings: mostly done already as the doors' 3D was
+	// loaded (InstallCloneHook), cheap then.
 	void MatchHinges(const Manager::Active& a_portal);
+	// Tests: the 3Ds mirrored right now. It has to go down again as doors unload.
+	[[nodiscard]] std::size_t MirroredDoors();
 	// The pair hinges on the other jamb (the menu, stored with the correction): each of its doors
-	// swings around the other end than MatchHinges left it. Where the two are hung on opposite
-	// jambs, one of them always swings around its handle's end; this picks which, the indoor door
-	// keeping its hinge instead of the outdoor one. Also for a door whose hinge was guessed wrong.
+	// swings around the other end than MatchHinges left it, mirrored or not to suit. Where the two
+	// are hung on opposite jambs, this picks which of them is the mirrored one. A door whose hinge
+	// can't be told from its mesh (double doors, an unanimated one without a clear handle) only
+	// swings around its other end: for a hinge guessed wrong.
 	[[nodiscard]] bool HingeSwapped(RE::FormID a_door);
 	void               SetHingeSwapped(RE::FormID a_door, bool a_swapped);
 
@@ -227,6 +235,9 @@ namespace Portal::Doors
 	[[nodiscard]] bool BodiesHidden(RE::FormID a_door);
 	// Main thread, tests (Manager::SceneCheck): the door's shapes hidden that no opener hid.
 	[[nodiscard]] std::uint32_t HiddenByNoOpener(RE::TESObjectREFR* a_door);
+
+	// Once at startup: doors to be mirrored are, as their 3D is loaded.
+	void InstallCloneHook();
 
 	// Once at startup: an open doorway shows no "Open ..." prompt, or "Close ..." when it can be
 	// shut (Manager::Prompt). a_nameDoor: a seamless door's prompt names the door ("Open Door"),

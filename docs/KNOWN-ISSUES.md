@@ -23,6 +23,7 @@ goes into `issues/<name>.md`, linked from the line.
 
 ## Picture and light
 
+- Whiterun's jail, its door (0005815F) opened from inside with Whiterun not yet visited since the game started, coming from Dragon Bridge: a slab of coarse ground lies across the view and into the doorway (2 of 2). Gone at the next visit (3 of 3)
 - Pinewatch's doorway showed the sky and distant trees instead of the front room (merged, healthy), the game launched with `SeamlessTestPinewatchDoor`; the mage spawned inside was drawn on the sky. Loaded again in the same game, the room was there. Seen once
 - Doors of a pair at different scales: the room isn't scaled (its collision can't be), so its floor lies lower or higher than the street's. Shroud Hearth Barrow (inside door 1.5, outside 1.0): its floor 51 units below the ground outside; walked in, the player drops ~46 units
 - Walking out of Belethor's, arrived in WhiterunPLainsDistrict03: for 2-4 frames the porch roof, its arches, the near well and NPCs near it were missing (2 of 2, 2026-12-19). Not reproduced on 2026-12-23 (4 of 4 clean, one the first walk after launching); what changed isn't known. Route `belethors-walk-out-district03`, with capture
@@ -70,7 +71,8 @@ goes into `issues/<name>.md`, linked from the line.
 
 - The dead and falling behind a door, moved at the end of the frame (`DriveRagdollHook`): run on AE 1.7.104 with Precision only; without Precision and on the other versions: by the code, not run
 - Without Precision, a room behind a door is never simulated while the player is indoors too: the job its step hangs on (`StepHook`) runs outdoors only. By the code, not looked at in game
-- Twice: a crash in the engine (SkyrimSE.exe+2CAA77, ID 19165+0x847, a cell's room bounds) ~1 s after a move from the Guardian Vault (ccBGSSSE013Lair, the Ratway merged behind its grate) to Red Eagle Redoubt; not again in 4 such moves. The second right after console `pcb` in the Sleeping Giant Inn, Riverwood (2026-12-28)
+- `SeamlessTestMirrorInn` (in the Sleeping Giant Inn, Riverwood, saved after a `coc` back into it) crashes at every load, 3 of 3, as the street behind the door is attached: SkyrimSE.exe+615C01, ID 35567+0x111 from 18978, going through what the save still has to apply to references: one of them has been freed. Not the mirrored doors (same with them off); a second save made there the same way loads (2026-12-28)
+- Three times: a crash in the engine (SkyrimSE.exe+2CAA77, ID 19165+0x847, a cell's room bounds) ~1 s after a move from the Guardian Vault (ccBGSSSE013Lair, the Ratway merged behind its grate) to Red Eagle Redoubt; not again in 4 such moves. The second right after console `pcb` in the Sleeping Giant Inn, Riverwood, the third after `coc Riften`, then `coc RiftenOrigin` (both 2026-12-28)
 - Once: a crash as a save loaded (AE 1.7.104, a call to 0 under SkyrimSE.exe+BCF501, ID 63589, an animation update; FasterLoadscreens.dll on the stack, not ours; 2026-12-28)
 - Once: a crash at an attach (SkyrimSE.exe+2DD0D8, ID 19486 from 19437: the cell's worldspace has no reference map, +0x138) at Blackreach's lift to Alftand (0004E504), right after moves between Labyrinthian and its maze; not again in 4 such moves
 - Once: a crash loading a save from the street, ~1700 units from the shop just walked in and out of (AE 1.7.104, SkyrimSE.exe+2C5D75, ID 19118 from 13363: a freed cell in `TES::exteriorBuffer`); not again in 13 such loads (2026-12-26)

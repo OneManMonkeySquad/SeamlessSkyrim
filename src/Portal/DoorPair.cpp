@@ -2,6 +2,7 @@
 
 #include "Hooks.h"
 #include "Paths.h"
+#include "Portal/MirroredMesh.h"
 #include "Portal/Pristine.h"
 
 namespace Portal::Doors
@@ -26,8 +27,9 @@ namespace Portal::Doors
 	// doorway (a handle or the box's side walls hardly do).
 	namespace
 	{
-		// Every caller is on the main thread today (player update, render hooks, the menu, bridge
-		// commands run as main-thread tasks); the swung leaves are read while measuring.
+		// Every caller is on the main thread (player update, render hooks, the menu, bridge commands
+		// run as main-thread tasks) but for the doors' 3D being loaded (Clone3DHook), which keeps it
+		// no longer than to look something up: the main thread waits meanwhile.
 		// Recursive: Swing measures and reads under the same lock.
 		std::recursive_mutex geometryLock;
 
@@ -48,7 +50,7 @@ namespace Portal::Doors
 		};
 		std::unordered_map<RE::FormID, SwungReach> swungReach;
 		std::unordered_map<RE::FormID, std::vector<LeafBox>> swungLeaves;
-		// MatchHinges: the pairs compared so far.
+		// The pairs compared so far (Compare).
 		struct HingePair
 		{
 			RE::FormID key;       // the pair's correction door
@@ -57,9 +59,10 @@ namespace Portal::Doors
 		};
 		std::vector<HingePair> hingePairs;
 
-		// The door's leaf swings around its other end: the door that isn't the correction door where
-		// the pair is hung on opposite jambs, so that both hinge on the same one; with the pair set
-		// to hinge on the other side (HingeSwapped), the other way around.
+		// The door's leaf swings around its other end, mirrored so that its handle isn't there (Mirror):
+		// the door that isn't the correction door where the pair is hung on opposite jambs, so that both
+		// hinge on the same one; with the pair set to hinge on the other side (HingeSwapped), the other
+		// way around.
 		bool Flipped(RE::FormID a_door)
 		{
 			const auto it = std::ranges::find_if(hingePairs, [&](const HingePair& a_pair) { return a_pair.key == a_door || a_pair.other == a_door; });
@@ -153,6 +156,7 @@ namespace Portal::Doors
 			RE::NiTransform               shut;   // its local transform with the door shut (ShutLocal)
 			Box                           box;    // its shapes, in the door's space (Geometry::upright)
 			RE::NiPoint3                  pivot;  // its origin there: what its animation turns it around
+			bool                          hingeHigh = false;  // as modelled, it hangs at the high end of its width
 			// Modelled from the front only: a load door's back faces the other cell and was never
 			// seen until a doorway showed it swung open (Markarth's Dwemer doors, empty but for their
 			// carvings' rims).
@@ -187,6 +191,7 @@ namespace Portal::Doors
 			Box                           panel;  // the leaves; along the thin axis, their faces
 			bool                          thinX = false;
 			bool                          measured = false;  // false: the base object's bounds
+			bool                          hingeKnown = false;  // a single leaf that shows where its hinge is
 			// Model space to the door's space, where every box above is: the model turned so that its
 			// z is up (Upright).
 			RE::NiMatrix3 upright;
@@ -203,12 +208,10 @@ namespace Portal::Doors
 		// takes z as up and the panel as across x or y; measured in the model's own axes, such a
 		// door swung its leaves about the wrong axis and was mapped turned 90 degrees. The axes are
 		// put in the order that makes the model's upward axis z (a turn by quarters).
-		RE::NiMatrix3 Upright(RE::FormID a_door, RE::NiAVObject* a_root)
+		// From the reference's angles, not its 3D: the far door of a pair may have none.
+		RE::NiMatrix3 Upright(const RE::TESObjectREFR* a_door)
 		{
-			const auto* closed = ClosedLocal(a_door, a_root);
-			const auto& local = closed ? closed->rotate : a_root->local.rotate;
-			const auto  placed = a_root->parent ? a_root->parent->world.rotate * local : local;
-			const auto  up = placed.Transpose() * RE::NiPoint3{ 0.0f, 0.0f, 1.0f };
+			const auto  up = RE::NiMatrix3(a_door->GetAngle()).Transpose() * RE::NiPoint3{ 0.0f, 0.0f, 1.0f };
 			const float along[3] = { up.x, up.y, up.z };
 			int         axis = 2;
 			for (int i = 0; i < 2; ++i) {
@@ -365,12 +368,12 @@ namespace Portal::Doors
 			return a_motion.amount[i] + (a_motion.amount[i + 1] - a_motion.amount[i]) * f;
 		}
 
+		// a_root: a_door's 3D, or its model as in the files. From any thread.
 		Geometry Measure(RE::TESObjectREFR* a_door, RE::NiAVObject* a_root)
 		{
-			const auto id = a_door->GetFormID();
-			Geometry   geometry;
+			Geometry geometry;
 			geometry.root.reset(a_root);
-			geometry.upright = Upright(id, a_root);
+			geometry.upright = Upright(a_door);
 			// a_object's transform in the door's space.
 			const auto toDoor = [&](const RE::NiAVObject* a_object) { return Turned(geometry.upright, ToRoot(geometry.leaves, a_object, a_root)); };
 			const auto animated = AnimatedNodes(a_root);
@@ -395,8 +398,6 @@ namespace Portal::Doors
 				geometry.opening = StillDoorMotion(true);
 				geometry.shutting = StillDoorMotion(false);
 			}
-			logger::info("portal: door {:08X}: opens over {:.2f} s, shuts over {:.2f} s{}", id, geometry.opening.seconds, geometry.shutting.seconds,
-				animated.empty() ? " (not animated)" : "");
 
 			struct Triangle
 			{
@@ -439,6 +440,15 @@ namespace Portal::Doors
 					geometry.panel.Add(leaf.box.max);
 				}
 			}
+			const auto wide = [&](const RE::NiPoint3& a_point) { return geometry.thinX ? a_point.y : a_point.x; };
+			const auto thin = [&](const RE::NiPoint3& a_point) { return geometry.thinX ? a_point.x : a_point.y; };
+			// At the end its animation turns the leaf around (its origin). Not animated: the low end,
+			// unless the handle tells (below).
+			const auto findHinges = [&]() {
+				for (auto& leaf : geometry.leaves) {
+					leaf.hingeHigh = !animated.empty() && std::abs(wide(leaf.pivot) - wide(leaf.box.max)) < std::abs(wide(leaf.pivot) - wide(leaf.box.min));
+				}
+			};
 			if (!complete || geometry.panel.Empty()) {
 				const auto& bound = a_door->GetBaseObject()->boundData;
 				geometry.panel = {};
@@ -449,11 +459,12 @@ namespace Portal::Doors
 					leaf.box = geometry.panel;
 				}
 				geometry.fixed.clear();
-				logger::info("portal: door {:08X}: mesh not readable, using its bounds", id);
+				findHinges();
 				return geometry;
 			}
 			geometry.measured = true;
 			geometry.thinX = (geometry.panel.max.x - geometry.panel.min.x) < (geometry.panel.max.y - geometry.panel.min.y);
+			findHinges();
 
 			// The faces: surface facing along the thin axis, by where it is on that axis (1 unit
 			// steps); the outermost steps holding a good share of the most are the panel's faces.
@@ -492,10 +503,86 @@ namespace Portal::Doors
 				low = std::max(low, static_cast<float>(front));
 				high = std::min(high, static_cast<float>(back + 1));
 			}
-			logger::info("portal: door {:08X}: panel ({:.1f},{:.1f},{:.1f})..({:.1f},{:.1f},{:.1f}), {} leaf/leaves ({} without a back), {} fixed shape(s)", id,
-				geometry.panel.min.x, geometry.panel.min.y, geometry.panel.min.z, geometry.panel.max.x, geometry.panel.max.y, geometry.panel.max.z,
-				geometry.leaves.size(), std::ranges::count_if(geometry.leaves, [](const Leaf& a_leaf) { return a_leaf.oneSided; }), geometry.fixed.size());
+			geometry.hingeKnown = animated.size() == 1;
+			if (animated.empty()) {
+				// The handle is what alone stands out of the panel at a hand's height, close to one end:
+				// the hinge is at the other. A frame or the box behind the panel stands out all along it.
+				const auto& box = geometry.leaves.front().box;
+				float       low = FLT_MAX, high = -FLT_MAX;  // as a share of the width
+				for (const auto& t : panelTriangles) {
+					const auto  middle = (t.a + t.b + t.c) / 3.0f;
+					const float up = (middle.z - box.min.z) / (box.max.z - box.min.z);
+					const bool  standsOut = thin(middle) < thin(geometry.panel.min) - 0.5f || thin(middle) > thin(geometry.panel.max) + 0.5f;
+					if (standsOut && up > 0.25f && up < 0.65f) {
+						const float along = (wide(middle) - wide(box.min)) / (wide(box.max) - wide(box.min));
+						low = std::min(low, along);
+						high = std::max(high, along);
+					}
+				}
+				constexpr float kCloseToEnd = 0.2f;
+				const bool      found = low <= high;
+				const bool      atLowEnd = found && high < kCloseToEnd;
+				geometry.hingeKnown = atLowEnd || (found && low > 1.0f - kCloseToEnd);
+				geometry.leaves.front().hingeHigh = atLowEnd;
+			}
 			return geometry;
+		}
+
+		// Where a door model has its hinge, in the door's space.
+		struct ModelHinge
+		{
+			RE::BSFixedString model;
+			RE::NiMatrix3     upright;
+			bool              known;  // Geometry::hingeKnown
+			bool              high;   // Leaf::hingeHigh
+			bool              thinX;
+			RE::NiPoint3      middle;  // of the leaf
+		};
+		std::vector<ModelHinge> modelHinges;  // under geometryLock; some dozens
+
+		std::vector<ModelHinge>::const_iterator FindHinge(const RE::TESObjectREFR* a_door)
+		{
+			const auto& model = a_door->GetBaseObject()->As<RE::TESObjectDOOR>()->model;
+			const auto  upright = Upright(a_door);
+			return std::ranges::find_if(std::as_const(modelHinges), [&](const ModelHinge& a_hinge) { return a_hinge.model == model && a_hinge.upright == upright; });
+		}
+
+		// As first measured, before any door of the model was mirrored: a later one can be measured
+		// with its handle on the other side.
+		ModelHinge RememberHinge(const RE::TESObjectREFR* a_door, const Geometry& a_geometry)
+		{
+			std::scoped_lock lock(geometryLock);
+			if (const auto it = FindHinge(a_door); it != modelHinges.end()) {
+				return *it;
+			}
+			const auto& leaf = a_geometry.leaves.front();
+			modelHinges.push_back({ a_door->GetBaseObject()->As<RE::TESObjectDOOR>()->model, a_geometry.upright, a_geometry.hingeKnown, leaf.hingeHigh, a_geometry.thinX, (leaf.box.min + leaf.box.max) * 0.5f });
+			return modelHinges.back();
+		}
+
+		// a_root: the door's 3D, null when it has none. From any thread, without geometryLock: the
+		// model may have to be read from disk.
+		ModelHinge HingeOf(RE::TESObjectREFR* a_door, RE::NiAVObject* a_root)
+		{
+			{
+				std::scoped_lock lock(geometryLock);
+				if (const auto it = FindHinge(a_door); it != modelHinges.end()) {
+					return *it;
+				}
+			}
+			RE::NiPointer<RE::NiNode> model;
+			if (!a_root) {
+				const auto& path = a_door->GetBaseObject()->As<RE::TESObjectDOOR>()->model;
+				RE::BSModelDB::Demand(path.c_str(), model, {});
+				if (!model) {
+					// The file is missing: the engine shows no door there either.
+					std::scoped_lock lock(geometryLock);
+					modelHinges.push_back({ path, Upright(a_door) });
+					return modelHinges.back();
+				}
+				a_root = model.get();
+			}
+			return RememberHinge(a_door, Measure(a_door, a_root));
 		}
 
 		// The door's geometry, measured the first time it's asked for with this 3D.
@@ -505,8 +592,114 @@ namespace Portal::Doors
 			auto& geometry = geometries[a_door->GetFormID()];
 			if (geometry.root.get() != root) {
 				geometry = Measure(a_door, root);
+				if (geometry.leaves.size() == 1) {
+					geometry.leaves.front().hingeHigh = RememberHinge(a_door, geometry).high;
+				}
+				const auto id = a_door->GetFormID();
+				logger::info("portal: door {:08X}: opens over {:.2f} s, shuts over {:.2f} s{}", id, geometry.opening.seconds, geometry.shutting.seconds,
+					geometry.leaves.front().node.get() == root ? " (not animated)" : "");
+				logger::info("portal: door {:08X}: {} ({:.1f},{:.1f},{:.1f})..({:.1f},{:.1f},{:.1f}), {} leaf/leaves ({} without a back), {} fixed shape(s)", id, geometry.measured ? "panel" : "mesh not readable, its bounds",
+					geometry.panel.min.x, geometry.panel.min.y, geometry.panel.min.z, geometry.panel.max.x, geometry.panel.max.y, geometry.panel.max.z,
+					geometry.leaves.size(), std::ranges::count_if(geometry.leaves, [](const Leaf& a_leaf) { return a_leaf.oneSided; }), geometry.fixed.size());
 			}
 			return geometry;
+		}
+
+		// ---- both doors of a pair hung on one jamb ---------------------------------------------
+
+		// The hinge is on the right of whoever has come through the pair and turned back to a_door:
+		// a_arrival is where they stand.
+		bool HingeOnRight(const RE::TESObjectREFR* a_door, const ModelHinge& a_hinge, const RE::NiPoint3& a_arrival)
+		{
+			const auto viewer = a_hinge.upright * (RE::NiMatrix3(a_door->GetAngle()).Transpose() * (a_arrival - a_door->GetPosition())) / a_door->GetScale() - a_hinge.middle;
+			const bool rightIsHigh = a_hinge.thinX ? viewer.x > 0.0f : viewer.y < 0.0f;
+			return a_hinge.high == rightIsHigh;
+		}
+
+		// Notes whether the pair is hung on opposite jambs, once. From the models and where the two
+		// doors stand, not their 3D: a door is mirrored before it can be seen (Clone3DHook), when the
+		// other one mostly isn't loaded. From any thread, without geometryLock (HingeOf).
+		void Compare(RE::TESObjectREFR* a_door, RE::NiAVObject* a_root, RE::TESObjectREFR* a_linked, RE::NiAVObject* a_linkedRoot)
+		{
+			const auto key = CorrectionDoor(a_door, a_linked)->GetFormID();
+			const auto other = key == a_door->GetFormID() ? a_linked->GetFormID() : a_door->GetFormID();
+			const auto compared = [&]() { return std::ranges::any_of(hingePairs, [&](const HingePair& a_pair) { return a_pair.key == key && a_pair.other == other; }); };
+			{
+				std::scoped_lock lock(geometryLock);
+				if (compared()) {
+					return;
+				}
+			}
+			// Double doors hinge on both jambs from either side, and a hinge that is only guessed tells
+			// nothing: left as they are.
+			const auto here = HingeOf(a_door, a_root);
+			const auto there = HingeOf(a_linked, a_linkedRoot);
+			// Where one arrives by a door is kept with the one gone in by.
+			const auto arrival = [](RE::TESObjectREFR* a_by) { return a_by->extraList.GetByType<RE::ExtraTeleport>()->teleportData->position; };
+			// The two are seen from opposite sides: one hinge would be on the right of one, on the left
+			// of the other.
+			const bool opposite = here.known && there.known && HingeOnRight(a_door, here, arrival(a_linked)) == HingeOnRight(a_linked, there, arrival(a_door));
+			std::scoped_lock lock(geometryLock);
+			if (compared()) {
+				return;  // meanwhile, by the other door's thread
+			}
+			hingePairs.push_back({ key, other, opposite });
+			if (opposite) {
+				logger::info("portal: door {:08X} hinges on the other jamb from {:08X}: one of them mirrored", other, key);
+			}
+		}
+
+		// The 3Ds whose leaf has been mirrored.
+		struct MirroredDoor
+		{
+			RE::NiPointer<RE::NiAVObject>              root;
+			std::vector<std::unique_ptr<MirroredMesh>> meshes;
+			bool                                       shown = true;  // false: as modelled again (HingeSwapped changed)
+			bool                                       alone = false;  // nobody else held it at the last look (ForgetUnloaded)
+		};
+		// Never destroyed: when the game quits, the renderer is gone by then.
+		auto& mirroredDoors = *new std::vector<MirroredDoor>;  // under geometryLock; the loaded doors
+
+		// The door's leaf mirrored in place if it swings around its other end, so that its handle and
+		// its hinges' ironwork are where they belong; as modelled if not. Not where the hinge is only
+		// guessed (Geometry::hingeKnown): swung around the other end is then the correction itself.
+		// From the thread loading a_root, or the main thread; without geometryLock.
+		void Mirror(RE::TESObjectREFR* a_door, RE::NiAVObject* a_root)
+		{
+			const bool known = HingeOf(a_door, a_root).known;
+			{
+				std::scoped_lock lock(geometryLock);
+				const bool       mirrored = known && Flipped(a_door->GetFormID());
+				// By the 3D, not the door: the engine can hand one it kept to another door.
+				const auto it = std::ranges::find(mirroredDoors, a_root, [](const MirroredDoor& a_mirrored) { return a_mirrored.root.get(); });
+				if (it != mirroredDoors.end()) {
+					if (it->shown != mirrored) {
+						it->shown = mirrored;
+						for (auto& mesh : it->meshes) {
+							mesh->Show(mirrored);
+						}
+					}
+					return;
+				}
+				if (!mirrored) {
+					return;
+				}
+			}
+			const auto  geometry = Measure(a_door, a_root);
+			const auto& leaf = geometry.leaves.front();
+			const auto  middle = (leaf.box.min + leaf.box.max) * 0.5f;
+			const auto  across = geometry.thinX ? RE::NiPoint3{ 0.0f, 1.0f, 0.0f } : RE::NiPoint3{ 1.0f, 0.0f, 0.0f };
+			MirroredDoor door{ geometry.root };
+			RE::BSVisit::TraverseScenegraphGeometries(leaf.node.get(), [&](RE::BSGeometry* a_shape) {
+				if (a_shape->GetGeometryRuntimeData().shaderProperty) {
+					const auto toShape = Turned(geometry.upright, ToRoot(geometry.leaves, a_shape, a_root)).Invert();
+					door.meshes.push_back(std::make_unique<MirroredMesh>(netimmerse_cast<RE::BSTriShape*>(a_shape), toShape * middle, toShape.rotate * across));
+				}
+				return RE::BSVisit::BSVisitControl::kContinue;
+			});
+			logger::info("portal: door {:08X}: mirrored, {} shape(s)", a_door->GetFormID(), door.meshes.size());
+			std::scoped_lock lock(geometryLock);
+			mirroredDoors.push_back(std::move(door));
 		}
 	}
 
@@ -629,12 +822,9 @@ namespace Portal::Doors
 		for (std::size_t i = 0; i < geometry.leaves.size() && i < swung.size(); ++i) {
 			const auto& leaf = geometry.leaves[i];
 			auto*       node = swung[i].node.get();
-			// The hinge is the leaf's end its animation turns it around (its origin), or for a door
-			// not animated, the low end.
 			const float low = wideX ? leaf.box.min.x : leaf.box.min.y;
 			const float high = wideX ? leaf.box.max.x : leaf.box.max.y;
-			const float pivot = wideX ? leaf.pivot.x : leaf.pivot.y;
-			const bool  hingeHigh = (node != door3D && std::abs(pivot - high) < std::abs(pivot - low)) != Flipped(id);
+			const bool  hingeHigh = leaf.hingeHigh != Flipped(id);
 			const float        hingeEnd = hingeHigh ? high : low;
 			const float        span = (high - low) * (hingeHigh ? -1.0f : 1.0f);
 			const float        thinMiddle = wideX ? 0.5f * (leaf.box.min.y + leaf.box.max.y) : 0.5f * (leaf.box.min.x + leaf.box.max.x);
@@ -762,6 +952,10 @@ namespace Portal::Doors
 			auto* door = RE::TESForm::LookupByID<RE::TESObjectREFR>(a_entry.first);
 			return !door || door->Get3D() != a_entry.second.root.get();
 		});
+		// One still held by someone else is a door, on its way to be one, or what the engine makes the
+		// next door of its model from. Twice in a row: one just made is held here before the engine
+		// takes it (Clone3DHook).
+		std::erase_if(mirroredDoors, [](MirroredDoor& a_door) { return std::exchange(a_door.alone, a_door.root->GetRefCount() == 1) && a_door.alone; });
 	}
 
 	namespace
@@ -1163,23 +1357,15 @@ namespace Portal::Doors
 		}
 		std::scoped_lock lock(geometryLock);
 		const auto&      geometry = GeometryOf(a_door);
-		const auto*      swung = [&]() -> const std::vector<SwungLeaf>* {
-			const auto it = swungClosed.find(a_door->GetFormID());
-			return it != swungClosed.end() ? &it->second : nullptr;
-		}();
 		RE::NiTransform upright;
 		upright.rotate = geometry.upright;
 		const auto toWorld = ClosedWorld(a_door, door3D) * upright.Invert();
 		const float scale = ClosedWorld(a_door, door3D).scale;
 		const bool  wideX = !geometry.thinX;
-		for (std::size_t i = 0; i < geometry.leaves.size(); ++i) {
-			const auto& leaf = geometry.leaves[i];
-			// As Swing finds the hinge: the end the leaf's animation turns it around.
-			const auto* node = swung && i < swung->size() ? (*swung)[i].node.get() : leaf.node.get();
+		for (const auto& leaf : geometry.leaves) {
 			const float low = wideX ? leaf.box.min.x : leaf.box.min.y;
 			const float high = wideX ? leaf.box.max.x : leaf.box.max.y;
-			const float pivot = wideX ? leaf.pivot.x : leaf.pivot.y;
-			const bool  hingeHigh = (node != door3D && std::abs(pivot - high) < std::abs(pivot - low)) != Flipped(a_door->GetFormID());
+			const bool  hingeHigh = leaf.hingeHigh != Flipped(a_door->GetFormID());
 			const float hingeEnd = hingeHigh ? high : low;
 			const float freeEnd = hingeHigh ? low : high;
 			const float thinMiddle = wideX ? 0.5f * (leaf.box.min.y + leaf.box.max.y) : 0.5f * (leaf.box.min.x + leaf.box.max.x);
@@ -1541,68 +1727,85 @@ namespace Portal::Doors
 
 	void MatchHinges(const Manager::Active& a_portal)
 	{
-		{
-			std::scoped_lock lock(geometryLock);
-			const auto       compared = [&](const HingePair& a_pair) {
-                return (a_pair.key == a_portal.sourceDoor && a_pair.other == a_portal.linkedDoor) ||
-				       (a_pair.key == a_portal.linkedDoor && a_pair.other == a_portal.sourceDoor);
-			};
-			if (std::ranges::any_of(hingePairs, compared)) {
-				return;
-			}
+		auto* source = RE::TESForm::LookupByID<RE::TESObjectREFR>(a_portal.sourceDoor);
+		auto* linked = RE::TESForm::LookupByID<RE::TESObjectREFR>(a_portal.linkedDoor);
+		if (!source || !source->Get3D() || !linked || !linked->Get3D()) {
+			return;  // a door still loading
 		}
-		const auto mapping = TryCompute(a_portal);
-		if (!mapping) {
-			return;  // a door still loading: compared once both are there
-		}
-		auto* source = Door(a_portal.sourceDoor);
-		auto* linked = Door(a_portal.linkedDoor);
-		struct Ends
-		{
-			RE::NiPoint3 hinge, freeEnd;  // in the door's cell's own coordinates, as the mesh has them
-		};
-		// A single animated leaf's ends (as Swing finds the hinge, unflipped). Double doors hinge on
-		// both jambs from either side, and an unanimated door's hinge is only a guess: left as they are.
-		const auto endsOf = [](RE::TESObjectREFR* a_door) -> std::optional<Ends> {
-			std::scoped_lock lock(geometryLock);
-			const auto&      geometry = GeometryOf(a_door);
-			if (geometry.leaves.size() != 1 || geometry.leaves.front().node.get() == a_door->Get3D()) {
-				return std::nullopt;
-			}
-			const auto& leaf = geometry.leaves.front();
-			const bool  wideX = !geometry.thinX;
-			const float low = wideX ? leaf.box.min.x : leaf.box.min.y;
-			const float high = wideX ? leaf.box.max.x : leaf.box.max.y;
-			const float pivot = wideX ? leaf.pivot.x : leaf.pivot.y;
-			const bool  hingeHigh = std::abs(pivot - high) < std::abs(pivot - low);
-			const float thinMiddle = wideX ? 0.5f * (leaf.box.min.y + leaf.box.max.y) : 0.5f * (leaf.box.min.x + leaf.box.max.x);
-			const auto  at = [&](float a_along) { return wideX ? RE::NiPoint3{ a_along, thinMiddle, 0.0f } : RE::NiPoint3{ thinMiddle, a_along, 0.0f }; };
-			const auto  frame = DoorFrame(a_door);
-			return Ends{ frame * at(hingeHigh ? high : low), frame * at(hingeHigh ? low : high) };
-		};
-		const auto here = endsOf(source);
-		const auto there = endsOf(linked);
-		// The pair's correction door (the outdoor one) keeps its hinge; the other swings around its
-		// other end (Flipped). Seen crossing, the door drawn changes to the other side's: hinged on
-		// the other jamb, its leaf jumped across the doorway in the middle of its swing.
-		const auto key = CorrectionDoor(source, linked)->GetFormID();
-		const auto other = key == a_portal.sourceDoor ? a_portal.linkedDoor : a_portal.sourceDoor;
-		bool       opposite = false;
-		if (here && there) {
-			// The far door's hinge, brought over the doorway: at this door's hinge end, or its free end.
-			const auto flat = [](const RE::NiPoint3& a_v) { return RE::NiPoint3{ a_v.x, a_v.y, 0.0f }.Length(); };
-			const auto thereHinge = mapping->toLinked.Invert() * there->hinge;
-			const float toHinge = flat(thereHinge - here->hinge);
-			const float toFree = flat(thereHinge - here->freeEnd);
-			const float width = flat(here->freeEnd - here->hinge);
-			// Not where the two doorways don't line up well enough to tell.
-			opposite = toFree < toHinge && toHinge - toFree >= 0.25f * width;
-		}
+		Compare(source, source->Get3D(), linked, linked->Get3D());
+		Mirror(source, source->Get3D());
+		Mirror(linked, linked->Get3D());
+	}
+
+	std::size_t MirroredDoors()
+	{
 		std::scoped_lock lock(geometryLock);
-		hingePairs.push_back({ key, other, opposite });
-		if (opposite) {
-			logger::info("portal: door {:08X} hinges on the other jamb from {:08X}: one of them swung around its other end", other, key);
+		return mirroredDoors.size();
+	}
+
+	RE::NiPointer<RE::TESObjectREFR> DoorwayTo(RE::TESObjectREFR* a_door)
+	{
+		auto* base = a_door->GetBaseObject()->As<RE::TESObjectDOOR>();
+		// A marker door is no doorway: unseen, used by scripts (Riften's prison marker, which takes
+		// an arrested player to the jail). Its portal stood in the open street, next to the keep.
+		if (base->IsMarker()) {
+			return nullptr;
 		}
+		// Nor is an automatic door (a cave mouth): nobody uses it, the engine sends the player
+		// through from a distance (ENGINE.md, Doors). Taken for a seamless door, its activation
+		// was swallowed as a use, and the Mist menu the engine had opened for the trip stayed open
+		// over the HUD and every other menu.
+		if (base->flags.any(RE::TESObjectDOOR::Flag::kAutomatic)) {
+			return nullptr;
+		}
+		auto* teleport = a_door->extraList.GetByType<RE::ExtraTeleport>();
+		auto  linked = teleport && teleport->teleportData ? teleport->teleportData->linkedDoor.get() : nullptr;
+		if (!linked) {
+			return nullptr;
+		}
+		// A door that leads one way only (its far door takes nobody back) has no marker to map the far
+		// doorway by. Left to the engine, as without the mod: every door pair after this is taken to
+		// have both markers.
+		auto* back = linked->extraList.GetByType<RE::ExtraTeleport>();
+		if (!back || !back->teleportData) {
+			return nullptr;
+		}
+		return linked;
+	}
+
+	namespace
+	{
+		// A reference's 3D as the engine has just built it (TESObjectREFR::Load3D), mostly on one of the
+		// threads loading them: nobody has seen it yet. Mirrored later, when its door opens (the far
+		// door is loaded by then), its handle jumped across the door in front of the player.
+		struct Clone3DHook
+		{
+			static RE::NiAVObject* Thunk(RE::TESObjectDOOR* a_base, RE::TESObjectREFR* a_door)
+			{
+				auto* root = func(a_base, a_door);
+				if (!root || !a_door || !Manager::Enabled()) {
+					return root;
+				}
+				const auto linked = DoorwayTo(a_door);
+				if (!linked || LiesFlat(a_door) || LiesFlat(linked.get()) || PortalOff(a_door->GetFormID()) || PortalOff(linked->GetFormID())) {
+					return root;
+				}
+				// Held by nobody yet (its count is 0): the first to let go of it here would delete it.
+				root->IncRefCount();
+				Compare(a_door, root, linked.get(), nullptr);
+				Mirror(a_door, root);
+				_InterlockedDecrement(reinterpret_cast<volatile long*>(&root->_refCount));
+				return root;
+			}
+			static inline REL::Relocation<decltype(Thunk)> func;
+		};
+	}
+
+	void InstallCloneHook()
+	{
+		REL::Relocation<std::uintptr_t> vtable{ RE::VTABLE_TESObjectDOOR[0] };
+		Hooks::RequireVfunc(vtable.address(), 0x4A, REL::RelocationID(17532, 17934), "portal: a door's 3D");
+		Hooks::RedirectVfunc(Clone3DHook::func, vtable.address(), 0x4A, Clone3DHook::Thunk);
 	}
 
 	namespace

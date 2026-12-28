@@ -24,6 +24,7 @@
 - No crash outdoors with No Grass In Objects when it extends the grass's range.
 - When another mod keeps the game from starting with Seamless Skyrim, the message says so and names that mod
   if it can, instead of reading as if your version of Skyrim weren't supported.
+- Seen from inside, a door no longer has its handle on the side of its hinges (most houses, the forts, Riften's shops).
 
 ## 0.19.0
 

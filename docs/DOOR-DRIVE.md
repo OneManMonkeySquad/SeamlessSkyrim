@@ -35,15 +35,22 @@ After walking through, the door drawn is the other side's door object. Many pair
 opposite jambs: both doors hinged on the right, each seen walking through it (the Sleeping Giant
 Inn, the Riverwood Trader). Crossing while the door stood open, its leaf jumped to the other jamb.
 
-`Doors::MatchHinges` (called from `OpenDoor` and `UpdateMerged`), once per pair: the linked door's
-hinge, mapped over the doorway, is compared with the source door's leaf. Where it lands at the free
-end, the door that isn't the pair's correction door (the outdoor one keeps its hinge) swings around
-its leaf's other end (`Swing` and `LeafEdges` read `Flipped`), and the log says so. Single animated
-leaves only: double doors hinge on both jambs from either side, and an unanimated door's hinge is a
-guess. The flipped leaf's hinge hardware swings with its free end, its handle sitting at the hinge:
-seen from indoors by default. The menu's "Hinged on the other side" (`HingeSwapped`,
-`[DoorHingeSwapped]`) turns every leaf of the pair around its other end, so the indoor door keeps
-its hinge and the outdoor one is the flipped one; it also corrects a hinge guessed wrong.
+So the door that isn't the pair's correction door (the outdoor one keeps its hinge) swings around its
+leaf's other end (`Swing` and `LeafEdges` read `Flipped`), and its leaf is mirrored (`Mirror`,
+`MirroredMesh`): turned around only, its handle sat at the hinge. 268 of the ~790 pairs of this load
+order are such pairs (read from the meshes and door references, 2026-12-28).
+
+- **Which pairs** (`Compare`, once per pair): both hinges on the same hand, seen from where one arrives
+  at each door. From the door models and references alone, since the far door mostly has no 3D yet.
+- **When:** as the door's 3D is built, on the loading thread (`Clone3DHook`), so nobody sees the handle
+  change sides. `MatchHinges` does the same as a pair opens, for doors loaded with the portals off
+  and for the menu's option.
+- **Where a hinge is** (`Measure`): the end the door's animation turns the leaf around. Not animated:
+  the end away from the handle, if one alone stands out of the panel (`FarmhouseDoor01`; the Unofficial
+  Patch gives most of those houses the animated `FarmhouseLDoor01`). Otherwise a guess, and such a
+  door is never mirrored; nor are double doors, which hinge on both jambs from either side.
+- The menu's "Hinged on the other side" (`HingeSwapped`, `[DoorHingeSwapped]`) turns the pair's hinge to
+  the other jamb, its doors mirrored or not to suit. A guessed hinge is only moved to the other end.
 
 ## Known gaps
 
