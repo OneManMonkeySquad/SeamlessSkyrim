@@ -735,8 +735,10 @@ the end. These were expensive to find. Add new ones in the same change that need
 - **An NPC whose way to a load door the player stands in bumps them along it:** it stops ~30
   units behind them and the player slides ~10 units towards the door over 3 s, with no input;
   then it steps back and comes again (the Frozen Hearth: 10 units in one run, 17 in another).
-- **Havok:** the engine steps only the current space's world (`*ID 400440`, in the jobs
-  ID 18870 / 18897), with `bhkWorld` vfunc 0x32 (arg 0).
+- **Havok:** the engine steps only the player's world, with `bhkWorld` vfunc 0x32 (arg 0; ID 77851
+  for both classes): outdoors in a job (ID 18870), indoors in TES::Update (ID 18889 + 0x79), where
+  that job doesn't run. ID 18897, the same code, has no caller.
+  - `**ID 400440` is the worldspace's world, indoors too: not "the one stepped".
   - Stepping a second world from the main thread, beside that job, corrupted memory: it is
     stepped in the same job, right after the engine's.
   - With Precision loaded, that froze the game; it is stepped at the end of the frame instead.
@@ -751,8 +753,10 @@ the end. These were expensive to find. Add new ones in the same change that need
     SkyrimSE.exe+B87474 (ID 62288), or `hkpWorld::addConstraint` (ID 61308) never returning. A
     graph's own world is at +0x238 (may be null). Locking it around the calls deadlocks with
     Precision, whose actor update holds a lock of its own while it waits for the world's. So a
-    step drives only the people of its own world (`DriveRagdollHook`); the reading back, which
-    makes the pose that is drawn and changes nothing in the world, stays in the engine's step for all.
+    step does only the people of its own world, the others wait for the end of the frame
+    (`DriveRagdollHook`).
+  - Driving and reading back belong together: read back without a drive since the last animation
+    update, the dead are drawn in their standing pose, hung from the lying body (legs in the air).
   - A worldspace's world (`bhkWorldM`) holds only what lies within its broadphase, ±73728 units
     around a centre (+0xC5B0, Havok units) that the engine moves along with the player for the
     world it steps (ID 19196 → ID 78632, which shifts only past a threshold, through ID 77837).

@@ -2079,23 +2079,23 @@ namespace Portal
 	{
 		using Step_t = void (*)(RE::bhkWorld*, std::uint32_t);
 
-		// The engine has one list of ragdolls to drive before a step, for people in every world, and
-		// a step of any world drives them all, holding that world's lock alone: fine with one world.
+		// The engine has one list of ragdolls to drive before a step and to read back after it, for
+		// people in every world, and a step of any world does them all, holding that world's lock
+		// alone: fine with one world.
 		// The people of a room were driven by the street's step while another thread changed the
 		// room's world: a crash or an endless loop in their constraints (Fort Snowhawk). Taking the
 		// room's lock there as well froze the game with Precision, which holds a lock of its own as it
-		// waits for the room's. So a step drives only the people of its own world; the others wait
-		// here for the step of theirs. The steps come one after another, so this needs no lock.
+		// waits for the room's. So a step does only the people of its own world; the others wait here
+		// for the end of the frame, when no job runs.
 		struct WaitingRagdoll
 		{
 			RE::BSTSmartPointer<RE::BShkbAnimationGraph> graph;
 			float                                        alpha;
 			float                                        timestep;
-			bool                                         driven;
 		};
 		std::vector<WaitingRagdoll> waitingRagdolls;
-		RE::bhkWorld*               steppedByUs = nullptr;
-		int                         drivenThisFrame = 0;  // for RemoteCell::drivenRagdolls
+		RE::bhkWorld*               steppedWorld = nullptr;
+		bool                        ourStep = false;
 
 		struct DriveRagdollHook
 		{
@@ -2103,71 +2103,78 @@ namespace Portal
 			{
 				// Without a world the engine's function does nothing.
 				auto* world = a_graph->physicsWorld;
-				if (!world || world == (steppedByUs ? steppedByUs : Havok::EngineStepped())) {
+				if (!world || world == steppedWorld) {
 					return func(a_graph, a_alpha, a_timestep, a_scratch);
 				}
 				// A step calls this once for each of its substeps.
 				if (std::ranges::find(waitingRagdolls, a_graph, [](const auto& a_waiting) { return a_waiting.graph.get(); }) == waitingRagdolls.end()) {
-					waitingRagdolls.push_back({ RE::BSTSmartPointer<RE::BShkbAnimationGraph>(a_graph), a_alpha, a_timestep, false });
+					waitingRagdolls.push_back({ RE::BSTSmartPointer<RE::BShkbAnimationGraph>(a_graph), a_alpha, a_timestep });
 				}
 			}
 			static inline REL::Relocation<decltype(Thunk)> func;
 		};
 
-		// What the engine gives each call to work in.
-		struct alignas(16) RagdollScratch
+		// Waits along with the drive: read back without one since their last animation, the dead of a
+		// street seen from indoors were drawn in their standing pose, hung from a lying body.
+		struct ReadRagdollHook
 		{
-			std::byte bytes[0x8000];
-		};
-
-		struct DriveRagdollsHook
-		{
-			static void Thunk(void* a_listener, float a_alpha, float a_timestep)
+			static void Thunk(RE::BShkbAnimationGraph* a_graph, void* a_scratch)
 			{
-				// Left from the last frame only in a loading screen, which has no end of frame.
-				if (!steppedByUs || steppedByUs == Havok::EngineStepped()) {
-					waitingRagdolls.clear();
-				}
-				func(a_listener, a_alpha, a_timestep);
-				if (!steppedByUs) {
-					return;
-				}
-				RagdollScratch scratch;
-				for (auto& waiting : waitingRagdolls) {
-					if (waiting.graph->physicsWorld == steppedByUs) {
-						DriveRagdollHook::func(waiting.graph.get(), a_alpha, a_timestep, &scratch);
-						waiting.driven = true;
-					}
+				auto* world = a_graph->physicsWorld;
+				if (!world || world == steppedWorld) {
+					func(a_graph, a_scratch);
 				}
 			}
 			static inline REL::Relocation<decltype(Thunk)> func;
 		};
 
-		// People whose world isn't stepped (a room nobody sees): their pose is read back from the
-		// ragdoll all the same, and a dead one never driven would stand. With no job running nobody
-		// holds Precision's lock.
-		void DriveUnsteppedRagdolls()
+		// The step itself, of the engine's and of ours: outdoors the engine steps in a job
+		// (ID 18870), indoors in TES::Update (ID 18889), and only the step is told the world.
+		// One for each class of world, a worldspace's and an interior's.
+		template <int kClass>
+		struct StepWorldHook
 		{
-			RagdollScratch scratch;
+			static void Thunk(RE::bhkWorld* a_world, std::uint32_t a_arg)
+			{
+				if (!ourStep) {
+					// Left from the last frame only in a loading screen, which has no end of frame.
+					waitingRagdolls.clear();
+					RemoteCell::engineStepped = a_world;
+				}
+				steppedWorld = a_world;
+				func(a_world, a_arg);
+				steppedWorld = nullptr;
+			}
+			static inline REL::Relocation<decltype(Thunk)> func;
+
+			static void Install(REL::VariantID a_vtable)
+			{
+				REL::Relocation<std::uintptr_t> vtable{ a_vtable };
+				Hooks::RequireVfunc(vtable.address(), 0x32, REL::RelocationID(76018, 77851), "portal: the physics step of a world");
+				Hooks::RedirectVfunc(func, vtable.address(), 0x32, Thunk);
+			}
+		};
+
+		void DriveWaitingRagdolls()
+		{
+			// What the engine gives each call to work in.
+			alignas(16) std::byte scratch[0x8000];
 			for (auto& waiting : waitingRagdolls) {
 				if (auto* world = waiting.graph->physicsWorld) {
 					RE::BSWriteLockGuard lock(world->worldLock);
-					DriveRagdollHook::func(waiting.graph.get(), waiting.alpha, waiting.timestep, &scratch);
+					DriveRagdollHook::func(waiting.graph.get(), waiting.alpha, waiting.timestep, scratch);
+					ReadRagdollHook::func(waiting.graph.get(), scratch);
 				}
 			}
-			RemoteCell::unsteppedRagdolls = static_cast<int>(waitingRagdolls.size());
-			RemoteCell::drivenRagdolls = std::exchange(drivenThisFrame, 0);
+			RemoteCell::drivenRagdolls = static_cast<int>(waitingRagdolls.size());
 			waitingRagdolls.clear();
 		}
 
 		void Step(RE::bhkWorld* a_world, std::uint32_t a_arg)
 		{
-			steppedByUs = a_world;
 			// bhkWorld vfunc 0x32 = per-frame step (the only reader of the world's active flag).
 			const auto* vtable = *reinterpret_cast<const std::uintptr_t* const*>(a_world);
 			reinterpret_cast<Step_t>(vtable[0x32])(a_world, a_arg);
-			steppedByUs = nullptr;
-			drivenThisFrame += static_cast<int>(std::erase_if(waitingRagdolls, [](const auto& a_waiting) { return a_waiting.driven; }));
 		}
 
 		// A worldspace's Havok world only holds what lies within its broadphase, ±73728 units around a
@@ -2202,7 +2209,9 @@ namespace Portal
 					if (!cell->IsInteriorCell()) {
 						Recenter(world, cell);
 					}
+					ourStep = true;
 					Step(world, 0);
+					ourStep = false;
 					done.push_back(world);
 				}
 			}
@@ -2213,12 +2222,12 @@ namespace Portal
 		}
 	}
 
-	// The engine steps only the current space's world, in a job (ID 18870 / 18897: *ID 400440,
-	// vfunc 0x32). Stepping the remote cell's world from the player update instead ran it
-	// alongside that job; Havok isn't built for two worlds stepping at once, and as soon as
-	// clutter in a freshly loaded cell was actually simulated (settling buckets and tankards),
-	// memory got corrupted and the portal pass drew render passes that had been freed. Stepping
-	// it right after the engine's world, in the same job, keeps the steps serialized.
+	// Outdoors the engine steps the player's world in a job (ID 18870; indoors that job doesn't run,
+	// and nothing steps a room from here). Stepping the remote cell's world from the player update
+	// instead ran it alongside that job; Havok isn't built for two worlds stepping at once, and as
+	// soon as clutter in a freshly loaded cell was actually simulated (settling buckets and
+	// tankards), memory got corrupted and the portal pass drew render passes that had been freed.
+	// Stepping it right after the engine's world, in the same job, keeps the steps serialized.
 	struct StepHook
 	{
 		static void Thunk(RE::bhkWorld* a_world, std::uint32_t a_arg)
@@ -2452,7 +2461,7 @@ namespace Portal
 		// has stepped it this frame.
 		auto*            here = RE::PlayerCharacter::GetSingleton()->GetParentCell();
 		const int        worlds = StepAll(here ? here->GetbhkWorld() : nullptr, false);
-		DriveUnsteppedRagdolls();
+		DriveWaitingRagdolls();
 		const float      ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - started).count();
 		if (ms > 4.0f) {
 			logger::info("portal: stepping {} remote world(s) took {:.1f} ms", worlds, ms);
@@ -2468,9 +2477,13 @@ namespace Portal
 			Hooks::RequireCall(site.address(), REL::RelocationID(62621, 63562), "portal: a ragdoll driven before the physics step");
 			Hooks::RedirectCall(DriveRagdollHook::func, site.address(), DriveRagdollHook::Thunk);
 		}
-		REL::Relocation<std::uintptr_t> listener{ RE::VTABLE___GraphPhysicsStepListener[0] };
-		Hooks::RequireVfunc(listener.address(), 1, REL::RelocationID(62848, 63551), "portal: the ragdolls driven before the physics step");
-		Hooks::RedirectVfunc(DriveRagdollsHook::func, listener.address(), 1, DriveRagdollsHook::Thunk);
+		for (const auto offset : { REL::Relocate(0x7D, 0x6D), REL::Relocate(0xDE, 0xBE) }) {
+			REL::Relocation<std::uintptr_t> site{ REL::RelocationID(62829, 63552), offset };
+			Hooks::RequireCall(site.address(), REL::RelocationID(62622, 63563), "portal: a ragdoll read back after the physics step");
+			Hooks::RedirectCall(ReadRagdollHook::func, site.address(), ReadRagdollHook::Thunk);
+		}
+		StepWorldHook<0>::Install(RE::VTABLE_bhkWorld[0]);
+		StepWorldHook<1>::Install(RE::VTABLE_bhkWorldM[0]);
 		// Only where a room's world is stepped in the engine's job. Stepped at the end of the frame
 		// (with Precision loaded) the hook did nothing, and its site is one other physics mods patch:
 		// a game with Precision stopped at startup over code it never needed.
@@ -3164,7 +3177,6 @@ namespace Portal
 			 }() },
 			{ "steppedFrames", steppedFrames.load() },
 			{ "ragdollsDriven", drivenRagdolls.load() },
-			{ "ragdollsUnstepped", unsteppedRagdolls.load() },
 			{ "actors", actors },
 		};
 	}
