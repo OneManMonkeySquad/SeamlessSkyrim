@@ -70,6 +70,16 @@ stand-in (`UpdateStandIns`), the portal (`OpenDoor`), the merged room (`UpdateMe
 `LetGoOf` keeps it 3 s for the next. The door walked out of is hidden until its portal is ready
 (`Travel`'s `SetArrivalDoorOpen`).
 
+## NPCs through a doorway (`NpcTravel`, `DoorLanes`)
+
+The engine moves an NPC from in front of the door to the marker behind it. `NpcTravel` puts them
+back where they stood and walks them through in a straight line. Everyone's path leads to the
+door's one marker, so `DoorLanes` moves the path's two places at the door sideways: one lane per 10
+units of the doorway's width, 45 units clear of its frame, where the navmesh has ground on both
+sides; which one goes by the NPC's handle. Whiterun's gate has 33 lanes (±160 units), a house door
+3 (±10). Others on their way through an open doorway aren't taken along by the first one
+(`TakeAlongHook`).
+
 ## Sight through a doorway (`Sight`)
 
 Through a doorway whose space is merged and whose door stands open, actors detect each other:

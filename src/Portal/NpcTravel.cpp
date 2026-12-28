@@ -1,5 +1,6 @@
 #include "Portal/NpcTravel.h"
 
+#include "Portal/DoorLanes.h"
 #include "Portal/DoorPair.h"
 #include "Portal/DoorUse.h"
 #include "Portal/RemoteCell.h"
@@ -25,6 +26,20 @@ namespace
 				Portal::DoorUse::NoteActorUse(a_door->GetFormID());
 			}
 			return func(a_process, a_actor, a_action, a_object, a_door);
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+
+	// One NPC going through a load door takes everyone along whose path leads through it and who is
+	// within 250 units: behind a loading screen nobody sees them skip the way. Through an open
+	// doorway each walks up to it, instead of two or three setting off across it at once.
+	struct TakeAlongHook
+	{
+		static void Thunk(RE::ProcessLists* a_lists, RE::TESObjectREFR* a_door)
+		{
+			if (!Portal::DoorUse::StandsOpen(a_door->GetFormID())) {
+				func(a_lists, a_door);
+			}
 		}
 		static inline REL::Relocation<decltype(Thunk)> func;
 	};
@@ -89,8 +104,14 @@ namespace
 	// Only NPCs that were at the door count: anything else that changes space (a script moving
 	// someone, a follower catching up) is none of our business.
 	constexpr float kDoorRange = 200.0f;
-	// And those sent through a door this frame (Sight), at a wide one from farther off its middle:
-	// they appeared behind it.
+	// To the opening, not to its middle: a city gate's is as high above the ground as this range, and
+	// nobody was ever walked through one, only put on the marker behind it.
+	float DistanceToOpening(const Portal::Doors::Mapping& a_mapping, const RE::NiPoint3& a_source)
+	{
+		const auto at = Portal::Doors::Locate(a_mapping, a_source);
+		return RE::NiPoint3{ at.depth, at.side - std::clamp(at.side, -a_mapping.halfWidth, a_mapping.halfWidth), at.up - std::clamp(at.up, 0.0f, 2.0f * a_mapping.halfHeight) }.Length();
+	}
+	// And those sent through a door this frame (Sight), from farther off: they appeared behind it.
 	std::vector<RE::FormID> expected;
 
 	// An NPC using a load door stops a good metre in front of it, reaches for the door, and is put
@@ -362,6 +383,10 @@ namespace Portal::NpcTravel
 		REL::Relocation<std::uintptr_t> site{ REL::RelocationID(36854, 37878), REL::Relocate(0x1A3, 0x1AA) };
 		Hooks::RequireCall(site.address(), REL::RelocationID(38289, 39255), "npc travel: door idle");
 		Hooks::RedirectCall(DoorIdleHook::func, site.address(), DoorIdleHook::Thunk);
+		// TESObjectDOOR::HandleOpen, its call for the others on their way through the door.
+		REL::Relocation<std::uintptr_t> others{ REL::RelocationID(17525, 17926), 0x122 };
+		Hooks::RequireCall(others.address(), REL::RelocationID(40398, 41412), "npc travel: the others at a door");
+		Hooks::RedirectCall(TakeAlongHook::func, others.address(), TakeAlongHook::Thunk);
 	}
 
 	bool Walking(RE::Actor* a_actor) { return ::Walking(a_actor); }
@@ -412,6 +437,8 @@ namespace Portal::NpcTravel
 
 	void Reset()
 	{
+		DoorLanes::Begin();
+		DoorLanes::End();
 		UpdateWalks();
 		UpdateVisible();
 		lastFrame.clear();
@@ -450,6 +477,11 @@ namespace Portal::NpcTravel
 				doors.push_back(doorway.pair.sourceDoor | (static_cast<std::uint64_t>(doorway.pair.linkedDoor) << 32));
 			}
 		}
+		DoorLanes::Begin();
+		for (const auto& [doorway, mapping] : sides) {
+			DoorLanes::Add(doorway->pair, mapping, doorway->cells);
+		}
+		DoorLanes::End();
 		std::ranges::sort(doors);
 		if (std::exchange(lastFrameDoors, doors) != doors) {
 			lastFrame.clear();
@@ -476,11 +508,9 @@ namespace Portal::NpcTravel
 			if (through != sides.end()) {
 				const auto& old = before->second;
 				const auto& mapping = through->mapping;
-				const auto  linkedCenter = mapping.toLinked * mapping.sourceCenter;
 				const auto  toSource = mapping.toLinked.Invert();
 				const bool  wentIn = !old.space;  // from the player's space into the one behind the door
-				const auto& door = wentIn ? mapping.sourceCenter : linkedCenter;
-				if (old.position.GetDistance(door) < kDoorRange || std::ranges::find(expected, actor->GetFormID()) != expected.end()) {
+				if (DistanceToOpening(mapping, wentIn ? old.position : toSource * old.position) < kDoorRange || std::ranges::find(expected, actor->GetFormID()) != expected.end()) {
 					// DoorIdleHook keeps the usual reach for the door from starting; one started some
 					// other way (not every NPC came in through that handler: Jon Battle-Born, following
 					// Carlotta in, didn't) would play on through the walk below. Not with a weapon out:
@@ -492,11 +522,12 @@ namespace Portal::NpcTravel
 					// The engine's own transition has already put the actor at the door's marker on the
 					// new side; it is moved back to where it stood in front of the door (mapped through
 					// the pair) and walked from there to that marker, so it doesn't jump in the picture.
-					// The walk ends on the marker because that is where the AI's path through the door
-					// goes on from: ended a step past the door plane instead, short of the marker, the
+					// The walk ends level with the marker because that is where the AI's path through the
+					// door goes on from, on the lane it came in on (DoorLanes): ended a step past the
+					// door plane instead, short of the marker, the
 					// NPC stood there for one and a half seconds before its AI walked it on.
-					const auto  marker = actor->GetPosition();
-					auto        start = wentIn ? mapping.toLinked * old.position : toSource * old.position;
+					auto       start = wentIn ? mapping.toLinked * old.position : toSource * old.position;
+					const auto marker = DoorLanes::Exit(through->doorway->pair.sourceDoor, wentIn, start, actor->GetPosition());
 					const auto  depthOf = [&](const RE::NiPoint3& a_source) {  // > 0: remote side
                         const auto offset = a_source - mapping.sourceCenter;
                         return offset.x * mapping.inward.x + offset.y * mapping.inward.y;
@@ -632,6 +663,6 @@ namespace Portal::NpcTravel
 
 	json Status()
 	{
-		return { { "tracked", lastFrame.size() }, { "carried", carried }, { "last", lastCarried }, { "withoutGround", heldNow }, { "keptOnGround", heldEver } };
+		return { { "tracked", lastFrame.size() }, { "carried", carried }, { "last", lastCarried }, { "withoutGround", heldNow }, { "keptOnGround", heldEver }, { "lanes", DoorLanes::Status() } };
 	}
 }

@@ -2,6 +2,7 @@
 #include "Bridge/Bridge.h"
 #include "Bridge/FrameHooks.h"
 #include "OtherMods.h"
+#include "Portal/DoorLanes.h"
 #include "Portal/DoorPair.h"
 #include "Portal/NpcTravel.h"
 #include "Portal/PortalManager.h"
@@ -31,6 +32,7 @@ namespace
 			Portal::Manager::Install();
 			if (Portal::Manager::HooksInstalled()) {
 				Portal::NpcTravel::Install();
+				Portal::DoorLanes::Install();
 			}
 			UI::Menu::Register();
 			OtherMods::Warn();

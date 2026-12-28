@@ -101,6 +101,7 @@ goes into `issues/<name>.md`, linked from the line.
 
 - Enemies through doorways (`Sight`, `Ranged`, the beam's pick): on SE 1.5.97, AE 1.6.353 and 1.6.1170 hook sites and entries read off (`sepair.py`), of which run: a bandit through Pinewatch's door both ways on 1.6.1170; the beam's pick is hooked by its vtable slot 0xB7, taken as the same there
 - Followers through doorways, and the street's people walking on while the player is indoors (`Havok::Active`): run on AE 1.7.104, 1.6.1170 and SE 1.5.97; 1.6.353 read off
+- NPCs spread over a doorway's width (`DoorLanes`, `TakeAlongHook`): run on AE 1.7.104 only (Whiterun's gate, house doors, Fort Greymoor); on the other versions the entry, the call site and the request's handle read off. The navmesh is read on the main thread while path jobs may read it too
 - `ShotTravel`: on SE 1.5.97, AE 1.6.1170 and 1.6.353 the hooked entry's bytes and the called functions read off the dumped images
 - `ItemTravel`'s engine calls (IDs 40555, 19411, 60849 and their SE ids) were run on AE 1.7.104 only
 - Enemies searching and moving at a doorway (`SearchHook`, `SearchedHook`, `CoverHook`, `ArmsLength`'s ranges, the followers' `MoveTo_Impl`, `GoalSpaceHook`, `KeepArea`'s area): run on AE 1.7.104 only, the other versions' entries and offsets read off

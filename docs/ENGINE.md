@@ -706,10 +706,19 @@ the end. These were expensive to find. Add new ones in the same change that need
 - **AI after being moved:** an NPC held on a path of our own for a second (`SetPosition` every
   frame) stood 1-2 s at the end before its AI walked on; `EvaluatePackage(true, false)` then gets
   it going within ~0.1 s, except now and then the first one after a load.
-- **NPCs through a load door:** one following close behind another is moved through without
-  `MovementMessageActivateDoor`'s idle call (the door idle hook doesn't see it), sometimes from
-  more than 200 units in front of the door. After the move the AI's path goes on from the door's
-  marker.
+- **NPCs through a load door:** an NPC uses it ~64 units before its place in front of the door
+  (`MovementMessageActivateDoor`, ID 37878). `TESObjectDOOR::HandleOpen` (ID 17926 + 0x122) then
+  calls ID 41412: everyone in high process within 250 units whose path leads through the same door
+  uses it too, at their next update (ID 39408, without the idle call the door idle hook sees). After
+  the move the AI's path goes on from the door's marker.
+- **A path through load doors** is worked out in two steps (`BSPathBuilder::Build`, ID 91713,
+  SE 89237, on a job thread): first the nodes from door to door
+  (`BSPathingSolution::virtualPathingNodes`, made in ID 91717, SE 89241), then the way between them
+  on the navmesh. A door is two nodes, its two teleport markers (`PathingDoor`, vtable 204321, SE
+  254921, slots 10 and 11), whatever its width: everyone walks to the one point. A node moved
+  between the two steps is walked to instead; it has to stay on the same navmesh, which the node
+  names. Who asks: the handle at +0x10 of the request's `actorAttributes.lockData`
+  (`PathingLockData`).
 - **An NPC whose way to a load door the player stands in bumps them along it:** it stops ~30
   units behind them and the player slides ~10 units towards the door over 3 s, with no input;
   then it steps back and comes again (the Frozen Hearth: 10 units in one run, 17 in another).
