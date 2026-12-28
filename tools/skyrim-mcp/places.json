@@ -109,6 +109,17 @@
       -3370.164794921875
     ]
   },
+  "fort-snowhawk-inside-looking-out": {
+    "cell": "FortSnowhawk01",
+    "headingDeg": 90.0,
+    "interior": true,
+    "note": "Fort Snowhawk, 8 units inside the front door (00056660 -> 00057FBC; bridge doors {force: 1}), looking out at the yard's land. The inside door is 1.25 times the outside one. Community Shaders 2.1.5: the snow must end below the archery targets, as outside. Was: it lay spread to the left of them, the ground's texture not scaled with the street.",
+    "pos": [
+      1843.5,
+      65.18,
+      -310.5
+    ]
+  },
   "greymoor-fort-before-prison-door": {
     "cell": "FortGreymoor01",
     "headingDeg": 0.0,
