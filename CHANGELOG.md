@@ -10,6 +10,12 @@
 - No crash when a spell such as Firebolt flies through an open doorway indoors.
 - **No plain grey ground outside when you look out through a doorway**, and no blurred ground for the
   first moments after you walk out (Community Shaders 2).
+- **Shorter wait at a building's door when its inside hasn't loaded yet**, and the door swings open as it
+  loads, instead of standing open with you stuck in front of it.
+- Twice as many buildings load ahead of you, first those you walk towards (`iPreloadedRooms`).
+- The building right next to where a loading screen ends is loaded with it; the screen can take a little
+  longer there.
+- No freeze of about 150 ms as you come near a large building such as Dragonsreach.
 - Shorter hitch when you walk through a door or a city gate.
 - No 30 ms hitch as you walk on into a city from its gate.
 - No crash outdoors with No Grass In Objects when it extends the grass's range.

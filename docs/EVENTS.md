@@ -34,7 +34,7 @@ are in high process: everything in it happens with the player elsewhere.
   space comes up behind its door.
 - 3D loaded alone, earlier still and for rooms never looked into: a room behind a nearby door,
   shut or not, is read into memory beforehand (`Preload`, the engine's own
-  `bPreloadLinkedInteriors` path), up to `uInterior Cell Buffer` - 1 rooms. Not attached: no
+  `bPreloadLinkedInteriors` path), `[Portals] iPreloadedRooms` of them. Not attached: no
   `OnCellAttach`, nothing runs in it. Pushed out of the buffer it unloads (`OnUnload`).
 - Packages, scenes, trigger boxes, furniture, activation by NPCs: as they happen in there. None
   is repeated when the player arrives.

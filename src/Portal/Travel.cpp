@@ -516,7 +516,7 @@ namespace
 				return false;
 			}
 			if (*loadScreenUp) {
-				Portal::Manager::LoadGateInLoadScreen(WaitForLoads);
+				Portal::Manager::LoadNearestInLoadScreen(WaitForLoads);
 			}
 			return func(a_show, a_arg2, a_arg3, a_arg4);
 		}
@@ -528,7 +528,7 @@ namespace
 	{
 		static bool Thunk(bool a_show, void* a_arg2, bool a_arg3, bool a_arg4)
 		{
-			Portal::Manager::LoadGateInLoadScreen(WaitForLoads);
+			Portal::Manager::LoadNearestInLoadScreen(WaitForLoads);
 			return func(a_show, a_arg2, a_arg3, a_arg4);
 		}
 		static inline REL::Relocation<decltype(Thunk)> func;

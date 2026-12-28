@@ -19,14 +19,23 @@ Crossing is the engine's own door teleport without its loading screen (2). A doo
 open before the space behind it is there to walk into (a stand-in) is taken the engine's way, with
 its loading screen, when the player walks into it (`WalkIntoStandIns`); its door stays solid until
 then, or the player walked on into whatever stands behind it in their own space. Whose space is
-attached and still loading (a shop's first load: ~3 s), the player is held short of the doorway
-instead, as at a city gate, for up to 8 s: let in, they stood against the wooden panel behind
+on its way (`RoomComing`: being read, or attached and still loading), the player is held short of the
+doorway instead, as at a city gate, for up to 8 s: let in, they stood against the wooden panel behind
 Belethor's door, the camera past the doorway's picture showing that panel until the room came.
+A door the player used opens only a gap meanwhile, wider as its room loads (`AjarAmount`): swung open
+at once, it was an open doorway with an invisible wall in it. One that opens away from the player
+stays shut instead (`ShutUntilLoaded`: its leaf would swing behind the doorway's picture). Doors that
+always stand open still have the wall.
 
 The rooms behind the nearest doors, shut ones too, are read into memory beforehand and neither
 drawn nor simulated (`Preload`, `[Portals] bPreloadRooms`; ENGINE.md, Preloading): as many as the
-engine's buffer of recent interiors holds beside the player's own and one spare
-(`uInterior Cell Buffer:General`, 3: two rooms outdoors, one indoors). Streets aren't read ahead.
+engine's buffer of recent interiors holds beside the player's own and one spare. The buffer is made
+longer for it at startup (`iPreloadedRooms`, 4; the engine's own length is 3). First those behind the
+doors walked towards, then those looked at (`ReadRank`). A room not read when the player comes to its
+door is attached unread and loads there. Dropped: reading it first with the cell loader, ahead of the
+others. No sooner there, and hung whole in one frame (Dragonsreach: 50-70 ms), where the attach spreads
+the work (up to 34 ms). Streets aren't read ahead. The room behind a door within reach of where a loading screen ends is loaded under it
+(`LoadNearestInLoadScreen`), as a city gate's other side is.
 
 A door opens when it is used (the player, or an NPC reaching for it on its way through) and
 shuts 5 s after nobody stands in it; city gates and the doors set to stand open always stand

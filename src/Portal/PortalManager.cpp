@@ -38,6 +38,7 @@
 #include "Render/Backend.h"
 #include "Render/DoorwayPlanes.h"
 #include "Render/ShaderData.h"
+#include "Tune.h"
 
 #include <Windows.h>
 
@@ -400,6 +401,25 @@ namespace
 		return Reach(a_origin, a_door, a_linked) - kHeadingNudge * heading.Dot(to) / std::max(to.Length(), 1.0f);
 	}
 
+	// What the rooms read ahead are ordered by (Preload): the distance, much less for a door the player
+	// walks towards and somewhat less for one they look at. Reading a room ahead swaps nothing in view,
+	// so the direction counts for far more than in Rank.
+	float ReadRank(RE::PlayerCharacter* a_player, RE::TESObjectREFR* a_door, const RE::TESObjectCELL* a_room)
+	{
+		constexpr float kWalkedTowards = 0.4f;
+		// With kRead: turning on the spot between two doors equally far doesn't have the room behind one
+		// thrown out for the other's, and back.
+		constexpr float kLookedAt = 0.2f;
+		constexpr float kRead = 0.67f;
+		auto            to = a_door->GetPosition() - a_player->GetPosition();
+		const float     distance = to.Length();
+		to.z = 0.0f;
+		to = to / std::max(to.Length(), 1.0f);
+		const float yaw = a_player->GetAngleZ();
+		const auto  look = RE::NiPoint3{ std::sin(yaw), std::cos(yaw), 0.0f };
+		return distance * (1.0f - kWalkedTowards * heading.Dot(to)) * (1.0f - kLookedAt * look.Dot(to)) * (Portal::Preload::InMemory(a_room) ? kRead : 1.0f);
+	}
+
 	// Load doors into another space: outside -> interior, interior -> outside or another interior,
 	// and from one worldspace into another (a walled city's gate). Exterior doors within one
 	// worldspace aren't portals: both ends are in the scene already.
@@ -488,9 +508,10 @@ namespace
 	{
 		RE::FormID cell;
 		float      distance;
-		float      rank;    // see Rank
-		RE::FormID door;    // the nearest door into it, in the player's space
-		RE::FormID linked;  // its other end, in the cell
+		float      rank;      // see Rank
+		float      readRank;  // see ReadRank
+		RE::FormID door;      // the nearest door into it, in the player's space
+		RE::FormID linked;    // its other end, in the cell
 	};
 	std::vector<WarmTarget> warmTargets;
 
@@ -585,11 +606,13 @@ namespace
 				// the door it is shown through is the nearer one. Taken by rank as well, the door
 				// changed as the player turned on the spot, to one out of reach, and the room's open
 				// doorway in front of them went shut.
-				const auto room = std::ranges::find(warmTargets, door.cell->GetFormID(), &WarmTarget::cell);
+				const auto  room = std::ranges::find(warmTargets, door.cell->GetFormID(), &WarmTarget::cell);
+				const float readRank = ReadRank(a_player, door.door, door.cell);
 				if (room == warmTargets.end()) {
-					warmTargets.push_back({ door.cell->GetFormID(), door.distance, door.rank, door.door->GetFormID(), door.linked->GetFormID() });
+					warmTargets.push_back({ door.cell->GetFormID(), door.distance, door.rank, readRank, door.door->GetFormID(), door.linked->GetFormID() });
 				} else {
 					room->rank = std::min(room->rank, door.rank);
+					room->readRank = std::min(room->readRank, readRank);
 					if (door.distance < room->distance) {
 						room->distance = door.distance;
 						room->door = door.door->GetFormID();
@@ -1204,6 +1227,7 @@ namespace
 	// its doorway shows a blurred picture of what was last seen through it (DoorwaySnapshot), or a
 	// plain colour, until the real space takes over and the picture fades out. The door's collision
 	// stays: there is nothing to walk into yet. A city gate shows its picture too (StandInSwinging).
+	// A door the player used opens only a gap at first, as far as its room has loaded (AjarAmount).
 	struct DoorwayStandIn
 	{
 		RE::FormID               linked = 0;
@@ -1250,6 +1274,28 @@ namespace
 	}
 
 	constexpr float                                kStandInFadeSeconds = 0.4f;
+
+	bool UsedByPlayer(RE::FormID a_door);
+
+	// a_door, of the player's space, was opened by them, and its room is still loading. Not a door
+	// that stands open, nor one an NPC opened: seen from afar, those are open already.
+	bool Ajar(RE::FormID a_door)
+	{
+		const auto it = standIns.find(a_door);
+		return it != standIns.end() && !it->second.handedOver && !it->second.gate && UsedByPlayer(a_door);
+	}
+
+	// How far such a door is open. Swung open at once, its doorway was one the player couldn't walk
+	// through, held in front of it by nothing they could see. Now it is a door still opening, and the
+	// room's own takes it on from there. At least a gap, or the door didn't answer to its use.
+	const Tune::Number kAjarAtFirst{ "door.ajarAtFirst", 0.06f };
+	const Tune::Number kAjarLoaded{ "door.ajarLoaded", 0.35f };
+
+	float AjarAmount(RE::FormID a_linked)
+	{
+		const auto portal = GetActive();
+		return std::lerp(kAjarAtFirst, kAjarLoaded, portal && portal->linkedDoor == a_linked ? remote.Progress() : 0.0f);
+	}
 
 	// The doors that may stand open, found a few times a second: the references around the player
 	// within kStandInReach, the doors set to stand open always and those used, wherever they are.
@@ -1326,6 +1372,17 @@ namespace
 		if (a_standIn.swinging && a_standIn.swinging != a_door && a_standIn.swinging != openDoorSwung) {
 			Portal::Doors::Unswing(a_standIn.swinging);
 		}
+	}
+
+	// A door the player used stays shut until its room is there, and has no stand-in: it opens away from
+	// them, behind the picture in its doorway, which would show the whole doorway open (AjarAmount's
+	// gap is one towards the player). Not one still open, let go of a moment ago.
+	bool ShutUntilLoaded(RE::TESObjectREFR* a_door, const StandInDoor& a_pair)
+	{
+		const auto id = a_door->GetFormID();
+		const bool outdoors = Outdoors(a_door);
+		return !(outdoors && a_pair.outdoors) && UsedByPlayer(id) && !StandsOpen(a_door, a_pair.linked, a_pair.outdoors) && !letGo.contains(id) &&
+		       Portal::Doors::SwingingDoor(id, outdoors, a_pair.linked, a_pair.outdoors) == a_pair.linked;
 	}
 
 	void DropStandIns()
@@ -1405,7 +1462,7 @@ namespace
 			auto* door = Lookup(candidate.door);
 			// Not a door the portal holds open itself (swinging shut after its space was let go).
 			if (standIns.contains(candidate.door) || !door || !door->Get3D() || real(candidate.door) || (openDoor.door == candidate.door && openDoorSwing > 0.0f) ||
-				!Wanted(door, candidate.linked, candidate.outdoors)) {
+				!Wanted(door, candidate.linked, candidate.outdoors) || ShutUntilLoaded(door, candidate)) {
 				continue;
 			}
 			auto& standIn = standIns[candidate.door];
@@ -1468,9 +1525,13 @@ namespace
 				++it;
 				continue;
 			}
+			const float before = standIn.swing;
 			standIn.swing = SwingStep(door, standIn.swing, standIn.opening, Wanted(door, standIn.linked, standIn.outdoors), a_delta);
 			if (StandsOpen(door, standIn.linked, standIn.outdoors)) {
 				standIn.swing = 1.0f;
+			} else if (standIn.opening && Ajar(id)) {
+				// Never back: open already (an NPC's use, or let go of open), it stays so.
+				standIn.swing = std::min(standIn.swing, std::max(before, DrivenProgress(door, AjarAmount(standIn.linked))));
 			}
 			if (standIn.swing <= 0.0f) {
 				UnswingStandIn(id, standIn);
@@ -2878,6 +2939,13 @@ namespace
 	// While TellOfWalkThrough sends its activation: ours, no use to act on (ActivateSink).
 	thread_local bool tellingWalkThrough = false;
 
+	// The player's use opened a_door, and it is to stay open still.
+	bool UsedByPlayer(RE::FormID a_door)
+	{
+		std::scoped_lock lock(playerUsesLock);
+		return std::ranges::any_of(playerUses, [&](const PlayerUse& a_use) { return a_use.door == a_door && a_use.opened; });
+	}
+
 	void NotePlayerUse(RE::FormID a_door, bool a_opened)
 	{
 		std::scoped_lock lock(playerUsesLock);
@@ -2912,6 +2980,13 @@ namespace
 		return nullptr;
 	}
 
+	// The room behind a_door of the player's space is being read, or attached and still loading.
+	bool RoomOnItsWay(RE::FormID a_door, const RE::TESObjectCELL* a_room)
+	{
+		const auto portal = GetActive();
+		return Portal::Preload::Reading(a_room) || (portal && portal->sourceDoor == a_door && remote.Attached());
+	}
+
 	// Using a seamless door opens it, or shuts it again if it was opened by a use; never the
 	// engine's trip through it with a loading screen (walking through the open doorway is the
 	// trip). One that stands open (a city gate, set to stand open always, all doors forced open)
@@ -2925,11 +3000,19 @@ namespace
 				const auto id = a_target->GetFormID();
 				// Used again while it hasn't begun to open (its street still loading): the player wants
 				// through now.
-				const bool again = [&] {
+				const float shutFor = [&] {
 					std::scoped_lock lock(playerUsesLock);
 					const auto       earlier = std::ranges::find(playerUses, id, &PlayerUse::door);
-					return earlier != playerUses.end() && earlier->opened && earlier->shutFor >= 0.0f;
+					return earlier != playerUses.end() && earlier->opened ? earlier->shutFor : -1.0f;
 				}();
+				const bool again = shutFor >= 0.0f;
+				// A room is there before a loading screen would be over (Dragonsreach's hall after 1.4 to
+				// 1.9 s), for a door shut until then (ShutUntilLoaded) as for one ajar.
+				constexpr float kRoomSeconds = 2.5f;
+				if (auto* room = linked->GetParentCell(); again && shutFor < kRoomSeconds && room && room->IsInteriorCell() && RoomOnItsWay(id, room)) {
+					logger::info("portal: door {:08X} used again while its room loads", id);
+					return true;
+				}
 				// Before the door that stands open: one set to stand open always (Belethor's, from inside)
 				// stands open only in name while its far door is gone.
 				const char* engineWay = again ? "used again before it opened" : FarSideUnshowable(a_target, linked);
@@ -2949,6 +3032,9 @@ namespace
 				if (StandsOpen(a_target, linked)) {
 					logger::info("portal: door {:08X} used: stands open", id);
 					NotePlayerUse(id, false);
+				} else if (Ajar(id)) {
+					// Still opening to the eye: used again out of impatience, it shut.
+					logger::info("portal: door {:08X} used again while its room loads", id);
 				} else if (Portal::DoorUse::Used(id) && Portal::Doors::IsOpen(id)) {
 					if (Portal::DoorUse::Shut(id)) {
 						PlayDoorSound(id, linked->GetFormID(), false);
@@ -3190,8 +3276,20 @@ namespace
 		Portal::Travel::ThroughDoor(take);
 	}
 
+	// The room behind a stand-in's door is on its way: being read, or attached and still loading. Also
+	// for a door the player used while another's room is the one shown: this one's comes next.
+	bool RoomComing(RE::FormID a_door, const DoorwayStandIn& a_standIn)
+	{
+		auto* linked = Lookup(a_standIn.linked);
+		auto* room = linked ? linked->GetParentCell() : nullptr;
+		if (a_standIn.gate || !room || (room->GetFormID() == failedCell && failedCooldown > 0.0f)) {
+			return false;
+		}
+		return Ajar(a_door) || RoomOnItsWay(a_door, room);
+	}
+
 	// A doorway standing open while the space behind it isn't there to walk into (a stand-in: its
-	// picture, the space still loading) is walked through all the same. Its door stays solid;
+	// picture, the space not on its way either) is walked through all the same. Its door stays solid;
 	// walking into it, the player is taken through the engine's way, with its loading screen.
 	// Without this they could only stand at the open doorway and wait.
 	//
@@ -3234,7 +3332,8 @@ namespace
 		const auto  position = a_player->GetPosition();
 		for (const auto& [id, standIn] : standIns) {
 			auto* ref = Lookup(id);
-			if (standIn.handedOver || standIn.swing < 0.5f || !ref || !ref->Get3D() || !InPlayerSpace(ref, a_here) || ShutToPlayer(ref)) {
+			const bool coming = RoomComing(id, standIn);
+			if (standIn.handedOver || (standIn.swing < 0.5f && !coming) || !ref || !ref->Get3D() || !InPlayerSpace(ref, a_here) || ShutToPlayer(ref)) {
 				continue;
 			}
 			const auto  center = Portal::Doors::Center(ref);
@@ -3269,33 +3368,6 @@ namespace
 				heldInGate = true;
 				continue;
 			}
-			// Its space attached and still loading (a shop's first load, ~3.5 s): held short of the
-			// doorway the same way. Let into it, the player stood against the wooden panel behind the
-			// door, the camera past the doorway's picture showing that panel until the room came.
-			const auto active = GetActive();
-			const auto loading = active && active->sourceDoor == id && remote.Attached() ? Portal::Doors::TryCompute(*active) : std::nullopt;
-			if (loading) {
-				const auto  offset = position - loading->sourceCenter;
-				const float d = offset.x * loading->inward.x + offset.y * loading->inward.y;  // < 0: in front
-				const float side = std::abs(offset.x * loading->inward.y - offset.y * loading->inward.x);
-				const float stop = -(loading->halfDepth + kGateStop);
-				if (side <= loading->halfWidth && d > stop && d <= stop + kGateDeep && FeetAtDoorway(position.z, *loading)) {
-					if (gateHeld >= kGateHoldMax) {
-						door = id;
-						depth = d;
-						past = true;
-						break;
-					}
-					auto held = position - loading->inward * (d - stop);
-					held.z = position.z;
-					a_player->SetPosition(held, true);
-					heldInGate = true;
-				}
-				continue;
-			}
-			if (crossCooldown > 0.0f) {
-				continue;
-			}
 			auto inward = AwayFrom(ref, position);
 			inward.z = 0.0f;
 			inward.Unitize();
@@ -3303,8 +3375,42 @@ namespace
 			const float d = offset.x * inward.x + offset.y * inward.y;  // < 0: in front
 			const float side = std::abs(offset.x * inward.y - offset.y * inward.x);
 			const float bottom = center.z - size.halfHeight;
-			if (a_player->IsMoving() && d >= -(size.halfDepth + kReach) && side <= size.halfWidth && position.z >= bottom - 64.0f &&
-				position.z <= bottom + size.halfHeight && facing.Dot(inward) > 0.5f) {
+			const bool  into = a_player->IsMoving() && d >= -(size.halfDepth + kReach) && side <= size.halfWidth && position.z >= bottom - 64.0f &&
+			                  position.z <= bottom + size.halfHeight && facing.Dot(inward) > 0.5f;
+			// Its room on its way (a shop's first load): held short of the doorway the same way. Let into
+			// it, the player stood against the wooden panel behind the door, the camera past the doorway's
+			// picture showing that panel until the room came. Walking against the door itself, short of
+			// there, counts as held too.
+			if (coming) {
+				// Attached, the doorway is measured by both doors. Until then this side's door stands for it:
+				// it is solid, nobody is past it.
+				const auto  active = GetActive();
+				const auto  mapping = active && active->sourceDoor == id && remote.Attached() ? Portal::Doors::TryCompute(*active) : std::nullopt;
+				const auto  through = mapping ? mapping->inward : inward;
+				const auto  from = position - (mapping ? mapping->sourceCenter : center);
+				const float in = from.x * through.x + from.y * through.y;  // < 0: in front
+				const float beside = std::abs(from.x * through.y - from.y * through.x);
+				const float stop = -((mapping ? mapping->halfDepth : size.halfDepth) + kGateStop);
+				const bool  atFeet = mapping ? FeetAtDoorway(position.z, *mapping) : position.z >= bottom - 64.0f && position.z <= bottom + size.halfHeight;
+				const bool  inside = atFeet && beside <= (mapping ? mapping->halfWidth : size.halfWidth) && in > stop && in <= stop + kGateDeep;
+				if ((inside || into) && gateHeld >= kGateHoldMax) {
+					door = id;
+					depth = in;
+					past = true;
+					break;
+				}
+				if (inside) {
+					auto held = position - through * (in - stop);
+					held.z = position.z;
+					a_player->SetPosition(held, true);
+				}
+				heldInGate |= inside || into;
+				continue;
+			}
+			if (crossCooldown > 0.0f) {
+				continue;
+			}
+			if (into) {
 				door = id;
 				depth = d;
 				break;
@@ -3390,7 +3496,8 @@ namespace Portal::Manager
 		const int keptBefore = static_cast<int>(::GetPrivateProfileIntW(L"Portals", L"iWarmPortals", 2, ini.c_str()));
 		SetShownRooms(static_cast<int>(::GetPrivateProfileIntW(L"Portals", L"iShownRooms", keptBefore, ini.c_str())));
 		pauseUnseen = ::GetPrivateProfileIntW(L"Portals", L"bPauseUnseenRooms", 1, ini.c_str()) != 0;
-		Portal::Preload::Install(::GetPrivateProfileIntW(L"Portals", L"bPreloadRooms", 1, ini.c_str()) != 0);
+		Portal::Preload::Install(::GetPrivateProfileIntW(L"Portals", L"bPreloadRooms", 1, ini.c_str()) != 0,
+			::GetPrivateProfileIntW(L"Portals", L"iPreloadedRooms", 4, ini.c_str()));
 		// Precision patches the engine's world step loop (ID 77851 + 0x407) with a pre-step hook
 		// that takes its own locks for whichever world is stepped; stepping a second world in the
 		// step job deadlocked the game in that hook (main thread waiting for the job, ID 35409).
@@ -3427,7 +3534,7 @@ namespace Portal::Manager
 		Portal::CullingProcess::Install();
 		Portal::CameraLimit::Install();
 		Portal::Sight::Install();
-		Portal::Preload::InstallSearchHook();
+		Portal::Preload::InstallHooks();
 		Portal::Ranged::Install();
 		Portal::ShotTravel::Install();
 		Portal::ParticleTravel::Install();
@@ -3930,32 +4037,43 @@ namespace Portal::Manager
 
 	// A city gate next to where a loading screen ends stood open on a hole for ~9 s: the attach waited
 	// out the first frames (attachHoldoff), then everything behind it had to load. Under the screen it
-	// loads faster, and nobody sees it. Not a house's door or one out of a building: they stay shut
-	// until the space behind them is there.
-	void LoadGateInLoadScreen(void (*a_waitForLoads)())
+	// loads faster, and nobody sees it. A room's door within reach the same: used right after the
+	// screen, it was the one nothing had been read ahead for. Not one out of a building: there is one
+	// next to nearly every arrival indoors, and each would wait for a street.
+	void LoadNearestInLoadScreen(void (*a_waitForLoads)())
 	{
 		// Rather the hole than a screen that doesn't end, where the disk is slow or a reference stays queued.
 		constexpr auto kLongest = std::chrono::seconds(10);
 		auto*          player = RE::PlayerCharacter::GetSingleton();
 		auto*          here = player->GetParentCell();
-		if (!enabled || here->IsInteriorCell() || GetActive()) {
+		if (!enabled || GetActive()) {
 			return;
 		}
 		const auto started = std::chrono::steady_clock::now();
 		a_waitForLoads();  // the doors on this side
 		scanTimer = 0.0f;
 		const auto candidate = CandidateDoor(player, 0.0f);
-		if (!candidate || candidate->cell->IsInteriorCell()) {
+		if (!candidate) {
 			return;
 		}
-		while (!ReadBehind(*candidate)) {
+		if (candidate->cell->IsInteriorCell()) {
+			// Few doors around, the candidate can be one far off (farActivate). Being read already, it
+			// comes without this.
+			if (candidate->distance > NearRadius() || Portal::Preload::Reading(candidate->cell)) {
+				return;
+			}
+		} else if (here->IsInteriorCell()) {
+			return;
+		} else {
+			while (!ReadBehind(*candidate)) {
+			}
 		}
 		AttachBehind(*candidate, here);
 		while (GetActive() && !remote.FullyLoaded() && std::chrono::steady_clock::now() - started < kLongest) {
 			a_waitForLoads();
 			remote.Update(0.25f);  // RemoteCell counts the queues' quiet in frame time
 		}
-		logger::info("portal: loading screen held {:.1f} s for the other side of gate {:08X} ({})", std::chrono::duration<float>(std::chrono::steady_clock::now() - started).count(),
+		logger::info("portal: loading screen held {:.1f} s for the other side of door {:08X} ({})", std::chrono::duration<float>(std::chrono::steady_clock::now() - started).count(),
 			candidate->door->GetFormID(), remote.FullyLoaded() ? "loaded" : "not loaded yet");
 	}
 
@@ -4111,8 +4229,10 @@ namespace Portal::Manager
 		}
 		UpdateWarm(here, a_delta);
 		{
+			auto ahead = warmTargets;
+			std::ranges::sort(ahead, {}, &WarmTarget::readRank);
 			std::vector<RE::FormID> rooms;
-			for (const auto& target : warmTargets) {
+			for (const auto& target : ahead) {
 				rooms.push_back(target.cell);
 			}
 			// The spaces attached behind doors load first.
@@ -4136,9 +4256,9 @@ namespace Portal::Manager
 			// first the city changed as the player came near.
 			const bool gate = GateMergeable(*portal);
 			const bool mergeable = !remote.merged && remote.Healthy() && remote.FullyLoaded() && (gate || (closeBy && Mergeable(here, portal->cell))) && !MergeFailedLately(portal->cell);
-			// Not while the player is held at the doorway (WalkIntoStandIns): the picture is for later
-			// visits, the room is wanted now.
-			const bool waiting = WaitForPicture(*portal, mergeable) && gateHeld <= 0.0f;
+			// Not while the player waits for the door they used, or is held at the doorway
+			// (WalkIntoStandIns): the picture is for later visits, the room is wanted now.
+			const bool waiting = WaitForPicture(*portal, mergeable) && gateHeld <= 0.0f && !UsedByPlayer(portal->sourceDoor);
 			if (mergeable && !waiting) {
 				if (!gate) {
 					CloseDoor();  // the merge's own from here on (UpdateMerged)

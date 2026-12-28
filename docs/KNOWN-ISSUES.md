@@ -50,6 +50,7 @@ goes into `issues/<name>.md`, linked from the line.
 - Community Shaders 2.1.5: the smoke over Whiterun's chimneys is dark grey seen from inside the Bannered Mare, white outside. Lighting it with the street's sun and ambient in `Effect.hlsl` changed nothing; cause not found, 2.0.7 not compared. Without Community Shaders too (SE 1.5.97, Nightgate Inn and Whiterun Stables, `nightgate-look-out-se`), so likely not the patch's shaders
 - Community Shaders 2.1.5: the top of the sky black, seen from inside the Bannered Mare and after walking out, twice on 2026-12-26 (storm save, clear weather forced from the console, out, `coc` back in). Not on 2026-12-27 with the same steps; cause unknown
 - A door gets its picture only when its room is attached afresh as the nearest door's: rooms merged beside it, promoted from there or just walked out of are merged without one. After "delete all pictures" (or on a new install) a street's doorways can stay nearly black from afar for long (Whiterun's market)
+- A door that always stands open (most shops and inns), reached before its room has loaded: the player is still held in front of an open doorway (`WalkIntoStandIns`). Doors opened by use swing with the load instead (`AjarAmount`); one seen open from afar can't
 - Stand-in pictures in unmerged doorways count as the player's space when the light is measured
 - A doorway picture not in memory shows the plain colour for the frame or two its file takes to read when its stand-in appears in the same frame it is first asked for: a door met on arriving through a crossing. The doors of a street shown behind a door are read ahead (`Snapshot::Prefetch`)
 - kGroundToView (0.2) not checked with Linear Lighting: the street's light through a door before the street is first measured
@@ -81,6 +82,7 @@ goes into `issues/<name>.md`, linked from the line.
 - Each new space drawn by the portal pass keeps the previous two shader accumulators, never freed (`retiredAccumulators`; code review 2026-12-03): no growth of private bytes measured over 15 attach/release cycles at Whiterun's gate
 
 - A user's, once (SE 1.5.97, 0.16.0): a crash on the loader thread (SkyrimSE.exe, ID 18472 from 13654 + 0x820, reading a large reference) just after walking out of Riften; the cell being read had become none meanwhile. One race of that kind is closed (`LoaderStopped`), this one not known to be
+- A big room read ahead is hung whole in the frame it is attached: 50-70 ms at Dragonsreach, seen with a build that read it at the door. Not measured walking up to it
 - The first walk into a city after starting or arriving outside it: 70-110 ms (SE 1.5.97, Riften; later ones 22-36). The engine makes up the cells the files don't have and drops as many older ones. Next: make them up ahead while the gate is near (IDs in ENGINE.md, "Cells missing from the files")
 - SE 1.5.97: a crash report on nearly every quit to the desktop, also with doorways off (IDs 19323, 12210 from 99705, 69294); seen since November
 
@@ -99,6 +101,7 @@ goes into `issues/<name>.md`, linked from the line.
 
 ## Built or read off, not run
 
+- Rooms read ahead: the longer buffer (`GrowBuffer`) and the frame's jobs not waiting for a room being read (`HangHook`, `FinishHook`) run on AE 1.7.104 only; the other versions' call sites checked in their dumped images
 - Enemies through doorways (`Sight`, `Ranged`, the beam's pick): on SE 1.5.97, AE 1.6.353 and 1.6.1170 hook sites and entries read off (`sepair.py`), of which run: a bandit through Pinewatch's door both ways on 1.6.1170; the beam's pick is hooked by its vtable slot 0xB7, taken as the same there
 - Followers through doorways, and the street's people walking on while the player is indoors (`Havok::Active`): run on AE 1.7.104, 1.6.1170 and SE 1.5.97; 1.6.353 read off
 - NPCs spread over a doorway's width (`DoorLanes`, `TakeAlongHook`): run on AE 1.7.104 only (Whiterun's gate, house doors, Fort Greymoor); on the other versions the entry, the call site and the request's handle read off. The navmesh is read on the main thread while path jobs may read it too

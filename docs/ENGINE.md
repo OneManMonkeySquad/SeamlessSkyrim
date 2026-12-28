@@ -32,8 +32,13 @@ the end. These were expensive to find. Add new ones in the same change that need
     loading now (`RemoteCell::Attach`'s `preloaded`, by `queuedRefCount` before the attach), the
     hall was ready 2 s after its 3D was in and merged whole.
   - The task holds the cell's lock (`spinLock`) while it queues its references' 3D (ID 523534 ->
-    19232 -> 13057), and ID 13057 off the main thread (or on it behind a menu) loads each there
-    and then (ID 75738). An NPC's load evaluates its effects' conditions (ID 34092), and
+    19232 -> 13057), and ID 13057 off the main thread (or on it behind a menu) hands each on there
+    and then (ID 75738); on the main thread they are put aside and passed on a few a frame (ID 13064).
+    Handing on files the request into a sorted list by walking it from the front (ID 75676):
+    Dragonsreach's 2,500 references take 100-150 ms, the lock held. Two jobs of the frame waited for
+    it, the main thread for them (ID 35409), one frame of ~150 ms: hanging queued 3D (ID 36592 ->
+    19416 -> 19414) and finishing what was read (ID 36565 -> 75705). They leave the room out until it
+    is free (`HangHook`, `FinishHook` in `Preload.cpp`). An NPC's load evaluates its effects' conditions (ID 34092), and
     `IsCombatTarget` takes the read lock of the subject's fight group (ID 44706, +0x160).
   - A grid shift or change of space (ID 13288 + 0x6DD) finishes the tasks done (18545), cancels
     those not begun (18543) and waits for the running ones (18544).
@@ -44,6 +49,11 @@ the end. These were expensive to find. Add new ones in the same change that need
     leaves the engine's setting alone. A room read ahead attaches in 2-3 ms instead of 2.5 s
     (Belethor's, first time), the frames meanwhile up to 21 ms from 12. Console `pcb` empties
     the buffer; they are read again.
+  - An interior attached unread has all of its references queued when the attach returns
+    (`queuedRefCount`, `criticalQueuedRefCount`), and the count only falls from there, but for one or
+    two asked for again at the very end: seen filled, then empty for 0.1 s, it is loaded
+    (`RemoteCell::Update`; Belethor's after 0.3 s, Dragonsreach after 1.4 to 2.4 s by the frame rate).
+    Before, any space attached unread had to stay quiet for 1.5 s, as a street still has to.
 - **Interior → exterior:** the linked door is a persistent reference with no parent cell until
   the exterior loads, so its cell has to be resolved and loaded by us.
 - **Attaching a cell that isn't current** (reversed from `TES::SetCurrentCell`):
@@ -119,7 +129,10 @@ the end. These were expensive to find. Add new ones in the same change that need
   the end is unloaded by ID 13721. ID 13721 has about 25 callers, and a cell we still hold must
   not go through any of them: hooked at its entry (`RemoteCell::InstallGridHook`). A held cell
   unloaded the same way crashed in ID 13292.
-  - Its size is `uInterior Cell Buffer` (ID 358814). Entering an interior puts it at the front
+  - Its size is `uInterior Cell Buffer` (ID 358814), read anew by everything that goes through the
+    buffer. The array is made once, in `TES`'s constructor (ID 13279 + 0x51B, at least 1), from the
+    game's allocator: made longer later, array and setting together, on the main thread
+    (`Preload::GrowBuffer`), nothing else has to know. Entering an interior puts it at the front
     (`TES::SetCurrentCell` + 0x778), so the engine never pushes out the player's own. Our detach
     of a room let go of while the player stays can: at size 1, the next frame crashed (the sky
     update, or the player's animation graph, whose Havok world at `BShkbAnimationGraph` + 0x238
@@ -338,7 +351,7 @@ the end. These were expensive to find. Add new ones in the same change that need
   and taken in `Present` hung the game for good (a `moveto` out of the Frozen Hearth).
   - The screen closes at ID 40438 + 0x952, after loading a save at ID 35780 + 0xBF (SE 34870 + 0xB5), both
     calls of ID 13363. What is attached right before and waited for with ID 75708 is complete: the wait also
-    finishes on the main thread what the loader has read (ID 75705). `LoadGateInLoadScreen` does so.
+    finishes on the main thread what the loader has read (ID 75705). `LoadNearestInLoadScreen` does so.
 - **The change into an exterior** (ID 13317) sets the grid up around the arrival cell
   (13288 -> 13428 -> 13430) and calls ID 13427 for *every* grid cell: `TESWorldSpace::LoadCell`
   (from the plugin files if not in memory), the attach if the cell isn't in the grid yet, then

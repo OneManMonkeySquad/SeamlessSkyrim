@@ -250,7 +250,8 @@ SKSE Menu Framework's menu opens on `press_key f1` but takes no other key from t
 folded parts open. Answer the Survival Mode question first (`message_box`).
 
 A modal box pauses the game: a new game's Survival Mode question, the reload prompt after dying,
-boxes from mods missing their DLL (MCM, OStim), a tutorial's help ("Health Low" in a fight).
+boxes from mods missing their DLL (MCM, OStim), a tutorial's help ("Health Low" in a fight,
+or set down too high above the ground: reading ahead then looks stuck).
 `get_state` gives it as `messageBox` (menu, text, buttons; `brief` in route results names it), and
 `message_box(button)` answers it by a button's text or index (route step `{"answer": "No"}`). A
 message box is answered as its button would be (`MessageBoxMenu::SelectOption`): neither the
@@ -478,6 +479,7 @@ Frame rate:
   shaded of the world draw, the portal pass, its shadows and its submit (`gpu`), and counts. A
   long `present` means the GPU (or frame generation) holds the main thread back. Off by default:
   its queries cost a little every frame.
+- 300 frames are 2.4 s at 120 fps: for something longer ago, collect `perf {"last": 300}` every second.
 - A crossing frame by frame: `perf {"on": true, "reset": true}`, walk through, then
   `perf {"last": 300}`: each frame's scopes (`frame` is the time between presents), the crossing's
   frame marked by the count `crossing`; its parts are `crossing begin` (`release kept`,

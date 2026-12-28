@@ -223,6 +223,8 @@ namespace Portal
 		// All references' 3D finished loading once since the attach. Before that, loader threads are
 		// still building geometry and shader properties, and drawing it from the portal pass crashed.
 		[[nodiscard]] bool               FullyLoaded() const;
+		// How much of that has loaded, 0 to 1.
+		[[nodiscard]] float              Progress() const { return mostQueued ? 1.0f - static_cast<float>(lastQueued) / static_cast<float>(mostQueued) : 0.0f; }
 		// This frame's Update showed every reference of every cell at full fade (still loading).
 		[[nodiscard]] bool               FadeForced() const { return fadeForced; }
 		[[nodiscard]] bool               Whole() const { return whole; }
@@ -352,6 +354,7 @@ namespace Portal
 		void                               StepWorld(RE::bhkWorld* a_world);
 		static constexpr float kQuietSecondsRequired = 1.5f;
 		static constexpr float kQuietSecondsPreloaded = 0.0f;  // drawn the frame it is attached
+		static constexpr float kQuietSecondsQueued = 0.1f;     // an interior whose queue was seen filled
 		float                  quietRequired = kQuietSecondsRequired;
 		GridPlace              centre{};
 
@@ -530,6 +533,7 @@ namespace Portal
 		std::vector<RE::TESObjectCELL*> landPending;
 		float              quietSeconds = 0.0f;  // how long the load queues have stayed empty
 		int                lastQueued = 0;       // queued references last frame, all cells
+		int                mostQueued = 0;       // the most of them so far
 		float              stuckSeconds = 0.0f;  // how long that count hasn't moved
 		bool               ready = false;        // see FullyLoaded; set once per attach
 		std::chrono::steady_clock::time_point attachedAt{};  // see slowLoadMs

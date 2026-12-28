@@ -1032,6 +1032,7 @@ namespace Portal
 		// Per remote space: carried over, a queue the previous cell left stuck at the same count
 		// made the next one count as loaded before it had loaded anything.
 		lastQueued = 0;
+		mostQueued = 0;
 		stuckSeconds = 0.0f;
 		ready = false;
 		readySeconds = 0.0f;
@@ -1854,7 +1855,13 @@ namespace Portal
 		}
 		stuckSeconds = queued > 0 && queued == lastQueued ? stuckSeconds + a_delta : 0.0f;
 		lastQueued = queued;
+		mostQueued = std::max(mostQueued, queued);
 		quiet |= stuckSeconds > 5.0f;
+		// A room queues all of its references in one go: once that was seen, empty queues mean loaded.
+		// Not a street, whose cells and land come one after another.
+		if (mostQueued > 0 && cells.front()->IsInteriorCell()) {
+			quietRequired = std::min(quietRequired, kQuietSecondsQueued);
+		}
 		quietSeconds = quiet ? quietSeconds + a_delta : 0.0f;
 		// Ready once, ready until released. References loading later (someone walking into the
 		// street) are drawn once the engine has attached their finished 3D; counting them as "not
