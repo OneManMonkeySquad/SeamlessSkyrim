@@ -68,8 +68,9 @@ goes into `issues/<name>.md`, linked from the line.
 
 ## Crashes, freezes, memory
 
-- Fort Snowhawk (AE 1.7.104, Precision loaded): a crash (SkyrimSE.exe+B87474) or a freeze ~1.5 s after bridge `door_go` from inside the front door (00056660, the street merged) to its outside (00057FBC), nearly every time; not with portals off. The engine's physics step of the street also drives the ragdolls of the fort's people, without the fort's lock. Cause known, not fixed (`issues/fort-snowhawk-ragdolls.md`); any door with people behind it can meet it
-- Once: a crash in the engine (SkyrimSE.exe+2CAA77, ID 19165+0x847, a cell's room bounds) ~1 s after a move from the Guardian Vault (ccBGSSSE013Lair, the Ratway merged behind its grate) to Red Eagle Redoubt; not again in 4 such moves
+- People behind a door, driven by the physics step of their own space (`DriveRagdollHook`): run on AE 1.7.104 with Precision only; without Precision, on the other versions and in a space not simulated: by the code, not run
+- Twice: a crash in the engine (SkyrimSE.exe+2CAA77, ID 19165+0x847, a cell's room bounds) ~1 s after a move from the Guardian Vault (ccBGSSSE013Lair, the Ratway merged behind its grate) to Red Eagle Redoubt; not again in 4 such moves. The second right after console `pcb` in the Sleeping Giant Inn, Riverwood (2026-12-28)
+- Once: a crash as a save loaded (AE 1.7.104, a call to 0 under SkyrimSE.exe+BCF501, ID 63589, an animation update; FasterLoadscreens.dll on the stack, not ours; 2026-12-28)
 - Once: a crash at an attach (SkyrimSE.exe+2DD0D8, ID 19486 from 19437: the cell's worldspace has no reference map, +0x138) at Blackreach's lift to Alftand (0004E504), right after moves between Labyrinthian and its maze; not again in 4 such moves
 - Once: a crash loading a save from the street, ~1700 units from the shop just walked in and out of (AE 1.7.104, SkyrimSE.exe+2C5D75, ID 19118 from 13363: a freed cell in `TES::exteriorBuffer`); not again in 13 such loads (2026-12-26)
 - Once: a crash in SPS.dll (another mod; +AB00D, in its player update) within a second of the street merging behind Belethor's door after loading, the player standing in the shop; not again in the next launch

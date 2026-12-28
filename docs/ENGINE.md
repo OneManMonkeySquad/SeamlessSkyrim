@@ -749,8 +749,10 @@ the end. These were expensive to find. Add new ones in the same change that need
     empties the list) all of them, holding only its own `worldLock` (+0xC598). Another thread
     changing the other world meanwhile: a queued constraint without owner, a crash at
     SkyrimSE.exe+B87474 (ID 62288), or `hkpWorld::addConstraint` (ID 61308) never returning. A
-    graph's own world is at +0x238 (may be null); locking it around the calls deadlocks with
-    Precision (`issues/fort-snowhawk-ragdolls.md`).
+    graph's own world is at +0x238 (may be null). Locking it around the calls deadlocks with
+    Precision, whose actor update holds a lock of its own while it waits for the world's. So a
+    step drives only the people of its own world (`DriveRagdollHook`); the reading back, which
+    makes the pose that is drawn and changes nothing in the world, stays in the engine's step for all.
   - A worldspace's world (`bhkWorldM`) holds only what lies within its broadphase, ±73728 units
     around a centre (+0xC5B0, Havok units) that the engine moves along with the player for the
     world it steps (ID 19196 → ID 78632, which shifts only past a threshold, through ID 77837).

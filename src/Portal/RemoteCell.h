@@ -217,6 +217,10 @@ namespace Portal
 		static inline std::mutex                                                    stepLock;
 		static inline std::vector<std::pair<const RE::TESObjectCELL*, RE::bhkWorld*>> stepWorlds;
 		static inline std::atomic<std::uint64_t>                                    steppedFrames = 0;
+		// Diagnostics, of the last frame: people of spaces behind doors whose ragdolls were driven by
+		// the step of their world, and by none (DriveUnsteppedRagdolls).
+		static inline std::atomic<int> drivenRagdolls = 0;
+		static inline std::atomic<int> unsteppedRagdolls = 0;
 
 		[[nodiscard]] bool               Attached() const { return !cells.empty(); }
 		[[nodiscard]] bool               Healthy() const;

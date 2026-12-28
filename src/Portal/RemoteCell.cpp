@@ -2079,11 +2079,95 @@ namespace Portal
 	{
 		using Step_t = void (*)(RE::bhkWorld*, std::uint32_t);
 
+		// The engine has one list of ragdolls to drive before a step, for people in every world, and
+		// a step of any world drives them all, holding that world's lock alone: fine with one world.
+		// The people of a room were driven by the street's step while another thread changed the
+		// room's world: a crash or an endless loop in their constraints (Fort Snowhawk). Taking the
+		// room's lock there as well froze the game with Precision, which holds a lock of its own as it
+		// waits for the room's. So a step drives only the people of its own world; the others wait
+		// here for the step of theirs. The steps come one after another, so this needs no lock.
+		struct WaitingRagdoll
+		{
+			RE::BSTSmartPointer<RE::BShkbAnimationGraph> graph;
+			float                                        alpha;
+			float                                        timestep;
+			bool                                         driven;
+		};
+		std::vector<WaitingRagdoll> waitingRagdolls;
+		RE::bhkWorld*               steppedByUs = nullptr;
+		int                         drivenThisFrame = 0;  // for RemoteCell::drivenRagdolls
+
+		struct DriveRagdollHook
+		{
+			static void Thunk(RE::BShkbAnimationGraph* a_graph, float a_alpha, float a_timestep, void* a_scratch)
+			{
+				// Without a world the engine's function does nothing.
+				auto* world = a_graph->physicsWorld;
+				if (!world || world == (steppedByUs ? steppedByUs : Havok::EngineStepped())) {
+					return func(a_graph, a_alpha, a_timestep, a_scratch);
+				}
+				// A step calls this once for each of its substeps.
+				if (std::ranges::find(waitingRagdolls, a_graph, [](const auto& a_waiting) { return a_waiting.graph.get(); }) == waitingRagdolls.end()) {
+					waitingRagdolls.push_back({ RE::BSTSmartPointer<RE::BShkbAnimationGraph>(a_graph), a_alpha, a_timestep, false });
+				}
+			}
+			static inline REL::Relocation<decltype(Thunk)> func;
+		};
+
+		// What the engine gives each call to work in.
+		struct alignas(16) RagdollScratch
+		{
+			std::byte bytes[0x8000];
+		};
+
+		struct DriveRagdollsHook
+		{
+			static void Thunk(void* a_listener, float a_alpha, float a_timestep)
+			{
+				// Left from the last frame only in a loading screen, which has no end of frame.
+				if (!steppedByUs || steppedByUs == Havok::EngineStepped()) {
+					waitingRagdolls.clear();
+				}
+				func(a_listener, a_alpha, a_timestep);
+				if (!steppedByUs) {
+					return;
+				}
+				RagdollScratch scratch;
+				for (auto& waiting : waitingRagdolls) {
+					if (waiting.graph->physicsWorld == steppedByUs) {
+						DriveRagdollHook::func(waiting.graph.get(), a_alpha, a_timestep, &scratch);
+						waiting.driven = true;
+					}
+				}
+			}
+			static inline REL::Relocation<decltype(Thunk)> func;
+		};
+
+		// People whose world isn't stepped (a room nobody sees): their pose is read back from the
+		// ragdoll all the same, and a dead one never driven would stand. With no job running nobody
+		// holds Precision's lock.
+		void DriveUnsteppedRagdolls()
+		{
+			RagdollScratch scratch;
+			for (auto& waiting : waitingRagdolls) {
+				if (auto* world = waiting.graph->physicsWorld) {
+					RE::BSWriteLockGuard lock(world->worldLock);
+					DriveRagdollHook::func(waiting.graph.get(), waiting.alpha, waiting.timestep, &scratch);
+				}
+			}
+			RemoteCell::unsteppedRagdolls = static_cast<int>(waitingRagdolls.size());
+			RemoteCell::drivenRagdolls = std::exchange(drivenThisFrame, 0);
+			waitingRagdolls.clear();
+		}
+
 		void Step(RE::bhkWorld* a_world, std::uint32_t a_arg)
 		{
+			steppedByUs = a_world;
 			// bhkWorld vfunc 0x32 = per-frame step (the only reader of the world's active flag).
 			const auto* vtable = *reinterpret_cast<const std::uintptr_t* const*>(a_world);
 			reinterpret_cast<Step_t>(vtable[0x32])(a_world, a_arg);
+			steppedByUs = nullptr;
+			drivenThisFrame += static_cast<int>(std::erase_if(waitingRagdolls, [](const auto& a_waiting) { return a_waiting.driven; }));
 		}
 
 		// A worldspace's Havok world only holds what lies within its broadphase, ±73728 units around a
@@ -2368,6 +2452,7 @@ namespace Portal
 		// has stepped it this frame.
 		auto*            here = RE::PlayerCharacter::GetSingleton()->GetParentCell();
 		const int        worlds = StepAll(here ? here->GetbhkWorld() : nullptr, false);
+		DriveUnsteppedRagdolls();
 		const float      ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - started).count();
 		if (ms > 4.0f) {
 			logger::info("portal: stepping {} remote world(s) took {:.1f} ms", worlds, ms);
@@ -2377,6 +2462,15 @@ namespace Portal
 	void RemoteCell::InstallStepHook(bool a_enabled)
 	{
 		stepEnabled = a_enabled;
+		// Two calls: for the list's inline part and for its overflow.
+		for (const auto offset : { REL::Relocate(0x95, 0x95), REL::Relocate(0xCB, 0xC9) }) {
+			REL::Relocation<std::uintptr_t> site{ REL::RelocationID(62848, 63551), offset };
+			Hooks::RequireCall(site.address(), REL::RelocationID(62621, 63562), "portal: a ragdoll driven before the physics step");
+			Hooks::RedirectCall(DriveRagdollHook::func, site.address(), DriveRagdollHook::Thunk);
+		}
+		REL::Relocation<std::uintptr_t> listener{ RE::VTABLE___GraphPhysicsStepListener[0] };
+		Hooks::RequireVfunc(listener.address(), 1, REL::RelocationID(62848, 63551), "portal: the ragdolls driven before the physics step");
+		Hooks::RedirectVfunc(DriveRagdollsHook::func, listener.address(), 1, DriveRagdollsHook::Thunk);
 		// Only where a room's world is stepped in the engine's job. Stepped at the end of the frame
 		// (with Precision loaded) the hook did nothing, and its site is one other physics mods patch:
 		// a game with Precision stopped at startup over code it never needed.
@@ -3069,6 +3163,8 @@ namespace Portal
 					 { "nested", { { "hidden", nestedHidden }, { "partial", nestedPartial }, { "shown", nestedShown } } } };
 			 }() },
 			{ "steppedFrames", steppedFrames.load() },
+			{ "ragdollsDriven", drivenRagdolls.load() },
+			{ "ragdollsUnstepped", unsteppedRagdolls.load() },
 			{ "actors", actors },
 		};
 	}

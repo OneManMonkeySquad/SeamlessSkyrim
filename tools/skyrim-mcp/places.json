@@ -21,6 +21,17 @@
       68.34
     ]
   },
+  "bannered-mare-doorstep": {
+    "cell": "WhiterunPlainsDistrict04",
+    "headingDeg": 90.0,
+    "interior": false,
+    "note": "In the street a step outside the Bannered Mare's open door (0001A6F4), looking in (pitch: player.setangle x 12).",
+    "pos": [
+      25609.009765625,
+      -7631.2158203125,
+      -3267.74462890625
+    ]
+  },
   "bannered-mare-look-out-se": {
     "cell": "WhiterunBanneredMare",
     "headingDeg": 179.02096557617188,

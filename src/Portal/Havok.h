@@ -54,6 +54,13 @@ namespace Portal::Havok
 		return RE::hkVector4(a_point.x * scale, a_point.y * scale, a_point.z * scale, 0.0f);
 	}
 
+	// The one world the engine's step jobs step (ID 18870 / 18897), the player's.
+	inline RE::bhkWorld* EngineStepped()
+	{
+		static REL::Relocation<RE::bhkWorld***> current{ REL::RelocationID(514280, 400440) };
+		return **current;
+	}
+
 	// Whether anything moves in the world when it is stepped (cleared by the console's tcl, and in a
 	// street gone indoors from).
 	inline bool& Active(RE::bhkWorld* a_world)

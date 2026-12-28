@@ -6733,13 +6733,12 @@ namespace Portal::Manager
 			{ "npcTravel", NpcTravel::Status() },
 			{ "itemTravel", ItemTravel::Status() },
 			{ "shotTravel", ShotTravel::Status() },
-			// Which Havok world the engine steps (*ID 400440) against the player's and the remote one.
+			// Which Havok world the engine steps against the player's and the remote one.
 			{ "havok", [] {
-				 static REL::Relocation<RE::bhkWorld**> current{ REL::RelocationID(514280, 400440) };
 				 auto*      here = RE::PlayerCharacter::GetSingleton()->GetParentCell();
 				 const auto ptr = [](const void* a_p) { return std::format("{:X}", reinterpret_cast<std::uintptr_t>(a_p)); };
 				 auto* remoteWorld = remote.Cell() ? remote.Cell()->GetbhkWorld() : nullptr;
-				 return json{ { "stepped", ptr(*current) }, { "playerCell", ptr(here ? here->GetbhkWorld() : nullptr) }, { "remote", ptr(remoteWorld) },
+				 return json{ { "stepped", ptr(Havok::EngineStepped()) }, { "playerCell", ptr(here ? here->GetbhkWorld() : nullptr) }, { "remote", ptr(remoteWorld) },
 					 // The flag the step reads (ENGINE.md, Havok): cleared, a world stepped does nothing.
 					 { "remoteActive", remoteWorld ? static_cast<int>(Havok::Active(remoteWorld)) : -1 } };
 			 }() },
