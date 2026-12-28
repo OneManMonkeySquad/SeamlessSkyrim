@@ -2380,8 +2380,8 @@ namespace Portal
 		// world and the argument, so a 5-byte call to the thunk plus a nop replaces it.
 		for (const auto id : { REL::RelocationID(18440, 18870), REL::RelocationID(18466, 18897) }) {
 			REL::Relocation<std::uintptr_t> site{ id, 0x18 };
-			const auto*                     code = reinterpret_cast<const std::uint8_t*>(site.address());
-			Hooks::Require(code[0] == 0xFF && code[1] == 0x90 && *reinterpret_cast<const std::uint32_t*>(code + 2) == 0x190, std::format("portal: Havok step call in ID {} (patched by another mod? [Portals] iStepRemoteHavok=2 in SeamlessSkyrim.ini does without it)", id.id()));
+			static constexpr std::uint8_t   kCall[] = { 0xFF, 0x90, 0x90, 0x01, 0x00, 0x00 };
+			Hooks::RequireBytes(site.address(), kCall, std::format("portal: Havok step call in ID {}; [Portals] iStepRemoteHavok=2 in SeamlessSkyrim.ini does without it", id.id()));
 			SKSE::GetTrampoline().write_call<5>(site.address(), StepHook::Thunk);
 			REL::safe_write(site.address() + 5, std::uint8_t{ 0x90 });
 		}
@@ -3156,9 +3156,9 @@ namespace Portal
 			constexpr std::uint8_t kTes[] = { 0x48, 0x8B, 0x05 };
 			const auto tesWorld = Hooks::Offset<Bytes>({ 0x48, 0x8B, 0x88, 0x40, 0x01, 0x00, 0x00 }, { 0x48, 0x8B, 0x88, 0x40, 0x01, 0x00, 0x00 },
 				{ 0x48, 0x8B, 0x88, 0x48, 0x01, 0x00, 0x00 }, { 0x48, 0x8B, 0x88, 0x48, 0x01, 0x00, 0x00 });
-			const auto* code = reinterpret_cast<const std::uint8_t*>(site.address());
-			Hooks::Require(std::memcmp(code, cellWorld.data(), 7) == 0 && std::memcmp(code + 7, kTes, sizeof(kTes)) == 0 && std::memcmp(code + 14, tesWorld.data(), 7) == 0,
-				"portal: worldspace of a large reference task");
+			Hooks::RequireBytes(site.address(), cellWorld, "portal: worldspace of a large reference task's cell");
+			Hooks::RequireBytes(site.address() + 7, kTes, "portal: TES in a large reference task");
+			Hooks::RequireBytes(site.address() + 14, tesWorld, "portal: worldspace of a large reference task");
 			// mov rcx, rbp (SE) or mov rcx, r13; nop dword [rax].
 			const Bytes cellWorldIntoRcx = REL::Module::IsAE() ? Bytes{ 0x4C, 0x89, 0xE9, 0x0F, 0x1F, 0x40, 0x00 } : Bytes{ 0x48, 0x89, 0xE9, 0x0F, 0x1F, 0x40, 0x00 };
 			REL::safe_write(site.address() + 14, cellWorldIntoRcx.data(), cellWorldIntoRcx.size());
@@ -3704,7 +3704,7 @@ namespace Portal
 			const auto*                     code = reinterpret_cast<const std::uint8_t*>(unload.address());
 			std::int32_t                    toEnd = 0;
 			std::memcpy(&toEnd, code + 5, sizeof(toEnd));
-			Hooks::Require(code[0] == 0x48 && code[1] == 0x85 && code[2] == 0xD2 && code[3] == 0x0F && code[4] == 0x84 && code[9 + toEnd] == 0xC3, "portal: unload of a buffered cell (ID 13721)");
+			Hooks::Require(code[0] == 0x48 && code[1] == 0x85 && code[2] == 0xD2 && code[3] == 0x0F && code[4] == 0x84 && code[9 + toEnd] == 0xC3, unload.address(), "portal: unload of a buffered cell (ID 13721)");
 			std::array<std::uint8_t, 59> stub{
 				0x51, 0x52, 0x41, 0x50, 0x41, 0x51,  // push rcx, rdx, r8, r9
 				0x48, 0x83, 0xEC, 0x28,              // sub rsp, 28h

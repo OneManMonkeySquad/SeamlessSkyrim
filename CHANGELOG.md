@@ -11,6 +11,8 @@
 - Shorter hitch when you walk through a door or a city gate.
 - No 30 ms hitch as you walk on into a city from its gate.
 - No crash outdoors with No Grass In Objects when it extends the grass's range.
+- When another mod keeps the game from starting with Seamless Skyrim, the message says so and names that mod
+  if it can, instead of reading as if your version of Skyrim weren't supported.
 
 ## 0.19.0
 

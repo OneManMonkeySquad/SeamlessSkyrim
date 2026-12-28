@@ -451,7 +451,7 @@ namespace Portal::Ranged
 		{
 			static constexpr std::array<std::uint8_t, 6> kCall{ 0xFF, 0x90, 0x00, 0x05, 0x00, 0x00 };
 			const REL::Relocation<std::uintptr_t> at{ REL::RelocationID(17693, 18102), REL::Relocate(0x2FE, 0x2CD) };
-			Hooks::Require(std::memcmp(reinterpret_cast<const void*>(at.address()), kCall.data(), kCall.size()) == 0, "ranged: an arrow's launch");
+			Hooks::RequireBytes(at.address(), kCall, "ranged: an arrow's launch");
 			(void)trampoline.write_call<5>(at.address(), ArrowHook::Thunk);
 			REL::safe_write(at.address() + 5, std::uint8_t{ 0x90 });
 		}
@@ -464,7 +464,7 @@ namespace Portal::Ranged
 		{
 			static constexpr std::array<std::uint8_t, 6> kCall{ 0xFF, 0x90, 0xB8, 0x08, 0x00, 0x00 };
 			const REL::Relocation<std::uintptr_t> at{ launch, Hooks::Offset(0x221, 0x221, 0x221, 0x23B) };
-			Hooks::Require(std::memcmp(reinterpret_cast<const void*>(at.address()), kCall.data(), kCall.size()) == 0, "ranged: where a spell leaves from");
+			Hooks::RequireBytes(at.address(), kCall, "ranged: where a spell leaves from");
 			(void)trampoline.write_call<5>(at.address(), OriginHook::Thunk);
 			REL::safe_write(at.address() + 5, std::uint8_t{ 0x90 });
 		}

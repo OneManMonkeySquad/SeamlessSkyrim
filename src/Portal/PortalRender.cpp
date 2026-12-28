@@ -536,7 +536,7 @@ namespace
 			constexpr std::size_t           kMoved = 11;
 			const auto*                     code = reinterpret_cast<const std::uint8_t*>(target.address());
 			static constexpr std::uint8_t   expected[7] = { 0x48, 0x8B, 0xC4, 0x53, 0x48, 0x81, 0xEC };
-			Hooks::Require(std::memcmp(code, expected, sizeof(expected)) == 0 && code[9] == 0 && code[10] == 0, "portal: precipitation update");
+			Hooks::Require(std::memcmp(code, expected, sizeof(expected)) == 0 && code[9] == 0 && code[10] == 0, target.address(), "portal: precipitation update");
 			auto& trampoline = SKSE::GetTrampoline();
 			auto* stub = static_cast<std::uint8_t*>(trampoline.allocate(kMoved + 14));
 			std::memcpy(stub, code, kMoved);
@@ -3094,7 +3094,7 @@ namespace
 			SEAMLESS_ASSERT(reinterpret_cast<std::uintptr_t>(&player->GetActorRuntimeData().unk274) - reinterpret_cast<std::uintptr_t>(player) == Hooks::Offset<std::uintptr_t>(0x274, 0x274, 0x27C, 0x27C));
 			REL::Relocation<std::uintptr_t> target{ REL::RelocationID(39262, 40335) };
 			static constexpr std::uint8_t   expected[19] = { 0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x30 };
-			Hooks::Require(std::memcmp(reinterpret_cast<const void*>(target.address()), expected, sizeof(expected)) == 0, "portal: actor cull");
+			Hooks::RequireBytes(target.address(), expected, "portal: actor cull");
 			auto& trampoline = SKSE::GetTrampoline();
 			auto* stub = static_cast<std::uint8_t*>(trampoline.allocate(sizeof(expected) + 14));
 			std::memcpy(stub, expected, sizeof(expected));
@@ -3402,7 +3402,7 @@ namespace Portal::Render
             0x48, 0x8B, 0x4B, 0x08, 0x48, 0x85, 0xC9, 0x74, 0x06, 0x48, 0x8B, 0x01, 0xFF, 0x50, 0x10,              // +8
             0x48, 0x8B, 0x4B, 0x10, 0x48, 0x85, 0xC9, 0x74, 0x07, 0x48, 0x8B, 0x01, 0xFF, 0x50, 0x10, 0x90         // its view
 		};
-		Hooks::Require(std::memcmp(reinterpret_cast<const void*>(again.address()), kAgain, sizeof(kAgain)) == 0, "portal: a renderer texture freed");
+		Hooks::RequireBytes(again.address(), kAgain, "portal: a renderer texture freed");
 		const std::uint8_t jump[] = { 0xEB, sizeof(kAgain) - 2 };
 		REL::safe_write(again.address(), jump, sizeof(jump));
 	}

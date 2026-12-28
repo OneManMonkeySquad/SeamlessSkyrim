@@ -1191,7 +1191,7 @@ namespace Portal::Travel
 				Hooks::RedirectCall(PathingWaitHook::func, outSite.address(), PathingWaitHook::Thunk);
 			} else {
 				const auto* code = reinterpret_cast<const std::uint8_t*>(outSite.address());
-				Hooks::Require(code[0] == 0xE9 && outSite.address() + 5 + *reinterpret_cast<const std::int32_t*>(code + 1) == kWaitForPathing.address(),
+				Hooks::Require(code[0] == 0xE9 && outSite.address() + 5 + *reinterpret_cast<const std::int32_t*>(code + 1) == kWaitForPathing.address(), outSite.address(),
 					std::format("travel: jump to ID {}", kWaitForPathing.id()));
 				PathingWaitHook::func = SKSE::GetTrampoline().write_branch<5>(outSite.address(), PathingWaitHook::Thunk);
 			}

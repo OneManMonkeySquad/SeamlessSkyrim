@@ -25,36 +25,6 @@ namespace Hooks
 		return version >= SKSE::RUNTIME_SSE_1_7_99 ? a_ae1799 : a_ae;
 	}
 
-	// A hook site that isn't the code we reversed (a game build not read off, another mod's patch
-	// over it) stops the game at startup, with the site in the log. Left out, the hook's part was
-	// done by another, less tested path (cells detached and attached again, waits kept, a space
-	// purged), and what went wrong showed up hours later as a cell in a bad state.
-	//
-	// The stop alone was a crash to desktop at the main menu, the reason only in the log: the player
-	// is told first. a_mod: the DLL found at the site, when it is known.
-	inline void Require(bool a_found, std::string_view a_what, std::string_view a_mod = {})
-	{
-		if (!a_found) [[unlikely]] {
-			logger::critical("hooks: {}: the code at the hook site isn't the code this was written for; stopping", a_what);
-			spdlog::default_logger()->flush();
-			// Not in an agent session: nobody would close the box, and the agent reads the log.
-			if (!AgentMode::Enabled()) {
-				const auto log = SKSE::log::log_directory();
-				const auto text = std::format(
-					"SeamlessSkyrim can't run on this game (Skyrim {}).\n\n"
-					"The game's code where it hooks in ({}) isn't the code it was written for{}.\n\n"
-					"Remove SeamlessSkyrim, or report this with SeamlessSkyrim.log{}.\n\n"
-					"The game will now close.",
-					REL::Module::get().version().string("."), a_what, a_mod.empty() ? std::string{} : std::format(": another mod ({}) has changed it", a_mod),
-					log ? std::format(" (in {})", Paths::Utf8(*log)) : std::string{});
-				std::wstring wide(::MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0), L'\0');
-				::MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), wide.data(), static_cast<int>(wide.size()));
-				::MessageBoxW(nullptr, wide.c_str(), L"SeamlessSkyrim", MB_OK | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND);
-			}
-			__debugbreak();
-		}
-	}
-
 	// The DLL whose code a_address is, so a report of a problem in a chained hook says which mod is
 	// in it. A hook made through SKSE's trampoline leads first to a jump stub in memory no module
 	// owns (Community Shaders' RenderWorld): followed to where it jumps.
@@ -79,6 +49,97 @@ namespace Hooks
 		return "no module";
 	}
 
+	// The builds the hook sites were read off, so another mod is the likely reason for a site that
+	// differs. On any other build it is the build, and what stands at the site is no patch to follow.
+	inline bool ReadOff()
+	{
+		const auto version = REL::Module::get().version();
+		return version == SKSE::RUNTIME_SSE_1_5_97 || version == SKSE::RUNTIME_SSE_1_6_353 || version == SKSE::RUNTIME_SSE_1_6_1170 || version == SKSE::RUNTIME_SSE_1_7_104;
+	}
+
+	// The other mod's DLL that a jump or call at a_site leads into; empty when there is none.
+	inline std::string ModAt(std::uintptr_t a_site)
+	{
+		const auto*    code = reinterpret_cast<const std::uint8_t*>(a_site);
+		std::uintptr_t target = 0;
+		if (code[0] == 0xE8 || code[0] == 0xE9) {  // call/jmp rel32
+			target = a_site + 5 + *reinterpret_cast<const std::int32_t*>(code + 1);
+		} else if (code[0] == 0xFF && (code[1] == 0x15 || code[1] == 0x25)) {  // call/jmp [rip+disp32]
+			target = *reinterpret_cast<const std::uintptr_t*>(a_site + 6 + *reinterpret_cast<const std::int32_t*>(code + 2));
+		} else {
+			return {};
+		}
+		const auto module = ModuleOf(target);
+		return module == "no module" || module == Paths::Utf8(std::wstring_view(REL::Module::get().filename())) ? std::string{} : module;
+	}
+
+	// A hook site that isn't the code we reversed (a game build not read off, another mod's patch
+	// over it) stops the game at startup, with the site in the log. Left out, the hook's part was
+	// done by another, less tested path (cells detached and attached again, waits kept, a space
+	// purged), and what went wrong showed up hours later as a cell in a bad state.
+	//
+	// The stop alone was a crash to desktop at the main menu, the reason only in the log: the player
+	// is told first. The message named only the game's version, and players of a supported one read
+	// that theirs wasn't.
+	inline void Stop(std::string_view a_what, std::string_view a_found, std::string_view a_mod)
+	{
+		const auto  version = REL::Module::get().version().string(".");
+		std::string cause, reason, remedy;
+		if (!ReadOff()) {
+			cause = "a game build not read off";
+			reason = std::format("SeamlessSkyrim doesn't support this version of Skyrim ({}). It runs on 1.7.104, 1.6.1170, 1.6.353 and 1.5.97.", version);
+			remedy = "Remove SeamlessSkyrim";
+		} else if (a_mod.empty()) {
+			cause = "no other mod's DLL found there";
+			reason = std::format("SeamlessSkyrim can't start: another mod has probably changed a part of the game's code that it needs ({}). Your version of Skyrim ({}) is supported.", a_what, version);
+			remedy = "To find the mod, start the game without the SKSE mods you added last";
+		} else {
+			cause = std::format("changed by {}", a_mod);
+			reason = std::format("SeamlessSkyrim can't start: another mod ({}) has changed a part of the game's code that it needs ({}). Your version of Skyrim ({}) is supported.", a_mod, a_what, version);
+			remedy = "Remove one of the two mods";
+		}
+		logger::critical("hooks: {}: the code at the hook site isn't the code this was written for ({}; {}); stopping", a_what, a_found, cause);
+		spdlog::default_logger()->flush();
+		// Not in an agent session: nobody would close the box, and the agent reads the log.
+		if (!AgentMode::Enabled()) {
+			const auto log = SKSE::log::log_directory();
+			const auto text = std::format("{}\n\n{}, or report this with SeamlessSkyrim.log{}.\n\nThe game will now close.", reason, remedy,
+				log ? std::format(" (in {})", Paths::Utf8(*log)) : std::string{});
+			std::wstring wide(::MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0), L'\0');
+			::MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), wide.data(), static_cast<int>(wide.size()));
+			::MessageBoxW(nullptr, wide.c_str(), L"SeamlessSkyrim", MB_OK | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND);
+		}
+		__debugbreak();
+	}
+
+	// a_differs: how far into the site the first unexpected byte is, where another mod's jump stands
+	// when it isn't at the start.
+	inline void Require(bool a_found, std::uintptr_t a_site, std::string_view a_what, std::size_t a_differs = 0)
+	{
+		if (!a_found) [[unlikely]] {
+			std::string bytes = "bytes";
+			for (std::size_t i = 0; i < a_differs + 16; ++i) {
+				bytes += std::format(" {:02X}", reinterpret_cast<const std::uint8_t*>(a_site)[i]);
+			}
+			std::string mod;
+			if (ReadOff()) {
+				mod = ModAt(a_site);
+				if (mod.empty()) {
+					mod = ModAt(a_site + a_differs);
+				}
+			}
+			Stop(a_what, bytes, mod);
+		}
+	}
+
+	// The code at a_site must be a_expected.
+	inline void RequireBytes(std::uintptr_t a_site, std::span<const std::uint8_t> a_expected, std::string_view a_what)
+	{
+		const auto* code = reinterpret_cast<const std::uint8_t*>(a_site);
+		const auto  differs = static_cast<std::size_t>(std::ranges::mismatch(a_expected, std::span(code, a_expected.size())).in1 - a_expected.begin());
+		Require(differs == a_expected.size(), a_site, a_what, differs);
+	}
+
 	// A call or vtable slot we are about to redirect must lead to the function we reversed.
 	//
 	// One that leads out of SkyrimSE.exe is another mod's hook on the same spot (Community Shaders
@@ -96,10 +157,9 @@ namespace Hooks
 			const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
 			return std::pair{ base, base + nt->OptionalHeader.SizeOfImage };
 		}();
-		if (a_target >= begin && a_target < end) {
-			logger::critical("hooks: {}: leads to {:X} instead of ID {}", a_what, a_target - begin, a_expected.id());
+		if (a_target >= begin && a_target < end) [[unlikely]] {
+			Stop(a_what, std::format("leads to {:X} instead of ID {}", a_target - begin, a_expected.id()), {});
 		}
-		Require(a_target < begin || a_target >= end, a_what);
 		logger::info("hooks: {}: already redirected by another mod ({}); chained", a_what, ModuleOf(a_target));
 	}
 
@@ -108,24 +168,7 @@ namespace Hooks
 	inline void RequireCall(std::uintptr_t a_site, REL::RelocationID a_callee, std::string_view a_what)
 	{
 		const auto* code = reinterpret_cast<const std::uint8_t*>(a_site);
-		if (code[0] != 0xE8) {
-			// A user's log said only that RenderWorld's call wasn't there: the bytes tell a game build
-			// whose offset we never read (an instruction from the middle of the function) from another
-			// mod's patch (a jump, leading into its DLL).
-			std::string bytes;
-			for (int i = 0; i < 8; ++i) {
-				bytes += std::format("{:02X} ", code[i]);
-			}
-			std::string into = "no jump";
-			if (code[0] == 0xE9) {
-				into = ModuleOf(a_site + 5 + *reinterpret_cast<const std::int32_t*>(code + 1));
-			} else if (code[0] == 0xFF && (code[1] == 0x15 || code[1] == 0x25)) {  // call/jmp [rip+disp32]
-				into = ModuleOf(*reinterpret_cast<const std::uintptr_t*>(a_site + 6 + *reinterpret_cast<const std::int32_t*>(code + 2)));
-			}
-			logger::critical("hooks: {}: {}at the call site ({})", a_what, bytes, into);
-			const bool foreign = into != "no jump" && into != "no module" && into != Paths::Utf8(std::wstring_view(REL::Module::get().filename()));
-			Require(false, a_what, foreign ? into : std::string_view{});
-		}
+		Require(code[0] == 0xE8, a_site, a_what);
 		RequireTarget(a_site + 5 + *reinterpret_cast<const std::int32_t*>(code + 1), a_callee, a_what);
 	}
 
@@ -181,7 +224,7 @@ namespace Hooks
 			SKSE::GetTrampoline().write_branch<5>(target.address(), a_thunk);
 			return;
 		}
-		Hooks::Require(std::memcmp(reinterpret_cast<const void*>(target.address()), a_entry.data(), a_entry.size()) == 0, a_what);
+		RequireBytes(target.address(), a_entry, a_what);
 		auto& trampoline = SKSE::GetTrampoline();
 		auto* stub = static_cast<std::uint8_t*>(trampoline.allocate(a_entry.size() + 14));
 		std::memcpy(stub, a_entry.data(), a_entry.size());

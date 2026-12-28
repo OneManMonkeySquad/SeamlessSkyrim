@@ -705,8 +705,11 @@ Every engine address is a `REL::RelocationID(se, ae)`; call sites inside a funct
 1.6.629 or from 1.7.99 differs.
 
 A hook site that isn't the code reversed stops the game at startup (`Hooks::RequireCall`,
-`Hooks::RequireVfunc`, `Hooks::Require`: a `hooks: ...` critical line in the plugin log, then a
-breakpoint, which crash loggers report as `EXCEPTION_BREAKPOINT` in SeamlessSkyrim.dll). No hook
+`Hooks::RequireVfunc`, `Hooks::RequireBytes`, `Hooks::Require`: a `hooks: ...` critical line in the
+plugin log with the bytes found there, or where the call or slot leads, and the other mod's DLL when
+a jump there leads into one; a message box; then a breakpoint, which crash loggers report as
+`EXCEPTION_BREAKPOINT` in SeamlessSkyrim.dll). The box blames another mod on the builds listed in
+`Hooks::ReadOff`, the game version on any other: add a newly ported build there. No hook
 is optional, so a wrong offset for one version shows at that version's first launch. A call or
 vtable slot leading out of SkyrimSE.exe is another mod's hook: chained, and the mod named in the
 log. A user's crash offset is resolved against `build/Release/SeamlessSkyrim.pdb` of that release:

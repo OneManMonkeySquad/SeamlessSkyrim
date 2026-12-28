@@ -233,7 +233,7 @@ namespace
 		const auto firstCall = setup.address() + REL::Relocate(0x399, 0x37D);
 		const auto secondCall = setup.address() + REL::Relocate(0x3AE, 0x392);
 		const REL::RelocationID getWorldSpace{ 13169, 13314 };
-		Hooks::Require(*reinterpret_cast<const std::uint8_t*>(interiorJump) == 0x75, "native backend: street sun: the frame setup's interior check");
+		Hooks::Require(*reinterpret_cast<const std::uint8_t*>(interiorJump) == 0x75, interiorJump, "native backend: street sun: the frame setup's interior check");
 		Hooks::RequireCall(firstCall, getWorldSpace, "native backend: street sun (1)");
 		Hooks::RequireCall(secondCall, getWorldSpace, "native backend: street sun (2)");
 		auto& trampoline = SKSE::GetTrampoline();

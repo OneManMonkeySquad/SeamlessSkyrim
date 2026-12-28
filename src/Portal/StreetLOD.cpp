@@ -292,7 +292,7 @@ namespace Portal::StreetLOD
 		REL::Relocation<std::uintptr_t> tesWorld{ REL::RelocationID(13169, 13314) };
 		const bool                        tes1130 = REL::Module::IsAE() && REL::Module::get().version() >= SKSE::RUNTIME_SSE_1_6_1130;
 		const std::array<std::uint8_t, 8> kTesWorldCode{ 0x48, 0x8B, 0x81, std::uint8_t(tes1130 ? 0x48 : 0x40), 0x01, 0x00, 0x00, 0xC3 };
-		Hooks::Require(std::memcmp(reinterpret_cast<const void*>(tesWorld.address()), kTesWorldCode.data(), kTesWorldCode.size()) == 0, "street LOD: TES's worldspace getter");
+		Hooks::RequireBytes(tesWorld.address(), kTesWorldCode, "street LOD: TES's worldspace getter");
 		auto& trampoline = SKSE::GetTrampoline();
 		Hooks::RedirectCall(WorldspaceHook::func, worldSite.address(), WorldspaceHook::Thunk);
 		Hooks::RedirectCall(UpdateHook::func, updateSite.address(), UpdateHook::Thunk);

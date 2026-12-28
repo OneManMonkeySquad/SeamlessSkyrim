@@ -83,9 +83,9 @@ namespace Portal::CullingProcess
 			return stub;
 		}
 
-		bool Bytes(std::uintptr_t a_at, std::initializer_list<std::uint8_t> a_bytes)
+		void RequireBytes(std::uintptr_t a_at, std::initializer_list<std::uint8_t> a_bytes, std::string_view a_what)
 		{
-			return std::memcmp(reinterpret_cast<const void*>(a_at), std::data(a_bytes), a_bytes.size()) == 0;
+			Hooks::RequireBytes(a_at, std::span(std::data(a_bytes), a_bytes.size()), a_what);
 		}
 	}
 
@@ -94,7 +94,7 @@ namespace Portal::CullingProcess
 		const REL::Relocation<std::uintptr_t> constructor{ REL::RelocationID(74802, 76551) };
 		if (!REL::Module::IsAE()) {
 			const auto site = constructor.address() + 0x56;
-			Hooks::Require(Bytes(site - 7, { 0x48, 0x8D, 0x8F, 0x40, 0x01, 0x00, 0x00 }), "culling process: lea rcx, [rdi + 0x140]");
+			RequireBytes(site - 7, { 0x48, 0x8D, 0x8F, 0x40, 0x01, 0x00, 0x00 }, "culling process: lea rcx, [rdi + 0x140]");
 			Hooks::RequireCall(site, REL::RelocationID(74824, 74824), "culling process: free list");
 			SKSE::GetTrampoline().write_call<5>(site, &InitFreeList);
 			return;
@@ -102,9 +102,10 @@ namespace Portal::CullingProcess
 		// The same code on 1.6.353, 1.6.1170 and 1.7.104.
 		const auto loop = constructor.address() + 0xBF;
 		const auto after = constructor.address() + 0x164;
-		Hooks::Require(Bytes(constructor.address() + 0x8C, { 0x48, 0x8D, 0x9E, 0x10, 0x00, 0x02, 0x00 }) && Bytes(loop, { 0xBD, 0x00, 0x10, 0x00, 0x00 }) &&
-						   Bytes(after - 6, { 0x0F, 0x85, 0x6C, 0xFF, 0xFF, 0xFF }) && Bytes(after, { 0x4C, 0x89, 0xB7, 0x6C, 0x01, 0x03, 0x00 }),
-			"culling process: free list loop");
+		RequireBytes(constructor.address() + 0x8C, { 0x48, 0x8D, 0x9E, 0x10, 0x00, 0x02, 0x00 }, "culling process: free list slots");
+		RequireBytes(loop, { 0xBD, 0x00, 0x10, 0x00, 0x00 }, "culling process: free list loop");
+		RequireBytes(after - 6, { 0x0F, 0x85, 0x6C, 0xFF, 0xFF, 0xFF }, "culling process: free list loop's end");
+		RequireBytes(after, { 0x4C, 0x89, 0xB7, 0x6C, 0x01, 0x03, 0x00 }, "culling process: after the free list loop");
 		SKSE::GetTrampoline().write_branch<5>(loop, MakeStub(after));
 	}
 
