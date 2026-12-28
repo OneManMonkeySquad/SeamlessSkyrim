@@ -68,7 +68,7 @@ goes into `issues/<name>.md`, linked from the line.
 
 ## Crashes, freezes, memory
 
-- Fort Snowhawk (AE 1.7.104, Precision loaded): a crash ~1.5 s after bridge `door_go` from inside the front door (00056660, the street merged) to its outside (00057FBC), 3 of 3; not with portals off (2 of 2), nor arriving there from elsewhere. A ragdoll with a constraint's body gone (SkyrimSE.exe+B87474 from Precision's `hkbRagdollDriver_DriveToPose`), as the fort is merged; walking out not tried
+- Fort Snowhawk (AE 1.7.104, Precision loaded): a crash (SkyrimSE.exe+B87474) or a freeze ~1.5 s after bridge `door_go` from inside the front door (00056660, the street merged) to its outside (00057FBC), nearly every time; not with portals off. The engine's physics step of the street also drives the ragdolls of the fort's people, without the fort's lock. Cause known, not fixed (`issues/fort-snowhawk-ragdolls.md`); any door with people behind it can meet it
 - Once: a crash in the engine (SkyrimSE.exe+2CAA77, ID 19165+0x847, a cell's room bounds) ~1 s after a move from the Guardian Vault (ccBGSSSE013Lair, the Ratway merged behind its grate) to Red Eagle Redoubt; not again in 4 such moves
 - Once: a crash at an attach (SkyrimSE.exe+2DD0D8, ID 19486 from 19437: the cell's worldspace has no reference map, +0x138) at Blackreach's lift to Alftand (0004E504), right after moves between Labyrinthian and its maze; not again in 4 such moves
 - Once: a crash loading a save from the street, ~1700 units from the shop just walked in and out of (AE 1.7.104, SkyrimSE.exe+2C5D75, ID 19118 from 13363: a freed cell in `TES::exteriorBuffer`); not again in 13 such loads (2026-12-26)

@@ -743,6 +743,14 @@ the end. These were expensive to find. Add new ones in the same change that need
   - A street's world (seen from indoors) is stepped at the end of the frame in either mode; in
     the job it was never tried.
   - `bhkWorld+0xC701` is the active flag, read only by the step.
+  - Ragdolls are driven from one global list (`GraphPhysicsStepListener`, ID 385965), filled anew
+    each frame by the animation update with the graphs of actors in **every** world. Whichever
+    world is stepped, its step drives (ID 63551 → 63562) and reads back (63552 → 63563, which
+    empties the list) all of them, holding only its own `worldLock` (+0xC598). Another thread
+    changing the other world meanwhile: a queued constraint without owner, a crash at
+    SkyrimSE.exe+B87474 (ID 62288), or `hkpWorld::addConstraint` (ID 61308) never returning. A
+    graph's own world is at +0x238 (may be null); locking it around the calls deadlocks with
+    Precision (`issues/fort-snowhawk-ragdolls.md`).
   - A worldspace's world (`bhkWorldM`) holds only what lies within its broadphase, ±73728 units
     around a centre (+0xC5B0, Havok units) that the engine moves along with the player for the
     world it steps (ID 19196 → ID 78632, which shifts only past a threshold, through ID 77837).
