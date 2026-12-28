@@ -148,6 +148,8 @@ Where 2.0 differs from 1.9.1, and what the port does about it:
       requests (`TerrainVTFeedback.cs.hlsl`), the bake and the objects that fade into the ground
       (`Lighting.hlsl`); `State::SeamlessGroundPosition` for the DLL. Not in `Seamless.hlsli`: the
       other bases have no such pages, and their players would compile every shader again.
+    - Between two doors of different sizes the street is drawn scaled (`PlacementOf`): the rows'
+      length is the scale back (`Offset` for distances, `Direction` for unit vectors).
     - `Util::ForEachGridCell` gives the merged street's cells indoors (`SeamlessPortal_SetStreetCells`),
       `LodTerrain::CurrentLandWorldSpace` its worldspace.
     - Pages and the land data behind them (`LodTerrain`) stay when the player goes indoors. Thrown away

@@ -581,9 +581,9 @@ namespace Render::Backend
 	void SetStreetSky(RE::TESWorldSpace* a_worldspace, const RE::NiTransform& a_toInterior)
 	{
 		const auto  toStreet = a_toInterior.Invert();
-		const auto& turn = toStreet.rotate.entry;
-		state.streetGround[0] = { turn[0][0], turn[0][1], toStreet.translate.x, a_worldspace ? 1.0f : 0.0f };
-		state.streetGround[1] = { turn[1][0], turn[1][1], toStreet.translate.y, toStreet.translate.z };
+		const auto  turn = toStreet.rotate * toStreet.scale;
+		state.streetGround[0] = { turn.entry[0][0], turn.entry[0][1], toStreet.translate.x, a_worldspace ? 1.0f : 0.0f };
+		state.streetGround[1] = { turn.entry[1][0], turn.entry[1][1], toStreet.translate.y, toStreet.translate.z };
 		if (kind == Kind::kCommunityShaders && fork.setStreetSky) {
 			// Rows of the rotation, then interior z = street z * scale + offset.
 			float placement[11]{};

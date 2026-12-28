@@ -5631,7 +5631,7 @@ namespace Portal::Manager
 			}
 			if (primary) {
 				SendInteriorSun(street);
-				SendStreetSky(street ? linked->GetWorldspace() : nullptr, mapping.toLinked.Invert());
+				SendStreetSky(street ? linked->GetWorldspace() : nullptr, a_space.Placed().toSource);
 				::Render::Backend::SetStreetCells(street ? a_space.Cells() : std::vector<RE::TESObjectCELL*>{});
 			}
 			// (Not when the remote cells' own update did the same this frame, still loading.)

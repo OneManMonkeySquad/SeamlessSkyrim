@@ -80,12 +80,6 @@ namespace
 		return {};
 	}
 
-	// Where the engine puts whoever goes through a_door: on the other side.
-	const RE::NiPoint3& MarkerBehind(RE::FormID a_door)
-	{
-		return RE::TESForm::LookupByID<RE::TESObjectREFR>(a_door)->extraList.GetByType<RE::ExtraTeleport>()->teleportData->position;
-	}
-
 	std::vector<Lane> Lanes(const Doorway& a_doorway, const Portal::Doors::Mapping& a_mapping, const std::vector<RE::TESObjectCELL*>& a_cells)
 	{
 		const float widest = a_mapping.halfWidth - kFromFrame;
@@ -189,6 +183,11 @@ namespace
 
 namespace Portal::DoorLanes
 {
+	const RE::NiPoint3& MarkerBehind(RE::FormID a_door)
+	{
+		return RE::TESForm::LookupByID<RE::TESObjectREFR>(a_door)->extraList.GetByType<RE::ExtraTeleport>()->teleportData->position;
+	}
+
 	void Install()
 	{
 		DoorNodesHook::Install();

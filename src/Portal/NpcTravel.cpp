@@ -111,6 +111,10 @@ namespace
 		const auto at = Portal::Doors::Locate(a_mapping, a_source);
 		return RE::NiPoint3{ at.depth, at.side - std::clamp(at.side, -a_mapping.halfWidth, a_mapping.halfWidth), at.up - std::clamp(at.up, 0.0f, 2.0f * a_mapping.halfHeight) }.Length();
 	}
+	// The engine puts whoever goes through a door on the marker behind it. Someone a script moved away
+	// from in front of the door is wherever it wanted them: walked through all the same, they were
+	// back at the door.
+	constexpr float kAtMarker = 100.0f;
 	// And those sent through a door this frame (Sight), from farther off: they appeared behind it.
 	std::vector<RE::FormID> expected;
 
@@ -510,7 +514,10 @@ namespace Portal::NpcTravel
 				const auto& mapping = through->mapping;
 				const auto  toSource = mapping.toLinked.Invert();
 				const bool  wentIn = !old.space;  // from the player's space into the one behind the door
-				if (DistanceToOpening(mapping, wentIn ? old.position : toSource * old.position) < kDoorRange || std::ranges::find(expected, actor->GetFormID()) != expected.end()) {
+				const bool  atDoor = DistanceToOpening(mapping, wentIn ? old.position : toSource * old.position) < kDoorRange || std::ranges::find(expected, actor->GetFormID()) != expected.end();
+				const auto& pair = through->doorway->pair;
+				const float offMarker = actor->GetPosition().GetDistance(DoorLanes::MarkerBehind(wentIn ? pair.sourceDoor : pair.linkedDoor));
+				if (atDoor && offMarker < kAtMarker) {
 					// DoorIdleHook keeps the usual reach for the door from starting; one started some
 					// other way (not every NPC came in through that handler: Jon Battle-Born, following
 					// Carlotta in, didn't) would play on through the walk below. Not with a weapon out:

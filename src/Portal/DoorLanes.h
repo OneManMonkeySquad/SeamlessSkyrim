@@ -16,6 +16,9 @@ namespace Portal::DoorLanes
 	void Add(const Manager::Active& a_pair, const Doors::Mapping& a_mapping, const std::vector<RE::TESObjectCELL*>& a_cells);
 	void End();
 
+	// Where the engine puts whoever goes through a_door: on the other side.
+	const RE::NiPoint3& MarkerBehind(RE::FormID a_door);
+
 	// Main thread: where someone who entered the doorway at a_start, seen from the side they come out
 	// on, comes out; a_marker is where the engine put them. a_wentIn: from the player's space into the
 	// one behind the door.
