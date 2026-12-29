@@ -229,6 +229,8 @@ Scripts beside the MCP server (for loops, and commands with no MCP tool such as 
 - Run with `PYTHONPATH=. uv run python script.py` in `tools/skyrim-mcp`, then `import server`:
   `server.bridge.call(cmd, **args)` for a bridge command,
   `getattr(server.run_route, "fn", server.run_route)(steps=[...])` for an MCP tool.
+- `re_write {offset, hex}` writes bytes at the module base + offset (a switch flipped for a
+  before/after picture without a restart). `sounds`: the merged spaces' sounds as placed.
 - `re_read` takes an offset from the module base. For a heap address pass `address - base`; the
   base changes between launches, and `(Get-Process SkyrimSE).MainModule.BaseAddress` gave a wrong
   one once: work it out from a vtable read with `re_read` (the base that puts all of its entries

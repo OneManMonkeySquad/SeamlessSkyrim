@@ -2,6 +2,14 @@
 
 ## Latest
 
+- The haze and light in the air outside is seen through a doorway from indoors too, instead of
+  appearing at the step out (Community Shaders 2.1.5).
+- A river or a fire is heard through an open doorway and carries on across the step through,
+  instead of stopping there; it fades out within a few steps from the door.
+- Trees, houses and rocks further off are no longer missing from the view out of a building after walking
+  in (Honningbrew Meadery: the farm's tower).
+- A door set to always open can be shut: use it, and it stays shut until you use it again.
+
 ## 0.20.0
 
 - **Enemies come after you through a door between two rooms from across the room, and several at once**,

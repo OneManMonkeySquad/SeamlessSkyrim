@@ -31,6 +31,12 @@ namespace Portal::DoorUse
 	// Main thread: the doors used, both of each pair.
 	[[nodiscard]] std::vector<RE::FormID> UsedDoors();
 
+	// A pair set to stand open always that the player shut: it stays shut, opening for a use like
+	// any other door, until the player uses it again (LetOpen). Main thread.
+	void               KeepShut(RE::FormID a_door, RE::FormID a_linked);
+	bool               LetOpen(RE::FormID a_door);
+	[[nodiscard]] bool KeptShut(RE::FormID a_door);
+
 	// Any thread (the AI's): an NPC reached for a_door on its way through.
 	void NoteActorUse(RE::FormID a_door);
 	// Main thread: the doors NPCs reached for since the last call.
@@ -44,6 +50,8 @@ namespace Portal::DoorUse
 	void PublishOpen(std::vector<RE::FormID> a_doors);
 	// Any thread: a_door stands open (PublishOpen): an NPC walks through without reaching for it.
 	[[nodiscard]] bool StandsOpen(RE::FormID a_door);
+	// Any thread: the doors standing open (PublishOpen).
+	[[nodiscard]] std::vector<RE::FormID> OpenDoors();
 
 	// Main thread: forget every use (portals switched off, a game loaded).
 	void Clear();

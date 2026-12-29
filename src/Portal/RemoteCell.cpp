@@ -1508,6 +1508,56 @@ namespace Portal
 		Still(a_object, collision);
 	}
 
+	void RemoteCell::ShowOuter(RE::NiNode* a_root)
+	{
+		SEAMLESS_ASSERT(outerNodes.empty());
+		if (outer.empty()) {
+			return;  // loaded indoors: the distant land stands there
+		}
+		outerShown.reset(RE::NiNode::Create(0));
+		a_root->AttachChild(outerShown.get(), true);
+		for (auto* cell : outer) {
+			auto* loaded = cell->GetRuntimeData().loadedData;
+			auto* cell3D = loaded->cell3D.get();
+			// Not the people and loose things (0, 4): their bodies would have to come along.
+			std::vector<std::uint32_t> slots{ 2, 3 };
+			if (auto* bounded = loaded->multiBoundNode.get(); bounded && bounded->parent == cell3D && bounded->parentIndex > 4) {
+				slots.push_back(bounded->parentIndex);
+			}
+			for (const auto slot : slots) {
+				RE::NiPointer<RE::NiNode> node(cell3D->GetChildren()[static_cast<std::uint16_t>(slot)]->AsNode());
+				RE::NiPointer<RE::NiNode> standIn(RE::NiNode::Create(0));
+				cell3D->SetAt(slot, standIn.get());
+				outerShown->AttachChild(node.get(), true);
+				StillUnder(node.get());
+				outerNodes.push_back({ RE::NiPointer<RE::NiNode>(cell3D), node, standIn, slot });
+			}
+		}
+	}
+
+	void RemoteCell::HideOuter()
+	{
+		for (auto& [cell3D, node, standIn, slot] : outerNodes) {
+			outerShown->DetachChild(node.get());
+			cell3D->SetAt(slot, node.get());
+			std::vector<RE::NiPointer<RE::NiAVObject>> come;
+			for (auto& child : standIn->GetChildren()) {
+				if (child) {
+					come.push_back(child);
+				}
+			}
+			for (auto& child : come) {
+				standIn->DetachChild(child.get());
+				node->AttachChild(child.get(), true);
+			}
+		}
+		outerNodes.clear();
+		if (outerShown) {
+			outerShown->parent->DetachChild(outerShown.get());
+			outerShown.reset();
+		}
+	}
+
 	void RemoteCell::HangPersistentInCells()
 	{
 		int taken = 0;

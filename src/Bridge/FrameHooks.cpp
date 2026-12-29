@@ -8,6 +8,7 @@
 #include "Bridge/Perf.h"
 
 #include "Portal/CameraLimit.h"
+#include "Portal/SpaceSounds.h"
 #include "Portal/WeatherSounds.h"
 #include "Portal/PortalManager.h"
 #include "Portal/PortalRender.h"
@@ -120,6 +121,7 @@ namespace
 				Portal::Manager::Update(a_delta);
 				Portal::Travel::Update();
 				Portal::WeatherSounds::Update();
+				Portal::SpaceSounds::Update(a_delta);
 			}
 			const auto approach = Portal::Manager::CameraLimit();
 			const auto leave = Portal::Travel::CameraLimit();

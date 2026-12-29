@@ -15,6 +15,8 @@ namespace
 	// Under usedLock: the player's use is the main thread's, the bridge's activate another's.
 	std::recursive_mutex usedLock;
 	std::vector<Entry>   used;
+	// Both doors of each pair the player shut though it is set to stand open. Under usedLock.
+	std::vector<RE::FormID> keptShut;
 
 	std::mutex              actorUsesLock;
 	std::vector<RE::FormID> actorUses;  // under actorUsesLock
@@ -105,6 +107,33 @@ namespace Portal::DoorUse
 		return doors;
 	}
 
+	void KeepShut(RE::FormID a_door, RE::FormID a_linked)
+	{
+		std::scoped_lock lock(usedLock);
+		std::erase_if(used, [&](const Entry& a_used) { return a_used.door == a_door || a_used.linked == a_door; });
+		keptShut.push_back(a_door);
+		keptShut.push_back(a_linked);
+	}
+
+	bool LetOpen(RE::FormID a_door)
+	{
+		std::scoped_lock lock(usedLock);
+		const auto       it = std::ranges::find(keptShut, a_door);
+		if (it == keptShut.end()) {
+			return false;
+		}
+		// Pushed in pairs: the pair's first door is at the even index.
+		const auto first = keptShut.begin() + (it - keptShut.begin()) / 2 * 2;
+		keptShut.erase(first, first + 2);
+		return true;
+	}
+
+	bool KeptShut(RE::FormID a_door)
+	{
+		std::scoped_lock lock(usedLock);
+		return std::ranges::find(keptShut, a_door) != keptShut.end();
+	}
+
 	void NoteActorUse(RE::FormID a_door)
 	{
 		std::scoped_lock lock(actorUsesLock);
@@ -159,11 +188,18 @@ namespace Portal::DoorUse
 		return std::ranges::find(open, a_door) != open.end();
 	}
 
+	std::vector<RE::FormID> OpenDoors()
+	{
+		std::scoped_lock lock(openLock);
+		return open;
+	}
+
 	void Clear()
 	{
 		{
 			std::scoped_lock lock(usedLock);
 			used.clear();
+			keptShut.clear();
 		}
 		{
 			std::scoped_lock lock(actorUsesLock);
@@ -179,6 +215,10 @@ namespace Portal::DoorUse
 		for (const auto& entry : used) {
 			doors.push_back({ { "door", std::format("{:08X}", entry.door) }, { "linked", std::format("{:08X}", entry.linked) }, { "left", entry.left } });
 		}
-		return { { "force", static_cast<int>(GetForce()) }, { "used", doors } };
+		json shut = json::array();
+		for (const auto door : keptShut) {
+			shut.push_back(std::format("{:08X}", door));
+		}
+		return { { "force", static_cast<int>(GetForce()) }, { "used", doors }, { "keptShut", shut } };
 	}
 }

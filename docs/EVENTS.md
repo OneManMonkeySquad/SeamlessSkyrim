@@ -65,7 +65,8 @@ Walking through a door the player didn't use for this trip (it stands open, an N
 picture walked into): the player's activation of the door, once per trip, at the crossing
 (`TellOfWalkThrough`): `TESActivateEvent` to every sink (`OnActivate`), then its activate children.
 A use that opened the door, or one of a door standing open while the player stayed at it, already
-sent it: nothing more. Checked: one event per walk through, used or not.
+sent it: nothing more. Checked: one event per walk through, used or not. A use that shuts a door
+(one opened by a use, or set to stand open always) sends its activation too and counts for no trip.
 
 ## Later than in the game
 

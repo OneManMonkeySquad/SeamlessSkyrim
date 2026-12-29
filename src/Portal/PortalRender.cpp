@@ -3674,6 +3674,38 @@ namespace Portal::Render
 		return result;
 	}
 
+	void SetStreetAir()
+	{
+		auto* sky = RE::Sky::GetSingleton();
+		auto* current = sky && sky->currentWeather ? Portal::StreetWeather::Outdoor(sky->currentWeather) : nullptr;
+		if (!current) {
+			return;
+		}
+		auto*                     last = sky->lastWeather ? Portal::StreetWeather::Outdoor(sky->lastWeather) : nullptr;
+		RE::Sky::COLOR_BLEND      blend{};
+		RE::TESWeather::ColorTime time1{};
+		RE::TESWeather::ColorTime time2{};
+		sky->FillColorBlend(blend, current, sky->currentWeatherPct, time1, time2);
+		// A weather without the form has the engine's own values (ID 107010).
+		constexpr std::array<float, 12> kNone{ 2.0f, 0.0f, 1.0f, 1.0f, 1.0f, 0.3f, 300.0f, 15.0f, 0.3f, 0.83f, 0.85f, 40.0f };
+		static_assert(sizeof(RE::BSVolumetricLightingRenderData) == sizeof(kNone));
+		std::array<float, 12> air{};
+		const auto            add = [&](RE::TESWeather* a_weather, RE::TESWeather::ColorTime a_time, float a_weight) {
+			auto*       form = a_weather->volumetricLighting[a_time];
+			const auto* values = form ? reinterpret_cast<const float*>(static_cast<RE::BSVolumetricLightingRenderData*>(form)) : kNone.data();
+			for (std::size_t i = 0; i < air.size(); ++i) {
+				air[i] += values[i] * a_weight;
+			}
+		};
+		add(current, time1, blend.blend[0]);
+		add(current, time2, blend.blend[1]);
+		if (last) {
+			add(last, time1, blend.blend[2]);
+			add(last, time2, blend.blend[3]);
+		}
+		std::memcpy(&RE::BSVolumetricLightingRenderData::GetCurrentRenderData(), air.data(), sizeof(air));
+	}
+
 	std::optional<SunColors> OutdoorSunColors()
 	{
 		return WeatherLighting().transform([](const Outdoors& a_weather) { return SunColors{ a_weather.sun, a_weather.plainAmbient }; });

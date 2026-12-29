@@ -71,6 +71,11 @@ namespace Portal::Render
 		RE::NiColor ambient;
 	};
 	[[nodiscard]] std::optional<SunColors> OutdoorSunColors();
+	// Main thread, each frame the street is merged into an interior: the light in the street's air
+	// (volumetric lighting) set from the outdoor weather, blended by the hour and the weather's
+	// change as the sky does it outdoors (ID 26248). Indoors the sky leaves it alone, at values
+	// that show nothing: the haze outside went out at the step through the door.
+	void SetStreetAir();
 	// The outdoors' directional ambient for a surface facing a_normal (world), from the weather.
 	[[nodiscard]] std::optional<RE::NiColor> OutdoorAmbient(const RE::NiPoint3& a_normal);
 	// The light on the street's ground at a_cell (exterior): the outdoor ambient from above and the

@@ -872,7 +872,8 @@ namespace
 		return !Outdoors(a_door) && a_linkedOutdoors;
 	}
 
-	// The pair stands open whoever uses it (it can't be shut), and already before the space behind
+	// The pair stands open whoever uses it (only the player can shut it, and not a gate:
+	// OpenBySetting), and already before the space behind
 	// it is there: it is never seen shut, so never seen opening either. a_door: the one in the
 	// player's space; its linked door needn't be loaded.
 	// Either door of the pair is locked. Such a pair is a portal only where the player gets through
@@ -909,7 +910,7 @@ namespace
 		const bool outdoors = Outdoors(a_door);
 		const auto key = Portal::Doors::CorrectionDoor(a_door->GetFormID(), outdoors, a_linked, a_linkedOutdoors);
 		return (outdoors && a_linkedOutdoors) ||
-		       (!doorDriver && !StreetShownLive(a_door, a_linkedOutdoors) && Portal::Doors::AlwaysOpen(key));
+		       (!doorDriver && !StreetShownLive(a_door, a_linkedOutdoors) && Portal::Doors::AlwaysOpen(key) && !Portal::DoorUse::KeptShut(a_door->GetFormID()));
 	}
 
 	bool OpenFromAfar(RE::TESObjectREFR* a_door, RE::TESObjectREFR* a_linked)
@@ -917,7 +918,7 @@ namespace
 		return OpenFromAfar(a_door, a_linked->GetFormID(), Outdoors(a_linked));
 	}
 
-	// The pair stands open whoever uses it (it can't be shut): from afar, or set to stand open always
+	// The pair stands open whoever uses it: from afar, or set to stand open always
 	// and its space shown. A door out of a building has no stand-in (StreetShownLive), so it is seen
 	// shut until its street comes and swings open then (OpenFromAfar's are shown open at once).
 	bool StandsOpen(RE::TESObjectREFR* a_door, RE::FormID a_linked, bool a_linkedOutdoors)
@@ -928,12 +929,19 @@ namespace
 		const bool outdoors = Outdoors(a_door);
 		const auto key = Portal::Doors::CorrectionDoor(a_door->GetFormID(), outdoors, a_linked, a_linkedOutdoors);
 		return Portal::DoorUse::GetForce() == Portal::DoorUse::Force::kNone && !PairLocked(a_door, a_linked) && !a_door->IsActivationBlocked() && !doorDriver &&
-		       Portal::Doors::AlwaysOpen(key) && SpaceShown(a_door->GetFormID());
+		       Portal::Doors::AlwaysOpen(key) && !Portal::DoorUse::KeptShut(a_door->GetFormID()) && SpaceShown(a_door->GetFormID());
 	}
 
 	bool StandsOpen(RE::TESObjectREFR* a_door, RE::TESObjectREFR* a_linked)
 	{
 		return StandsOpen(a_door, a_linked->GetFormID(), Outdoors(a_linked));
+	}
+
+	// The pair stands open because it is set to, not as a city gate or with every door forced
+	// open: the player's use shuts it (DoorUse::KeepShut) until they use it again.
+	bool OpenBySetting(RE::TESObjectREFR* a_door, RE::TESObjectREFR* a_linked)
+	{
+		return Portal::DoorUse::GetForce() == Portal::DoorUse::Force::kNone && !Gate(a_door, a_linked) && StandsOpen(a_door, a_linked);
 	}
 
 	// ---- door drive (DoorDriveApi.h) ----------------------------------------------------------
@@ -1820,6 +1828,10 @@ namespace
 		// The LOD root's parent is the engine's objects root (TES::objRoot), which holds the outdoor
 		// grid's cells as well when the player walked in from the street: everything in it moves.
 		const auto moveBy = a_toSource * root->local.Invert();
+		{
+			const Perf::Scope scope("merge: outer cells");
+			remote.ShowOuter(root);
+		}
 		state.bounds.BeforeMove(root);
 		root->local = a_toSource;
 		// Updated before HangInto below, which keeps it where it is drawn now.
@@ -1896,6 +1908,7 @@ namespace
 		Portal::RecomputeBounds(root.get());
 		Portal::SettleMotion(root.get());
 		mergedLOD->bounds.Restore();
+		remote.HideOuter();
 		mergedLOD.reset();
 	}
 
@@ -2761,11 +2774,11 @@ namespace
 		}
 	}
 
-	// Open because the player or an NPC used it, so using it shuts it.
+	// Open because the player or an NPC used it, or because it is set to stand open: using it shuts it.
 	bool ClosableDoor(RE::TESObjectREFR* a_door)
 	{
 		auto* linked = LinkedOf(a_door);
-		return linked && Portal::DoorUse::Used(a_door->GetFormID()) && !StandsOpen(a_door, linked);
+		return linked && (StandsOpen(a_door, linked) ? OpenBySetting(a_door, linked) : Portal::DoorUse::Used(a_door->GetFormID()));
 	}
 
 	// An open doorway has no collision for the crosshair to find its door by (Doors::Open): a door
@@ -2774,7 +2787,9 @@ namespace
 	{
 		auto*      player = RE::PlayerCharacter::GetSingleton();
 		auto*      here = player->GetParentCell();
-		const auto used = Portal::DoorUse::UsedDoors();
+		// With the doors standing open: one set to stand open always can be shut too.
+		auto used = Portal::DoorUse::UsedDoors();
+		std::ranges::copy(Portal::DoorUse::OpenDoors(), std::back_inserter(used));
 		if (used.empty() || !here) {
 			return;
 		}
@@ -2969,8 +2984,8 @@ namespace
 
 	// Using a seamless door opens it, or shuts it again if it was opened by a use; never the
 	// engine's trip through it with a loading screen (walking through the open doorway is the
-	// trip). One that stands open (a city gate, set to stand open always, all doors forced open)
-	// can't be shut. Also right after its lock was picked, when the engine uses the door itself.
+	// trip). A city gate can't be shut, nor any door while all are forced open; one set to stand
+	// open always is shut until the player uses it again (OpenBySetting). Also right after its lock was picked, when the engine uses the door itself.
 	// Unless the door can't open for its far side: then the use is the engine's, as without the mod.
 	struct DoorActivateHook
 	{
@@ -3009,7 +3024,12 @@ namespace
 					NotePlayerUse(id, false);
 					return true;
 				}
-				if (StandsOpen(a_target, linked)) {
+				if (OpenBySetting(a_target, linked)) {
+					logger::info("portal: door {:08X} used: shuts, though set to stand open", id);
+					Portal::DoorUse::KeepShut(id, linked->GetFormID());
+					PlayDoorSound(id, linked->GetFormID(), false);
+					ForgetPlayerUse(id, linked->GetFormID());
+				} else if (StandsOpen(a_target, linked)) {
 					logger::info("portal: door {:08X} used: stands open", id);
 					NotePlayerUse(id, false);
 				} else if (Ajar(id)) {
@@ -3021,6 +3041,9 @@ namespace
 					}
 					ForgetPlayerUse(id, linked->GetFormID());
 				} else {
+					// One the player had shut stands open again from here on; the use opens it meanwhile
+					// (its street, shown only live, may have to come first).
+					Portal::DoorUse::LetOpen(id);
 					if (Portal::DoorUse::Use(id, linked->GetFormID())) {
 						PlayDoorSound(id, linked->GetFormID(), true);
 					}
@@ -4135,7 +4158,12 @@ namespace Portal::Manager
 		TrackHeading(player->GetPosition());
 		NoteActorUses();
 		for (const auto& [door, linked] : Portal::DoorUse::Update(a_delta)) {
-			PlayDoorSound(door, linked, false);
+			// A use run out on a pair that stands open anyway shuts nothing.
+			auto* used = Lookup(door);
+			auto* usedLinked = Lookup(linked);
+			if (!used || !usedLinked || !StandsOpen(used, usedLinked)) {
+				PlayDoorSound(door, linked, false);
+			}
 		}
 		UpdatePlayerUses(player, a_delta);
 		const auto candidate = CandidateDoor(player, a_delta);
@@ -4858,6 +4886,7 @@ namespace Portal::Manager
 		}
 		auto* linked = door && enabled ? UsedPairOf(door) : nullptr;
 		return !linked                     ? DoorPrompt::kEngine :
+		       OpenBySetting(door, linked) ? DoorPrompt::kClose :
 		       StandsOpen(door, linked)    ? DoorPrompt::kNone :
 		       DoorUse::Used(a_door)       ? DoorPrompt::kClose :
 		                                     DoorPrompt::kOpen;
@@ -5020,7 +5049,7 @@ namespace Portal::Manager
 		RE::NiPointer<RE::NiLight>            shadowLightOwn;  // the shadow light's own, to put back
 		RE::BSShadowDirectionalLight*         shadowLightSwapped = nullptr;
 
-		void AimSunShadow(const RE::NiPoint3* a_towardSun)
+		void AimSunShadow(const RE::NiPoint3* a_towardSun, const RE::NiColor* a_color = nullptr)
 		{
 			auto* world = RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0];
 			auto* shadow = world ? world->GetRuntimeData().sunShadowDirLight : nullptr;
@@ -5056,6 +5085,11 @@ namespace Portal::Manager
 				m.entry[row][0] = along[row];
 				m.entry[row][1] = side[row];
 				m.entry[row][2] = up[row];
+			}
+			// The light in the air takes its colour from the shadow light's (ID 107017): with the
+			// interior's, the street's haze was a sixth as bright as outside.
+			if (a_color) {
+				streetSun->GetLightRuntimeData().diffuse = *a_color;
 			}
 			RE::NiUpdateData update;
 			streetSun->Update(update);
@@ -5605,6 +5639,7 @@ namespace Portal::Manager
 				cull.street = street;
 				if (cull.street && mergedLOD) {
 					cull.roots.emplace_back(mergedLOD->root.get());
+					cull.beyond = remote.OuterShown();
 					for (const auto& moved : mergedLOD->persistent) {
 						cull.roots.push_back(moved.node);
 					}
@@ -5721,7 +5756,14 @@ namespace Portal::Manager
 					::Render::Backend::SetStreetSunColors(a_room.sunColors ? &a_room.sunColors->sunlight : nullptr, a_room.sunColors ? &a_room.sunColors->ambient : nullptr);
 					if (street && lighting) {
 						const RE::NiPoint3 towardSun{ (*lighting)[3], (*lighting)[4], (*lighting)[5] };
-						AimSunShadow(&towardSun);
+						if (::Render::Backend::KeepsStreetAir()) {
+							const float scale = outdoors ? outdoors->hdr.sunlightScale : 1.0f;
+							const RE::NiColor sun{ (*lighting)[0] * scale, (*lighting)[1] * scale, (*lighting)[2] * scale };
+							Portal::Render::SetStreetAir();
+							AimSunShadow(&towardSun, &sun);
+						} else {
+							AimSunShadow(&towardSun);
+						}
 					} else {
 						AimSunShadow(nullptr);
 					}
@@ -6166,6 +6208,21 @@ namespace Portal::Manager
 			}
 		}
 		return cells;
+	}
+
+	std::vector<MergedSpace> MergedSpaces()
+	{
+		std::vector<MergedSpace> spaces;
+		const auto               away = [](RE::FormID a_door) { return CameraPosition().GetDistance(Portal::Doors::ShownCenter(Lookup(a_door))); };
+		if (const auto portal = GetActive(); portal && remote.merged) {
+			spaces.push_back({ remote.Cells(), shownSwing.door == portal->sourceDoor ? shownSwing.amount : 0.0f, away(portal->sourceDoor) });
+		}
+		for (const auto& beside : besideRooms) {
+			if (const auto* space = KeptSpace(beside.cell); space && !beside.paused) {
+				spaces.push_back({ space->Cells(), std::clamp(beside.state->swing, 0.0f, 1.0f), away(beside.sourceDoor) });
+			}
+		}
+		return spaces;
 	}
 
 	int MergedRoomBehind(RE::FormID a_door)

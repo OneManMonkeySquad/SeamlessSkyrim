@@ -1415,6 +1415,8 @@ the end. These were expensive to find. Add new ones in the same change that need
 ## The outdoors seen from indoors
 
 - **Distant LOD survives indoors:** Tamriel's terrain manager stays active with its LOD loaded.
+  It leaves out what stands in cells that are attached, drawn or not: with the grid kept attached on
+  walking in but only nine cells drawn, everything between those and the grid's edge was missing.
   Its land, object and tree nodes are only culled (`SetAppCulled`).
   `GetLODRoot()` is 'LandLOD' (ground and objects); trees ('DistantRefLOD') and water ('WaterLOD') hang
   beside it under its parent 'LODRoot'. One copy for all worldspaces: seen through a gate whose two
@@ -1463,6 +1465,20 @@ the end. These were expensive to find. Add new ones in the same change that need
     is set for the menu's own and tone maps its picture with it: an override for the world must be there
     for that copy only (`ImageSpaceReadHook`). Left set, the skills menu had no sky and the inventory
     wasn't drawn at all.
+- **The weather's light in the air** (volumetric lighting) has three things the interior lacks:
+  - Its values (`BSVolumetricLightingRenderData::GetCurrentRenderData`, 12 floats, copied into the
+    descriptor each frame while ID 414914 is set) come from the sky's colour update (ID 26246, SE
+    25699, which calls ID 26248), skipped in interior and dome-only mode: indoors they stay at the
+    engine's own (ID 107010: intensity 2, density 0.3 / 300 / 15 / 0.3), which show next to nothing.
+  - Its colour is the sun shadow light's `light->diffuse` (ID 107017, mixed with the form's own
+    colour by its contribution), without the image space's sunlight scale.
+  - `Main::RenderPlayerView` + 0x30F runs it only with `bVolumetricLightingEnable` (ID 414913),
+    and ID 107023 not when its third argument (ID 415040, the state's interior flag; 0 in an
+    interior with Interior Sun) and `bVolumetricLightingDisableInterior` (ID 391215) are both set.
+    Community Shaders writes ID 414913 itself, at each change between indoors and outdoors.
+- **A reference's looping sound** (a sound marker, a fire: `ExtraSound`) is started when its 3D
+  loads or it is enabled (ID 19828: `GetSoundHandle`, `SetPosition` at the reference's own place,
+  `Play`) and released when unloaded, not per frame; the distance to the listener does the rest.
 - **Weather sounds** play in full and dome-only mode only, through the whole space.
   `Sky::SetMode` drops the sky's sounds (ID 26290, a hard stop) and builds the current and last
   weather's again (ID 26264, flags 0x80A, 0xA for thunder; `Sky::skySoundList`, entries of 0x28:

@@ -56,6 +56,18 @@ namespace ReverseEngineering
 		return { { "offset", offset }, { "size", read }, { "hex", hex } };
 	}
 
+	json WriteMemory(const json& a_args)
+	{
+		const auto                offset = a_args.at("offset").get<std::uint64_t>();
+		const auto                hex = a_args.at("hex").get<std::string>();
+		std::vector<std::uint8_t> bytes;
+		for (std::size_t i = 0; i + 1 < hex.size(); i += 2) {
+			bytes.push_back(static_cast<std::uint8_t>(std::stoul(hex.substr(i, 2), nullptr, 16)));
+		}
+		REL::safe_write(REL::Module::get().base() + offset, bytes.data(), bytes.size());
+		return { { "offset", offset }, { "size", bytes.size() } };
+	}
+
 	namespace
 	{
 		RE::FormID FormIDArg(const json& a_value)

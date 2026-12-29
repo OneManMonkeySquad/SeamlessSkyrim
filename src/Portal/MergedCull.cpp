@@ -872,6 +872,31 @@ namespace Portal::MergedCull
 			                                                                           nullptr;
 		}
 
+		// Drawn whatever is seen of it, the street's far part cost 4 ms a frame anywhere in the house.
+		void CullBeyond(const Room& a_room, const Render::Doorway::Door& a_door, const RE::NiCamera& a_camera)
+		{
+			const bool none = Unseen(a_room, a_door, a_camera) != nullptr;
+			doorCenter = a_door.center;
+			current = planes;
+			for (auto& node : a_room.beyond->GetChildren()) {
+				if (!node) {
+					continue;
+				}
+				for (auto& child : node->AsNode()->GetChildren()) {
+					if (!child) {
+						continue;
+					}
+					const auto& bound = child->worldBound;
+					// A cliff tall enough for its shadow to reach the doorway (the sun under 14 degrees)
+					// stays: the sunlight in the room would change with where the player looks.
+					const bool tall = bound.radius * 8.0f > bound.center.GetDistance(a_door.center);
+					if (bound.radius > 0.0f && !tall && (none || Classify(bound.center, bound.radius) == Side::kOutside)) {
+						Hide(child.get());
+					}
+				}
+			}
+		}
+
 		// The rooms are culled one after the other, each against its own doorway; they are disjoint
 		// subtrees, so what one keeps says nothing about another.
 		// a_unseen: no line of sight reaches the room (the camera stands in another one).
@@ -888,6 +913,9 @@ namespace Portal::MergedCull
 				if (!roomCull || !HasRooms(a_room)) {
 					return;
 				}
+			}
+			if (room->beyond && !inside && mode != Mode::kHideAll) {
+				CullBeyond(*room, door, *RE::Main::WorldRootCamera());
 			}
 			// The street casts the sun's shadows (Interior Sun), into the room too: hidden whole while
 			// the doorway was off screen, the sunlit patches on the room's walls changed; shape by

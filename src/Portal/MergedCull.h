@@ -19,6 +19,8 @@ namespace Portal::MergedCull
 		// culled at most as far as SetStreetMode allows.
 		bool                                        street = false;
 		std::vector<RE::NiPointer<RE::NiAVObject>> roots;
+		// Among the roots: what stands in its cells beyond the nine (RemoteCell::ShowOuter). Always culled.
+		RE::NiPointer<RE::NiNode> beyond;
 		// A city gate's other side: only its cells where the engine shows the player's side in full
 		// too. Beyond, the distant land they share is drawn, as after walking through.
 		bool                                        gate = false;

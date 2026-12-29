@@ -227,6 +227,15 @@ namespace Portal::Manager
 	// Main thread: every cell merged into the world and drawn now, the shown room's and those beside
 	// it (not paused ones).
 	[[nodiscard]] std::vector<RE::TESObjectCELL*> MergedCells();
+	// Main thread: the same by space, each with how far the door it is seen through stands open (0..1)
+	// and how far the camera is from it.
+	struct MergedSpace
+	{
+		std::vector<RE::TESObjectCELL*> cells;
+		float                           open;
+		float                           away;
+	};
+	[[nodiscard]] std::vector<MergedSpace> MergedSpaces();
 	// Any thread: which merged room a shape is in, by its slot with the render backend (0 the shown
 	// room), or -1.
 	[[nodiscard]] int MergedRoomOf(const RE::BSGeometry* a_shape);

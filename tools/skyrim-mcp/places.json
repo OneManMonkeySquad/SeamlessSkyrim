@@ -153,6 +153,17 @@
       780.5424194335938
     ]
   },
+  "honningbrew-door-look-out": {
+    "cell": "HonningbrewMeadery01",
+    "headingDeg": 181.59649658203125,
+    "interior": true,
+    "note": "Inside Honningbrew Meadery at its front door (00015C2A, set to always open), looking out at the road and Whiterun's plain. With the user's quicksave there (2026-12-29): storm 0010A241, fog outside.",
+    "pos": [
+      -1281.9124755859375,
+      -1217.8214111328125,
+      0.34994757175445557
+    ]
+  },
   "honningbrew-door-rain-se": {
     "cell": "HonningbrewMeadery01",
     "headingDeg": 176.5614013671875,

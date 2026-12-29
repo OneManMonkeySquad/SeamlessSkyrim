@@ -40,6 +40,7 @@ namespace
 		void (*setPortalShadows)(RE::BSShadowDirectionalLight*, void*, void*) = nullptr;
 		void (*setMergedSun)(RE::BSShadowDirectionalLight*, void*, void*) = nullptr;
 		bool (*sunFromMask)() = nullptr;
+		bool (*streetAir)() = nullptr;
 		void (*setPortalWorldspace)(RE::TESWorldSpace*) = nullptr;
 		void (*setPortalCamera)(float, float) = nullptr;
 		void (*beginPass)(RE::NiDirectionalLight*, bool) = nullptr;
@@ -74,6 +75,7 @@ namespace
 		Find(a_module, "SeamlessPortal_SetPortalShadows", fork.setPortalShadows);
 		Find(a_module, "SeamlessPortal_SetMergedSun", fork.setMergedSun);
 		Find(a_module, "SeamlessPortal_SunFromMask", fork.sunFromMask);
+		Find(a_module, "SeamlessPortal_StreetAir", fork.streetAir);
 		Find(a_module, "SeamlessPortal_SetPortalWorldspace", fork.setPortalWorldspace);
 		Find(a_module, "SeamlessPortal_SetPortalCamera", fork.setPortalCamera);
 		Find(a_module, "SeamlessPortal_BeginPass", fork.beginPass);
@@ -669,6 +671,11 @@ namespace Render::Backend
 		return kind == Kind::kCommunityShaders && fork.setPortalShadows;
 	}
 
+	bool KeepsStreetAir()
+	{
+		return kind == Kind::kCommunityShaders && fork.streetAir && fork.streetAir();
+	}
+
 	void SetPortalShadows(RE::BSShadowDirectionalLight* a_light, void* a_shadowMaps, void* a_volumetricShadowMaps)
 	{
 		if (CanShadowPortal()) {
@@ -774,6 +781,7 @@ namespace Render::Backend
 			{ "mergedRooms", MergedRooms() },
 			{ "masksGates", CanMaskGate() },
 			{ "mergesGates", CanMergeGates() },
+			{ "keepsStreetAir", KeepsStreetAir() },
 			{ "mergedSun", Render::Native::DescribeMergedSun() },
 			{ "enb", Render::Enb::Describe() },
 		};

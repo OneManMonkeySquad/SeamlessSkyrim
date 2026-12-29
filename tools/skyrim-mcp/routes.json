@@ -3054,6 +3054,97 @@
       }
     ]
   },
+  "honningbrew-storm-out-and-in": {
+    "note": "Honningbrew Meadery in a storm (haze outside), its door set to always open: out through the door and back in. The haze seen through the doorway must be there from inside and not step at either crossing (capture); the door shut by the player stays shut and opens again on a use.",
+    "steps": [
+      {
+        "place": "honningbrew-door-look-out"
+      },
+      {
+        "console": "fw 10a241"
+      },
+      {
+        "wait": 8
+      },
+      {
+        "check": {
+          "cell": "HonningbrewMeadery01",
+          "name": "inside-looking-out",
+          "scene": false
+        }
+      },
+      {
+        "activate": "00015C2A"
+      },
+      {
+        "wait": 7
+      },
+      {
+        "check": {
+          "logAbsent": [
+            "door 00015C2A used: opens"
+          ],
+          "logPresent": [
+            "door 00015C2A used: shuts, though set to stand open"
+          ],
+          "name": "shut-by-player",
+          "scene": false
+        }
+      },
+      {
+        "activate": "00015C2A"
+      },
+      {
+        "wait": 3
+      },
+      {
+        "walk": {
+          "pos": [
+            -1296,
+            -1520
+          ],
+          "stop_distance": 30,
+          "timeout_seconds": 20
+        }
+      },
+      {
+        "wait": 2
+      },
+      {
+        "check": {
+          "name": "outside",
+          "scene": false,
+          "worldspace": "0000003C"
+        }
+      },
+      {
+        "place": "honningbrew-outside-look-in"
+      },
+      {
+        "wait": 3
+      },
+      {
+        "walk": {
+          "pos": [
+            30715,
+            -18300
+          ],
+          "stop_distance": 20,
+          "timeout_seconds": 15
+        }
+      },
+      {
+        "wait": 2
+      },
+      {
+        "check": {
+          "cell": "HonningbrewMeadery01",
+          "name": "back-inside",
+          "scene": false
+        }
+      }
+    ]
+  },
   "ilinalta-tilted-trapdoor": {
     "note": "Ilinalta's Deep: the trapdoor in the sunken, tilted tower (00015E11, ShipTrapdoor01 at angles -30.7, -66.1, 308.4: lying about 21 degrees off level). It lies flat: no portal, and using it takes the player into Ilinalta's Deep (IlinaltasDeep01) with the loading screen. Was: taken for a standing door (its angles turned the wrong way round), its use swallowed by the portal: nothing happened.",
     "steps": [

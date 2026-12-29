@@ -31,6 +31,7 @@ features` in the fork lists them):
 - `Data/Shaders/IBL/IBL.hlsli`
 - `Data/Shaders/IBL/DiffuseIBLCS.hlsl`
 - `Data/Shaders/RealRain/Layers.hlsl` (2.0 only)
+- `Data/Shaders/ISVolumetricLightingAccumulateCS.hlsl` (2.0 only)
 
 After changing an include (`Common/*.hlsli`) the shaders compile again for minutes: every base
 notices it now (1.9.1 and 2.0 through `ShaderSourcesDigest`, below). BUILD.md, "Community Shaders
@@ -185,6 +186,13 @@ Where 2.0 differs from 1.9.1, and what the port does about it:
     loading a game indoors everything past the distance was black until it had faded.
   - `GetStreetDiffuseIBL` takes the position and does the same to the street seen from inside, which
     was brighter there than outside.
+- The light in the air (Volumetric Lighting) of the street merged into an interior:
+  `VolumetricLighting::EarlyPrepass` takes such an interior (`seamlessSun`) for outdoors, so the
+  exterior's switch and quality stay across the door; `SetGenerateResources` binds the per-frame
+  buffer without Physical Sky too (the doorways are camera-relative);
+  `ISVolumetricLightingAccumulateCS.hlsl` (`IsInInterior`) lights the street's air as outdoors and
+  no air of a room beside it, either way round (`SeamlessSeenRoom`; a gate's two sides as before).
+  `SeamlessPortal_StreetAir` tells the plugin, which sets the weather's values and the sun's colour.
 - Fog: the merged fog is applied on upstream's vanilla fog path in `Lighting.hlsl`, `Effect.hlsl`
   and `ISSAOComposite.hlsl`. With View Atmosphere composing (`PostWaterComposite`, also with the
   street's Physical Sky) the street gets the medium instead, as outdoors.
@@ -397,6 +405,7 @@ field of the shader data, set through `Render::Backend`.
 | `SeamlessPortal_ColorToWorking(float[3])` | 2.0 and Bottled Shaders only: a colour of the game's into Linear Lighting's working space. |
 | `SeamlessPortal_BeginPass(NiDirectionalLight*, bool interior)` / `SeamlessPortal_EndPass()` | Around the separate portal pass: per-frame shared data (directional light, ambient SH, `InInterior`, no directional shadows) and the feature buffer describe the space behind the door, then the world's data is put back. Also starts precompiling the composite shaders. |
 | `SeamlessPortal_SetStreetCells(TESObjectCELL* const*, int count)` | 2.1.5 only: the cells of the street merged into the interior the player is in, each frame; 0: none. For the ground's pages ("New in 2.1.5"). |
+| `bool SeamlessPortal_StreetAir()` | 2.1.5 only, true: the street merged into an interior has its light in the air, kept out of the room's. |
 | `bool SeamlessPortal_SunFromMask()` | 2.1.5 only, true: the sun's sharp shadow is read from the engine's mask, so the plugin composes the merged side of a gate into that ("New in 2.1.5"). |
 | `SeamlessPortal_SetMergedSun(BSShadowDirectionalLight*, ID3D11ShaderResourceView* shadowMaps, ID3D11ShaderResourceView* volumetricShadowMaps)` | Open Shaders 2.29.0 and 2.1.5; having it is what lets city gates be merged. As `SetPortalShadows`, for the merged other side of a gate, before each player view; `nullptr` = none. |
 | `SeamlessPortal_SetPortalShadows(BSShadowDirectionalLight*, ID3D11ShaderResourceView* shadowMaps, ID3D11ShaderResourceView* volumetricShadowMaps)` | The sun's shadows of the outdoor space the next portal passes draw: the plugin ran that space's own sun shadow light with the portal camera into shadow map arrays made like `kSHADOWMAPS_ESRAM` and `kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM` (`State::portalShadows`); `nullptr` = none. `BeginPortalSharedData` then sets `HasDirectionalShadows`, uploads the light to t98 (`Deferred::UploadShadowLight`, split out of `CopyShadowLightData`) and builds the VSM from those arrays (`VolumetricShadows::Build`, split out of `CopyShadowLightData`, into the same textures); `EndPortalSharedData` uploads the world's again and rebuilds the world's VSM from the view `CopyShadowLightData` last read (`VolumetricShadows::RestoreWorld`). Without it, the low sun's specular glinted on trees through a city gate that the other side's cliffs shade. |

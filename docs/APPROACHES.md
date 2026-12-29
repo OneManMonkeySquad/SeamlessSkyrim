@@ -74,7 +74,9 @@ Walking through, the other door takes the swing over (`TakeOver`). Dropped: the 
 it opens into swung, the other hidden: from inside Belethor's the doorway's door changed from the
 room's to the street's sunlit one at the first and last frame of every swing, its leaves cut at
 the door plane. City gates keep that rule (two gates
-20 units apart, at two sizes, always open). Who holds a door's swing, in hand-over order: its
+20 units apart, at two sizes, always open). A door set to stand open always is shut by the
+player's use (`OpenBySetting`, `DoorUse::KeepShut`) and then opens for a use like any other, until
+the player uses it again; a gate can't be shut. Who holds a door's swing, in hand-over order: its
 stand-in (`UpdateStandIns`), the portal (`OpenDoor`), the merged room (`UpdateMerged`); let go,
 `LetGoOf` keeps it 3 s for the next. The door walked out of is hidden until its portal is ready
 (`Travel`'s `SetArrivalDoorOpen`).
@@ -254,7 +256,9 @@ Each missing feature would need its own re-implementation, and it would never qu
 
 The engine's own door teleport, with the loading screen, its waits and the autosave skipped.
 Walking in, the engine's grid stays attached and the street behind the door takes it over
-(`keepGridOnEntry`): the nine cells round the door drawn, the other sixteen hanging in no scene;
+(`keepGridOnEntry`): the nine cells round the door drawn whole; of the other sixteen and the
+sky cell (large references, clouds) the land and statics, moved with the street (`RemoteCell::ShowOuter`)
+and culled by what the doorway shows (`CullBeyond`), the rest hanging in no scene;
 walking out, all of it is handed back attached. Its Havok world is marked active again by hand
 (the engine left it inactive, and the street's people stood still or jumped along their paths).
 Against the engine detaching the grid and the street attaching the nine cells again, Belethor's
@@ -510,6 +514,15 @@ The game's own renderer draws the view out at full quality.
     the outdoor one is only in Heliosphan's memory. The update, the doorway's rain sound, the
     street's light (`WeatherLighting`) and its image space are given the outdoor one, paired by
     editor ID (`StreetWeather`). Heliosphan's API (MMSF services) is undocumented and not used.
+- **Haze** (the weather's light in the air, Community Shaders 2.1.5 only,
+  `Backend::KeepsStreetAir`): the plugin gives the engine's volumetric lighting the street's
+  weather and sun colour (`SetStreetAir`, `AimSunShadow`; ENGINE.md), the fork keeps it switched as
+  outdoors and its shader lights only the street's air. Elsewhere the street has none from inside.
+- **Sounds** (`SpaceSounds`): a merged space's looping sounds (the river's markers, an inn's
+  fire) are put where the space is drawn, as loud as its door stands open and the camera is near it
+  (silent 1000 units off); in their own
+  coordinates they were out of earshot, and stopped at the step through. Not: persistent
+  references, a water's or a region's own sounds.
 - **Rain's sound** (`WeatherSounds`): the weather's own rain loops played by the plugin while a
   door onto the outdoors stands open, by distance to its doorway and how far the door is open,
   their conditions judged on the door outside (ENGINE.md, weather sounds). The sky's own sounds

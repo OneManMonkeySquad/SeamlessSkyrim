@@ -10,6 +10,7 @@
 #include "Portal/StreetGrass.h"
 #include "Portal/DoorPair.h"
 #include "Portal/DoorUse.h"
+#include "Portal/SpaceSounds.h"
 #include "Portal/WeatherSounds.h"
 #include "Portal/DoorwaySnapshot.h"
 #include "Portal/Havok.h"
@@ -2488,6 +2489,8 @@ namespace Bridge
 				 return json{ { "key", std::format("{:08X}", key->GetFormID()) }, { "turn", Portal::Doors::Correction(key->GetFormID()) },
 					 { "shift", { shift.x, shift.y, shift.z } }, { "leaves", { leaves.middle, leaves.further } }, { "swapped", Portal::Doors::HingeSwapped(key->GetFormID()) } };
 			 } } },
+			// Diagnostics: the sounds of merged spaces placed where the spaces are drawn.
+			{ "sounds", { [](const json&) { return Portal::SpaceSounds::Describe(); } } },
 			// Diagnostics: the sky's precipitation (rain, snow) and where its geometry hangs.
 			{ "precip", { [](const json&) {
 				 auto* sky = RE::Sky::GetSingleton();
@@ -2702,6 +2705,7 @@ namespace Bridge
 			// Read-only and independent of game state, so they work even during loading screens.
 			{ "re_export_ids", { ReverseEngineering::ExportIDs, false } },
 			{ "re_read", { ReverseEngineering::ReadMemory, false } },
+			{ "re_write", { ReverseEngineering::WriteMemory } },
 			{ "re_call", { ReverseEngineering::CallFunction } },
 			{ "portals_enable", { [](const json& a) {
 				 Portal::Manager::SetEnabled(a.value("enabled", true));

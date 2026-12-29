@@ -330,6 +330,14 @@ namespace Portal
 		// these. Before the merge, and now and then while merged, for the ones loaded since; the end of
 		// the merge puts them back.
 		void HangPersistentInCells();
+		// A street merged into the interior walked into: the land and statics of the cells beyond the
+		// nine (outer, the sky cell with the large references among them), hung under a_root, which the
+		// caller moves with the street. The engine leaves out the distant land wherever a cell is
+		// attached: with neither, trees, houses and rocks were missing from the first cell beyond on.
+		void ShowOuter(RE::NiNode* a_root);
+		// Back into their cells; a_root back in its place and updated before.
+		void HideOuter();
+		[[nodiscard]] const RE::NiPointer<RE::NiNode>& OuterShown() const { return outerShown; }
 		// The people and the loose things of a cell hang in two nodes of their own, which the main view
 		// leaves out of the cells it goes over: it draws them from a list of its scene's portal graph,
 		// and the attach puts them on that of the cell's own worldspace (ENGINE.md, Culling). As long as
@@ -428,6 +436,17 @@ namespace Portal
 		// moved with a merge; given back attached on walking out (Release).
 		std::vector<RE::TESObjectCELL*> outer;
 		RE::NiPointer<RE::NiNode>       outerRoot;
+		// ShowOuter: where they hang, and each node with the empty one that keeps its place in the
+		// cell. The engine finds those nodes by their slot, for a reference whose 3D comes meanwhile.
+		struct OuterNode
+		{
+			RE::NiPointer<RE::NiNode> cell3D;
+			RE::NiPointer<RE::NiNode> node;
+			RE::NiPointer<RE::NiNode> standIn;
+			std::uint32_t             slot;
+		};
+		RE::NiPointer<RE::NiNode> outerShown;
+		std::vector<OuterNode>    outerNodes;
 		// The persistent references standing in them, drawn with the street (see AdoptPersistent).
 		RE::NiPointer<RE::NiNode>                  outerPersistent;
 		std::vector<RE::NiPointer<RE::NiAVObject>> outerPersistentRefs;

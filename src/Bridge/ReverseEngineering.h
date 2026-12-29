@@ -6,6 +6,8 @@ namespace ReverseEngineering
 {
 	json ExportIDs(const json& a_args);
 	json ReadMemory(const json& a_args);
+	// Experiments: {offset, hex} written at the module base + offset.
+	json WriteMemory(const json& a_args);
 	// Calls an engine function by AE Address Library id with up to 4 integer/pointer arguments.
 	// Experiments only: a wrong signature crashes the game.
 	json CallFunction(const json& a_args);
