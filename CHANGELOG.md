@@ -2,6 +2,8 @@
 
 ## Latest
 
+## 0.21.0
+
 - **Enemies come after you out of flooded rooms**, instead of stopping dead at a floating bucket or barrel
   (Fort Greymoor's back entrance).
 - **No gap below the ground outside, and no drop at the step through**, where a building's two doors stand
