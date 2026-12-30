@@ -448,14 +448,22 @@ namespace
 		return a_door->IsActivationBlocked() || LockedForPlayer(a_door);
 	}
 
+	// Either door out of the world. A quest swaps pairs this way (the Ragged Flagon's door to the Ratway,
+	// "Loud and Clear"), and some thirty doors have a far one that is only there later or never: its
+	// space can't be mapped onto the doorway. Used, such a door goes the engine's way.
+	bool PairDisabled(RE::TESObjectREFR* a_door, RE::TESObjectREFR* a_linked)
+	{
+		return a_door->IsDisabled() || a_linked->IsDisabled();
+	}
+
 	RE::NiPointer<RE::TESObjectREFR> SpaceLink(RE::TESObjectREFR* a_ref, RE::TESObjectCELL* a_here)
 	{
 		auto* base = a_ref ? a_ref->GetBaseObject() : nullptr;
-		if (!base || !base->Is(RE::FormType::Door) || a_ref->IsDisabled() || !a_ref->Get3D() || ShutToPlayer(a_ref)) {
+		if (!base || !base->Is(RE::FormType::Door) || !a_ref->Get3D() || ShutToPlayer(a_ref)) {
 			return nullptr;
 		}
 		auto linked = Portal::Doors::DoorwayTo(a_ref);
-		if (!linked) {
+		if (!linked || PairDisabled(a_ref, linked.get())) {
 			return nullptr;
 		}
 		// A persistent exterior door whose cell isn't loaded (a game loaded indoors) has no
@@ -659,7 +667,11 @@ namespace
 		if (!door || !door->Get3D() || !cell) {
 			return std::nullopt;
 		}
-		auto*      linked = RE::TESForm::LookupByID<RE::TESObjectREFR>(scanned->linkedDoor);
+		auto* linked = RE::TESForm::LookupByID<RE::TESObjectREFR>(scanned->linkedDoor);
+		// Swapped for another pair since the scan: picked again, it was let go and attached in turns.
+		if (PairDisabled(door, linked)) {
+			return std::nullopt;
+		}
 		const auto origin = a_player->GetPosition();
 		// A teleport between scans leaves the last scan's door far behind: attached, it was let go
 		// at once as walked away from, and attached again, every frame until the next scan.
@@ -2960,7 +2972,7 @@ namespace
 	// Why the space behind a_door can't be shown for the player's use of it to be walked through,
 	// if it can't: nothing opens it then, and the use is carried out the engine's way. The doorway
 	// is mapped by both doors' 3D (Doors::TryCompute) until the space is merged: a far door
-	// disabled or without a model leaves it unmapped, its space loaded and the door shut for good.
+	// without a model, or disabled this moment (PairDisabled), leaves it unmapped and the door shut.
 	// Merged, it was mapped from the doors' measurements, which outlast the far door's 3D for a few
 	// seconds (Doors::ForgetUnloaded): one disabled just before still opened.
 	const char* FarSideUnshowable(RE::TESObjectREFR* a_door, RE::TESObjectREFR* a_linked)
@@ -4180,7 +4192,10 @@ namespace Portal::Manager
 			// A shop closing for the night locks its door; a quest's script blocks one.
 			const bool  off = Portal::Doors::PortalOff(portal->sourceDoor) || Portal::Doors::PortalOff(portal->linkedDoor);
 			const bool  locked = door && ShutToPlayer(door);
-			const char* end = reach > ReleaseRadius() ? "player walked away" : better ? "a closer door" : locked ? (door->IsActivationBlocked() ? "door blocked by a script" : "door locked") :
+			// The door a quest puts in its place is no nearer: without this it stood shut in front of the
+			// space kept for the old one.
+			const bool  gone = door && linkedDoor && PairDisabled(door, linkedDoor);
+			const char* end = gone ? "door disabled" : reach > ReleaseRadius() ? "player walked away" : better ? "a closer door" : locked ? (door->IsActivationBlocked() ? "door blocked by a script" : "door locked") :
 			                  off                         ? "portal switched off for this door" :
 			                                                nullptr;
 			// Walking in a room walked into, the player stands on its copied collision: it isn't let
@@ -4193,7 +4208,7 @@ namespace Portal::Manager
 			// (StreetShownLive): let go open, it stood shut the next frame. It swings shut first, and
 			// the next door's space comes only after. Its use is cut short only at the release: back
 			// in reach while it swings, it swings open again and the portal stays.
-			const bool wanted = door && linkedDoor && !off && !locked && Wanted(door, linkedDoor);
+			const bool wanted = door && linkedDoor && !gone && !off && !locked && Wanted(door, linkedDoor);
 			const bool handOver = wanted && !StreetShownLive(door, Outdoors(linkedDoor));
 			const bool shutFirst = end && wanted && !handOver;
 			if (shutFirst != std::exchange(shuttingToRelease, shutFirst)) {
@@ -4206,7 +4221,8 @@ namespace Portal::Manager
 				}
 			}
 			doorWanted = wanted && !shutFirst;
-			if (end && (DoorShut() || handOver || reach > ReleaseRadius() + kForceReleaseBeyond)) {
+			// A disabled door has no leaves left to swing shut first.
+			if (end && (DoorShut() || handOver || gone || reach > ReleaseRadius() + kForceReleaseBeyond)) {
 				shuttingToRelease = false;
 				if (!handOver) {
 					// Left in use, it swung open by itself when its space was attached again within the
@@ -4267,7 +4283,10 @@ namespace Portal::Manager
 			// Through a gate from as far as it is seen: culled at the gateway, and drawn by the portal pass
 			// first the city changed as the player came near.
 			const bool gate = GateMergeable(*portal);
-			const bool mergeable = !remote.merged && remote.Healthy() && remote.FullyLoaded() && (gate || (closeBy && Mergeable(here, portal->cell))) && !MergeFailedLately(portal->cell);
+			// Both doors' 3D: one just enabled in a space loaded long ago gets its own a moment later. Tried
+			// before, the merge failed and the doorway stayed shut for kRetryCooldown.
+			const bool mergeable = !remote.merged && remote.Healthy() && remote.FullyLoaded() && Doors::TryCompute(*portal) && (gate || (closeBy && Mergeable(here, portal->cell))) &&
+			                       !MergeFailedLately(portal->cell);
 			// Not while the player waits for the door they used, or is held at the doorway
 			// (WalkIntoStandIns): the picture is for later visits, the room is wanted now.
 			const bool waiting = WaitForPicture(*portal, mergeable) && gateHeld <= 0.0f && !UsedByPlayer(portal->sourceDoor);
@@ -6225,7 +6244,9 @@ namespace Portal::Manager
 	{
 		std::vector<MergedSpace> spaces;
 		const auto               away = [](RE::FormID a_door) { return CameraPosition().GetDistance(Portal::Doors::ShownCenter(Lookup(a_door))); };
-		if (const auto portal = GetActive(); portal && remote.merged) {
+		// A door disabled while the player is in the room behind it keeps its space (see Update), but
+		// has no 3D to measure.
+		if (const auto portal = GetActive(); portal && remote.merged && Portal::Doors::TryCompute(*portal)) {
 			spaces.push_back({ remote.Cells(), shownSwing.door == portal->sourceDoor ? shownSwing.amount : 0.0f, away(portal->sourceDoor) });
 		}
 		for (const auto& beside : besideRooms) {

@@ -4244,6 +4244,117 @@
       }
     ]
   },
+  "ragged-flagon-quest-swaps-door": {
+    "note": "The Ragged Flagon, its door to the Ratway standing open: \"Loud and Clear\" (TG02) disables the pair and enables another in the same place (enable parents 00105CE7, 00105CE5). Was: a crash at the swap (user report, 0.21.0). Expected: the new door opens onto the Ratway and is walked through; swapped back from the Ratway's side the same.",
+    "steps": [
+      {
+        "load": "SeamlessTestBelethors"
+      },
+      {
+        "bridge": {
+          "cmd": "doors",
+          "force": 1
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "door_go",
+          "ref": "00016D2E"
+        }
+      },
+      {
+        "wait": 5
+      },
+      {
+        "check": {
+          "active": "00016D2E",
+          "cell": "RiftenRaggedFlagon",
+          "merged": true,
+          "name": "before",
+          "scene": false
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "enable",
+          "ref": "00105CE7"
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "enable",
+          "ref": "00105CE5"
+        }
+      },
+      {
+        "wait": 4
+      },
+      {
+        "check": {
+          "active": "00105CE6",
+          "cell": "RiftenRaggedFlagon",
+          "logPresent": [
+            "released: door disabled"
+          ],
+          "merged": true,
+          "name": "swapped",
+          "scene": false
+        }
+      },
+      {
+        "walk": {
+          "ahead": 350,
+          "timeout_seconds": 8
+        }
+      },
+      {
+        "wait": 2
+      },
+      {
+        "check": {
+          "active": "00105CE4",
+          "cell": "RiftenRatway01",
+          "logAbsent": [
+            "taken the engine's way"
+          ],
+          "merged": true,
+          "name": "through",
+          "scene": false
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "disable",
+          "ref": "00105CE7"
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "console",
+          "command": "disable",
+          "ref": "00105CE5"
+        }
+      },
+      {
+        "wait": 4
+      },
+      {
+        "check": {
+          "active": "000A1E20",
+          "cell": "RiftenRatway01",
+          "logPresent": [
+            "released: door disabled"
+          ],
+          "merged": true,
+          "name": "swapped-back",
+          "scene": false
+        }
+      }
+    ]
+  },
   "ragged-flagon-ratway-door-open": {
     "note": "The Ragged Flagon (an interior built of rooms), facing its door to the Ratway (another roomed interior) with every door open: the Ratway merged into the Flagon. Was: the game hung drawing as soon as the door opened (the Ratway's portal-straddling shapes culled twice, a batch's pass list ran in a circle).",
     "steps": [

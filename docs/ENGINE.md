@@ -329,8 +329,12 @@ the end. These were expensive to find. Add new ones in the same change that need
   (ExtraAshPileRef 0x85, ID 11776), not a block of the player.
 - **A doorway is mapped from both doors' 3D** (`Doors::TryCompute`) until its space is merged;
   merged, from the doors' measurements, kept a few seconds after a door loses its 3D
-  (`Doors::ForgetUnloaded`). Belethor's outside door disabled in a save, loaded inside: the street
-  loads fully, "merge failed: door 0001A6F5 has no 3D", and nothing would open the door.
+  (`Doors::ForgetUnloaded`). A pair with either door disabled isn't seamless (`PairDisabled`; ~30
+  doors of the test load order have a disabled far one, e.g. Ilinalta's Deep 0003FD0B).
+- **Quests swap load doors in place:** two pairs at one position, one enabled by an enable parent, the
+  other by its opposite. "Loud and Clear" (TG02, stage 10) swaps the Ragged Flagon's door to the Ratway
+  (00016D2E/000A1E20 for 00105CE6/00105CE4, parents 00105CE7, 00105CE5) with the player beside it. The
+  old door loses its 3D at once; the new one gets its own a moment later, in the background.
 - **Locked doors the player passes anyway:** `TESObjectDOOR::Activate` asks ID 17930 (SE 17529;
   door, actor, bool, bool, Activate passes true, true) whether the actor gets through a locked
   door without key or pick; then it takes them through and leaves both doors locked. For the

@@ -2,6 +2,8 @@
 
 ## Latest
 
+- No crash in the Ragged Flagon as the quest "Loud and Clear" begins.
+
 ## 0.21.0
 
 - **Enemies come after you out of flooded rooms**, instead of stopping dead at a floating bucket or barrel
