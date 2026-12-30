@@ -23,6 +23,12 @@
 // Of that second result what lies on the other side goes into the engine's.
 //
 // The mask is also done for a Community Shaders fork whose shaders read it (SeamlessPortal_SunFromMask).
+//
+// And a room's lamps with the street merged into it. The mask has four channels: the sun has the first,
+// and the engine (ID 107137) leaves out the lamps it has none for. A room has no sun of its own, so one
+// made with four such lamps lost one while its door stood open, another in every launch. The room's
+// things don't read the sun's channel and the street's don't read the room's lamps': one lamp shares
+// it, with its shadows put in where the room is.
 namespace
 {
 	using Render::Doorway::Door;
@@ -35,7 +41,25 @@ namespace
 	{
 		std::uint64_t masks = 0;
 		std::uint64_t airs = 0;
+		std::uint64_t lamps = 0;
 	} stats;
+
+	constexpr std::uint32_t kMaskChannels = 4;
+
+	struct RoomLamps
+	{
+		bool                              hooked = false;
+		RE::BSGraphics::RenderTargetData* mask = nullptr;  // SetRoomLampMask
+		std::array<float, 2>              pictureScale{};
+		RE::BSShadowLight*                sharing = nullptr;  // the lamp in the sun's channel in this view
+	} roomLamps;
+
+	// Read and written by the code put into ID 107137 (InstallRoomLampHooks).
+	struct FirstChannel
+	{
+		std::uint32_t value = 1;  // the first channel for a lamp while the sun has one
+		std::uint32_t used = 0;   // 1: the engine got there. Open Shaders counts its lamps itself
+	} firstChannel;
 
 	struct Constants
 	{
@@ -235,20 +259,17 @@ namespace
 		return RE::BSGraphics::RendererShadowState::GetSingleton()->GetRuntimeData().posAdjust.getEye();
 	}
 
-	// How the merged space's points are told in this view; none: nothing of it is seen.
-	std::optional<Constants> MergedSpace()
+	// How the points of the space behind room 0's doorway are told in this view.
+	std::optional<Constants> SpaceBehindDoor()
 	{
 		float raw[12];
-		if (!mergedSun || !Render::Backend::MergedDoor(0, raw)) {
+		if (!Render::Backend::MergedDoor(0, raw)) {
 			return std::nullopt;
 		}
 		const auto door = Door::From(raw);
 		const auto eyeAt = Eye();
 		Plane      planes[5];
 		const bool through = Render::Doorway::Planes(door, { eyeAt.x, eyeAt.y, eyeAt.z }, planes);
-		if (!through && !door.cameraMerged) {
-			return std::nullopt;
-		}
 		Constants c{};
 		for (int i = 0; i < 5 && through; ++i) {
 			for (int k = 0; k < 3; ++k) {
@@ -261,6 +282,13 @@ namespace
 		return c;
 	}
 
+	// The same with a merged gate's sun set; none: nothing of its space is seen.
+	std::optional<Constants> MergedSpace()
+	{
+		const auto space = mergedSun ? SpaceBehindDoor() : std::nullopt;
+		return space && (space->through > 0.0f || space->cameraMerged > 0.0f) ? space : std::nullopt;
+	}
+
 	// The mask's draws go into the target the engine's table names; the table is read as the draw
 	// applies its bindings.
 	void BindMask(std::uint32_t a_mode)
@@ -271,13 +299,52 @@ namespace
 		set(reinterpret_cast<void*>(manager.address()), 0, RE::RENDER_TARGETS::kSHADOW_MASK, a_mode, true);
 	}
 
+	// What a_mask holds in the space a_space tells goes into the sun's channel of the engine's mask.
+	void PutIntoSunChannel(Constants a_space, const RE::BSGraphics::RenderTargetData& a_mask, const std::array<float, 2>& a_pictureScale)
+	{
+		auto*       renderer = RE::BSGraphics::Renderer::GetSingleton();
+		const auto& engineMask = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kSHADOW_MASK];
+		auto*       context = reinterpret_cast<ID3D11DeviceContext*>(renderer->GetRuntimeData().context);
+		EnsurePipeline(context);
+		{
+			const auto          view = RE::BSGraphics::RendererShadowState::GetSingleton()->GetRuntimeData().cameraData.getEye();
+			const auto          inverse = DirectX::XMMatrixInverse(nullptr, DirectX::XMLoadFloat4x4(reinterpret_cast<const DirectX::XMFLOAT4X4*>(&view.viewProjMat)));
+			DirectX::XMFLOAT4X4 stored;
+			DirectX::XMStoreFloat4x4(&stored, inverse);
+			std::memcpy(a_space.viewProjInverse, &stored, sizeof(a_space.viewProjInverse));
+		}
+		const auto maskDesc = DescOf(engineMask.texture);
+		a_space.picture[0] = static_cast<float>(maskDesc.Width) * a_pictureScale[0];
+		a_space.picture[1] = static_cast<float>(maskDesc.Height) * a_pictureScale[1];
+		Upload(context, pipeline.constants, a_space);
+
+		const Render::SavedContext saved(context);
+		const D3D11_VIEWPORT       picture{ 0, 0, a_space.picture[0], a_space.picture[1], 0, 1 };
+		auto* const                target = reinterpret_cast<ID3D11RenderTargetView*>(engineMask.RTV);
+		context->VSSetShader(pipeline.vertexShader, nullptr, 0);
+		context->GSSetShader(nullptr, nullptr, 0);
+		context->PSSetShader(pipeline.choose, nullptr, 0);
+		context->IASetInputLayout(nullptr);
+		context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+		context->RSSetState(pipeline.raster);
+		context->RSSetViewports(1, &picture);
+		context->PSSetConstantBuffers(0, 1, &pipeline.constants);
+		context->OMSetRenderTargets(1, &target, nullptr);
+		context->OMSetDepthStencilState(pipeline.noDepth, 0);
+		context->OMSetBlendState(pipeline.sunOnly, nullptr, 0xFFFFFFFF);
+		ID3D11ShaderResourceView* const read[2]{ reinterpret_cast<ID3D11ShaderResourceView*>(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].depthSRV),
+			reinterpret_cast<ID3D11ShaderResourceView*>(a_mask.SRV) };
+		context->PSSetShaderResources(0, 2, read);
+		context->Draw(3, 0);
+	}
+
 	// ID 107141's draw of the sun's part of the mask.
 	struct SunMaskHook
 	{
 		static void Thunk(RE::BSRenderPass* a_pass, std::uint32_t a_technique, bool a_alphaTest, std::uint32_t a_flags)
 		{
 			func(a_pass, a_technique, a_alphaTest, a_flags);
-			auto space = MergedSpace();
+			const auto space = MergedSpace();
 			if (!space) {
 				return;
 			}
@@ -301,39 +368,70 @@ namespace
 			maskTarget = worldMask;
 			BindMask(RE::BSGraphics::SRTM_NO_CLEAR);
 
-			auto* context = reinterpret_cast<ID3D11DeviceContext*>(renderer->GetRuntimeData().context);
-			EnsurePipeline(context);
-			{
-				const auto          view = RE::BSGraphics::RendererShadowState::GetSingleton()->GetRuntimeData().cameraData.getEye();
-				const auto          inverse = DirectX::XMMatrixInverse(nullptr, DirectX::XMLoadFloat4x4(reinterpret_cast<const DirectX::XMFLOAT4X4*>(&view.viewProjMat)));
-				DirectX::XMFLOAT4X4 stored;
-				DirectX::XMStoreFloat4x4(&stored, inverse);
-				std::memcpy(space->viewProjInverse, &stored, sizeof(space->viewProjInverse));
-			}
-			const auto maskDesc = DescOf(worldMask.texture);
-			space->picture[0] = static_cast<float>(maskDesc.Width) * mergedSun->pictureScale[0];
-			space->picture[1] = static_cast<float>(maskDesc.Height) * mergedSun->pictureScale[1];
-			Upload(context, pipeline.constants, *space);
-
-			const Render::SavedContext saved(context);
-			const D3D11_VIEWPORT       picture{ 0, 0, space->picture[0], space->picture[1], 0, 1 };
-			auto* const                target = reinterpret_cast<ID3D11RenderTargetView*>(worldMask.RTV);
-			context->VSSetShader(pipeline.vertexShader, nullptr, 0);
-			context->GSSetShader(nullptr, nullptr, 0);
-			context->PSSetShader(pipeline.choose, nullptr, 0);
-			context->IASetInputLayout(nullptr);
-			context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-			context->RSSetState(pipeline.raster);
-			context->RSSetViewports(1, &picture);
-			context->PSSetConstantBuffers(0, 1, &pipeline.constants);
-			context->OMSetRenderTargets(1, &target, nullptr);
-			context->OMSetDepthStencilState(pipeline.noDepth, 0);
-			context->OMSetBlendState(pipeline.sunOnly, nullptr, 0xFFFFFFFF);
-			ID3D11ShaderResourceView* const read[2]{ reinterpret_cast<ID3D11ShaderResourceView*>(depths[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].depthSRV),
-				reinterpret_cast<ID3D11ShaderResourceView*>(mergedSun->mask->SRV) };
-			context->PSSetShaderResources(0, 2, read);
-			context->Draw(3, 0);
+			PutIntoSunChannel(*space, *mergedSun->mask, mergedSun->pictureScale);
 			Perf::GpuEnd("gpu merged sun mask");
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+
+	// ID 107132's call that gives the sun and the lamps their channels (ID 107137).
+	struct CountLampsHook
+	{
+		static void Thunk()
+		{
+			const auto& scene = RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0]->GetRuntimeData();
+			float       door[12];
+			const bool  toShare = roomLamps.mask && scene.activeShadowLights.size() >= kMaskChannels && Render::Backend::MergedDoor(0, door);
+			roomLamps.sharing = nullptr;
+			firstChannel = { toShare ? 0u : 1u, 0 };
+			func();
+			if (!toShare || !firstChannel.used) {
+				return;
+			}
+			std::vector<RE::BSShadowLight*> lamps;
+			for (auto* light : scene.shadowLightsAccum) {
+				if (light && light != scene.sunShadowDirLight && !std::ranges::contains(lamps, light)) {
+					lamps.push_back(light);
+				}
+			}
+			if (lamps.size() < kMaskChannels) {
+				return;  // the engine's numbers, counted on from the sun's
+			}
+			// The one that lights least at the doorway: the open door's leaves are the room's, but stand
+			// where the street is and find the sun's shadows in the channel.
+			const auto center = Render::Doorway::Door::From(door).center;
+			roomLamps.sharing = *std::ranges::max_element(lamps, {}, [&](const RE::BSShadowLight* a_lamp) {
+				return a_lamp->light->world.translate.GetDistance(center) / a_lamp->light->GetLightRuntimeData().radius.x;
+			});
+			std::uint32_t channel = 1;
+			for (auto* lamp : lamps) {
+				lamp->GetRuntimeData().maskIndex = lamp == roomLamps.sharing ? 0 : channel++;
+			}
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+
+	// ID 107141's draw of a lamp's part of the mask.
+	struct LampMaskHook
+	{
+		static void Thunk(RE::BSRenderPass* a_pass, std::uint32_t a_technique, bool a_alphaTest, std::uint32_t a_flags)
+		{
+			if (!roomLamps.sharing || a_pass->sceneLights[0] != roomLamps.sharing) {
+				func(a_pass, a_technique, a_alphaTest, a_flags);
+				return;
+			}
+			++stats.lamps;
+			Perf::GpuBegin("gpu room lamp mask");
+			auto&      maskTarget = RE::BSGraphics::Renderer::GetSingleton()->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kSHADOW_MASK];
+			const auto engineMask = std::exchange(maskTarget, *roomLamps.mask);
+			BindMask(RE::BSGraphics::SRTM_CLEAR);
+			func(a_pass, a_technique, a_alphaTest, a_flags);
+			maskTarget = engineMask;
+			BindMask(RE::BSGraphics::SRTM_NO_CLEAR);
+			auto room = *SpaceBehindDoor();
+			room.cameraMerged = 1.0f - room.cameraMerged;  // all that isn't behind the doorway
+			PutIntoSunChannel(room, *roomLamps.mask, roomLamps.pictureScale);
+			Perf::GpuEnd("gpu room lamp mask");
 		}
 		static inline REL::Relocation<decltype(Thunk)> func;
 	};
@@ -428,13 +526,57 @@ namespace Render::Native
 	void InstallMergedSunHooks()
 	{
 		InstallMergedSunMask();
+		InstallRoomLampHooks();
 		REL::Relocation<std::uintptr_t> filled{ REL::RelocationID(100308, 107023), REL::Relocate(0x13E, 0x328) };
 		Hooks::RequireCall(filled.address(), REL::RelocationID(75538, 77338), "native backend: the sun's light in the air");
 		Hooks::RedirectCall(AirHook::func, filled.address(), AirHook::Thunk);
 	}
 
+	void InstallRoomLampHooks()
+	{
+		const REL::RelocationID         count{ 100419, 107137 };
+		REL::Relocation<std::uintptr_t> counted{ REL::RelocationID(100414, 107132), REL::Relocate(0x2D1, 0x3B1) };
+		REL::Relocation<std::uintptr_t> lamp{ REL::RelocationID(100423, 107141), REL::Relocate(0x23E, 0x341) };
+		Hooks::RequireCall(counted.address(), count, "render: the lamps' channels in the shadow mask");
+		Hooks::RequireCall(lamp.address(), REL::RelocationID(100854, 107644), "render: a lamp's part of the shadow mask");
+
+		// mov ebp, 1: the lamps' channels start behind the sun's.
+		REL::Relocation<std::uintptr_t> first{ count, 0xAB };
+		constexpr std::uint8_t          kFirst[] = { 0xBD, 0x01, 0x00, 0x00, 0x00 };
+		Hooks::RequireBytes(first.address(), kFirst, "render: the first lamp's channel in the shadow mask");
+		std::uint8_t code[] = {
+			0x48, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0,        // mov rax, &firstChannel (rax holds nothing there)
+			0x8B, 0x28,                                // mov ebp, [rax]
+			0xC7, 0x40, 0x04, 0x01, 0x00, 0x00, 0x00,  // mov dword [rax + 4], 1
+			0xC3                                       // ret
+		};
+		static_assert(offsetof(FirstChannel, used) == 4);
+		const auto* data = &firstChannel;
+		std::memcpy(code + 2, &data, sizeof(data));
+		auto& trampoline = SKSE::GetTrampoline();
+		auto* stub = trampoline.allocate(sizeof(code));
+		std::memcpy(stub, code, sizeof(code));
+		trampoline.write_call<5>(first.address(), reinterpret_cast<std::uintptr_t>(stub));
+
+		Hooks::RedirectCall(LampMaskHook::func, lamp.address(), LampMaskHook::Thunk);
+		Hooks::RedirectCall(CountLampsHook::func, counted.address(), CountLampsHook::Thunk);
+		roomLamps.hooked = true;
+	}
+
+	bool RoomLampsHooked()
+	{
+		return roomLamps.hooked;
+	}
+
+	void SetRoomLampMask(RE::BSGraphics::RenderTargetData* a_mask, const std::array<float, 2>& a_pictureScale)
+	{
+		roomLamps.mask = a_mask;
+		roomLamps.pictureScale = a_pictureScale;
+	}
+
 	json DescribeMergedSun()
 	{
-		return { { "set", mergedSun.has_value() }, { "masks", stats.masks }, { "airs", stats.airs } };
+		return { { "set", mergedSun.has_value() }, { "masks", stats.masks }, { "airs", stats.airs }, { "roomLampsHooked", roomLamps.hooked }, { "roomLampShares", roomLamps.sharing != nullptr },
+			{ "roomLampMasks", stats.lamps } };
 	}
 }

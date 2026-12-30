@@ -53,6 +53,13 @@ namespace Render::Native
 	void InstallMergedSunHooks();
 	// Of those only the sun's shadow on surfaces, for a Community Shaders fork that reads the engine's mask.
 	void InstallMergedSunMask();
+	// A room's fourth shadow-casting lamp keeps its light while the street is merged in. Not for Open
+	// Shaders, which has shadow maps of its own for every lamp.
+	void InstallRoomLampHooks();
+	[[nodiscard]] bool RoomLampsHooked();
+	// Main thread, before the player's view: a target like the engine's shadow mask and the part of it the
+	// view is drawn into; nullptr: no street is merged into a room.
+	void SetRoomLampMask(RE::BSGraphics::RenderTargetData* a_mask, const std::array<float, 2>& a_pictureScale);
 	[[nodiscard]] json DescribeMergedSun();
 
 	// NativeLighting.cpp: the light of the merged space and of the portal pass.

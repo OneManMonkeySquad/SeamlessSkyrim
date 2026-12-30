@@ -110,6 +110,7 @@ namespace Render::Backend
 	[[nodiscard]] float GatePassage();
 	// The street merged into an interior gets the sun's shadows.
 	void SetInteriorSun(bool a_on);
+	[[nodiscard]] bool InteriorSun();
 	// The backend draws the light in the air (volumetric lighting) of the street merged into an
 	// interior, and keeps it out of the room's (SeamlessPortal_StreetAir: the 2.1.5 fork's shader).
 	// Without it the street has none seen from inside, as before: the engine's own shader would

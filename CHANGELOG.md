@@ -14,6 +14,8 @@
   instead of stopping there; it fades out within a few steps from the door.
 - Trees, houses and rocks further off are no longer missing from the view out of a building after walking
   in (Honningbrew Meadery: the farm's tower).
+- Rooms with several shadow-casting lamps no longer lose the light of one while a door to the street stands
+  open (Belethor's; not with Open Shaders, which never had this).
 - A door set to always open can be shut: use it, and it stays shut until you use it again.
 
 ## 0.20.0

@@ -348,6 +348,9 @@ namespace Render::Backend
 		if (kind == Kind::kCommunityShaders && SunFromMask()) {
 			Render::Native::InstallMergedSunMask();
 		}
+		if (kind == Kind::kCommunityShaders && (SunFromMask() || !fork.setMergedSun)) {
+			Render::Native::InstallRoomLampHooks();
+		}
 		logger::info("render: backend {} ({})", Name(), why);
 	}
 
@@ -617,6 +620,11 @@ namespace Render::Backend
 		} else if (kind == Kind::kNative) {
 			Render::Native::SetStreetSun(a_on);
 		}
+	}
+
+	bool InteriorSun()
+	{
+		return kind == Kind::kCommunityShaders ? state.interiorSun : kind == Kind::kNative && Render::Native::StreetSunOn();
 	}
 
 	void SettleSkylighting()

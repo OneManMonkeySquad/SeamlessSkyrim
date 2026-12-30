@@ -86,6 +86,12 @@ world space and clip distances interpolate perspective-correctly, so the cut is 
   aimed as the world's (`RenderMergedSun`). The mask and the light in the air are made once more by the
   engine's own shaders with them, and what of that lies on the merged side goes into the engine's. The
   mask also with the Community Shaders 2.1.5 fork, which reads the engine's (`Backend::SunFromMask`).
+- A room with four shadow-casting lamps and the street merged in: the street's sun takes a channel of
+  the engine's shadow mask, and the engine left the fourth lamp out. One lamp, the one lighting least at
+  the doorway, shares the sun's: its shadows are drawn into a mask of ours and put into the engine's
+  where the room is (`InstallRoomLampHooks`, `NativeMergedSun.cpp`). Also with the forks that read the
+  engine's mask (Community Shaders 1.9.1 and 2.1.5, Bottled Shaders); Open Shaders has shadow maps of
+  its own for every lamp.
 - A merged shape gets its own space's lights and the player's (`PlayerLights`), these not scaled by
   `RoomLightScale`.
 

@@ -1625,6 +1625,20 @@ namespace
 	// the two pixel by pixel.
 	RE::BSGraphics::RenderTargetData mergedSunMask{};
 
+	bool EnsureMergedSunMask()
+	{
+		const auto& engineMask = RE::BSGraphics::Renderer::GetSingleton()->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kSHADOW_MASK];
+		return EnsureOwnColor(mergedSunMask, engineMask, "the second shadow mask");
+	}
+
+	// The same mask serves a room with the street merged in (Render/NativeMergedSun.cpp): a gate's
+	// other side is only merged outdoors.
+	void PrepareRoomLamps()
+	{
+		const bool wanted = ::Render::Native::RoomLampsHooked() && ::Render::Backend::InteriorSun() && RE::PlayerCharacter::GetSingleton()->GetParentCell()->IsInteriorCell();
+		::Render::Native::SetRoomLampMask(wanted && EnsureMergedSunMask() ? &mergedSunMask : nullptr, RenderScale());
+	}
+
 	std::vector<RE::NiAVObject*> MergedSunCasters(const std::vector<RE::TESObjectCELL*>& a_cells)
 	{
 		std::vector<RE::NiAVObject*> casters;
@@ -1672,9 +1686,8 @@ namespace
 		if (cells.empty()) {
 			return;
 		}
-		auto*       worldSun = RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0]->GetRuntimeData().sunShadowDirLight;
-		const auto& engineMask = RE::BSGraphics::Renderer::GetSingleton()->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kSHADOW_MASK];
-		if (!EnsurePortalShadowMaps() || !EnsureOwnColor(mergedSunMask, engineMask, "the shadow mask of a merged city gate's other side")) {
+		auto* worldSun = RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0]->GetRuntimeData().sunShadowDirLight;
+		if (!EnsurePortalShadowMaps() || !EnsureMergedSunMask()) {
 			return;
 		}
 		const Perf::Scope scope("merged sun");
@@ -2922,6 +2935,7 @@ namespace
 			const auto mergedCells = Portal::Manager::MergedCells();
 			const auto hiddenActors = !mergedCells.empty() ? ShowActorsForCull(mergedCells) : std::vector<RE::NiAVObject*>{};
 			RenderMergedSun();
+			PrepareRoomLamps();
 			// Here, not in the manager's update: the camera has moved since, and this is the last
 			// moment before the engine culls the world.
 			Portal::MergedCull::BeforeView();
