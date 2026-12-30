@@ -52,6 +52,8 @@ world space and clip distances interpolate perspective-correctly, so the cut is 
   count); no pieces leaves the shape out. A geometry shader may put out 1024 scalars per
   triangle, so a vertex shader with many outputs gets fewer pieces (one in Whiterun: 56 scalars,
   5 pieces); a pass needing more is drawn uncut (`drawsUncut`).
+- The state the portal code sets (door, clip, the room's light and fog) has no lock: it is set and
+  read on the main thread, at every draw of the game. Locked, it was 1 % of that thread.
 - Not at the draw calls: the immediate context's function table sits inside the context object
   and the runtime rewrites it in place several times a frame, between two sets of its own
   functions. Hooks in it, put back before each pass, still missed 1-3 passes a frame on SE 1.5.97:

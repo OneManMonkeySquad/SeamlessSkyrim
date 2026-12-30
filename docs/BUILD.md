@@ -519,7 +519,8 @@ Frame rate:
   thread is suspended once a sample round (~6 ms a round, the first ~30 ms after the start
   missed): the frames grow, so compare where the time goes, not how much. Threads sitting in a
   wait (ntdll under KERNELBASE, win32u) are sampled too; drop them before pooling. It answers
-  while the game is frozen: each thread's stack shows who waits for whom.
+  while the game is frozen: each thread's stack shows who waits for whom. A file ends at 40,000 samples: 5-6 s with
+  every thread, however many were asked for.
 - Bridge `actors`: every actor in the high process with its cell and position, also the street's
   seen from indoors (`refs_near` sees the player's cell only). Polled at 10 Hz it shows people
   walking or standing still (people moving in jumps showed up as still between steps of 100+ units).

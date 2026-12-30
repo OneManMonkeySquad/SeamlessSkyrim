@@ -81,13 +81,11 @@ namespace Portal::MergedCull
 		float                                 lastCullMs = 0.0f;
 
 		// The rooms of the merged cells (from their portal graphs; a few dozen at most), for
-		// RoomCullHook. Culls run on job threads too.
-		std::mutex                         roomsLock;
-		std::vector<const RE::NiAVObject*> mergedRooms;  // under roomsLock; compared, never followed
+		// RoomCullHook. Compared, never followed. Written and read like mergedCellRoots: no lock.
+		std::vector<const RE::NiAVObject*> mergedRooms;
 
 		bool IsMergedRoom(const RE::NiAVObject* a_node)
 		{
-			std::scoped_lock lock(roomsLock);
 			return std::ranges::find(mergedRooms, a_node) != mergedRooms.end();
 		}
 
@@ -1152,7 +1150,6 @@ namespace Portal::MergedCull
 		}
 		mergedCellRootCount = std::min(roots.size(), mergedCellRoots.size());
 		std::copy_n(roots.begin(), mergedCellRootCount, mergedCellRoots.begin());
-		std::scoped_lock lock(roomsLock);
 		mergedRooms = std::move(found);
 	}
 

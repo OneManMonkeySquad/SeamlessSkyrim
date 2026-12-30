@@ -33,15 +33,15 @@ namespace
 	constexpr std::uint32_t kPortalSceneSlot = 3;
 	constexpr int           kMaxPointLights = 7;  // three technique bits; the shader's arrays hold 7
 
-	std::mutex                            lightingLock;
-	std::optional<std::array<float, 19>> mergedLighting;  // under lightingLock
-	std::optional<std::array<float, 10>> mergedFog;       // under lightingLock
+	// Set and read on the main thread, at every draw: without a lock.
+	std::optional<std::array<float, 19>> mergedLighting;
+	std::optional<std::array<float, 10>> mergedFog;
 	struct SunColors
 	{
 		RE::NiColor sunlight;
 		RE::NiColor ambient;
 	};
-	std::optional<SunColors> streetSunColors;  // under lightingLock
+	std::optional<SunColors> streetSunColors;
 
 	struct Stats
 	{
@@ -93,11 +93,7 @@ namespace
 		static void* Thunk(int a_index)
 		{
 			auto* property = static_cast<std::byte*>(func(a_index));
-			std::optional<std::array<float, 10>> fog;
-			{
-				std::scoped_lock lock(lightingLock);
-				fog = mergedFog;
-			}
+			const auto& fog = mergedFog;
 			auto*      here = RE::PlayerCharacter::GetSingleton()->GetParentCell();
 			const bool streetMerged = here && here->IsInteriorCell();
 			if (!property || !fog || !streetMerged || !Render::Native::MergedDoorSet()) {
@@ -129,11 +125,7 @@ namespace
 	{
 		static std::int32_t Thunk(void* a_shader, std::int32_t a_target, std::uint32_t a_flags)
 		{
-			std::optional<std::array<float, 19>> lighting;
-			{
-				std::scoped_lock lock(lightingLock);
-				lighting = mergedLighting;
-			}
+			const auto& lighting = mergedLighting;
 			auto* here = RE::PlayerCharacter::GetSingleton()->GetParentCell();
 			if (!lighting || !here || !here->IsInteriorCell() || !Render::Native::MergedDoorSet()) {
 				return func(a_shader, a_target, a_flags);
@@ -305,13 +297,8 @@ namespace Render::Native
 		if (!portal && !merged) {
 			return;
 		}
-		std::optional<std::array<float, 19>> lighting;
-		std::optional<std::array<float, 10>> fog;
-		if (merged) {
-			std::scoped_lock lock(lightingLock);
-			lighting = mergedLighting;
-			fog = mergedFog;
-		}
+		const auto* lighting = merged && mergedLighting ? &*mergedLighting : nullptr;
+		const auto* fog = merged && mergedFog ? &*mergedFog : nullptr;
 		// The merged space's lights are in the portal scene, a street's too (adopted before the
 		// merge). Left with the engine's pairing in the world scene, a street merged into an
 		// interior was lit by the interior's lights by its door (the Bannered Mare's lamp over the
@@ -449,13 +436,8 @@ namespace Render::Native
 
 	StreetSunSwap::StreetSunSwap()
 	{
-		std::optional<std::array<float, 19>> lighting;
-		std::optional<SunColors>             colors;
-		{
-			std::scoped_lock lock(lightingLock);
-			lighting = mergedLighting;
-			colors = streetSunColors;
-		}
+		const auto& lighting = mergedLighting;
+		const auto& colors = streetSunColors;
 		if (!lighting || !colors) {
 			return;
 		}
@@ -487,13 +469,11 @@ namespace Render::Native
 
 	void SetStreetSunColors(const RE::NiColor* a_sunlight, const RE::NiColor* a_ambient)
 	{
-		std::scoped_lock lock(lightingLock);
 		streetSunColors = a_sunlight ? std::optional(SunColors{ *a_sunlight, *a_ambient }) : std::nullopt;
 	}
 
 	void SetMergedLighting(const float* a_lighting)
 	{
-		std::scoped_lock lock(lightingLock);
 		if (a_lighting) {
 			std::array<float, 19> values;
 			std::copy_n(a_lighting, values.size(), values.begin());
@@ -526,7 +506,6 @@ namespace Render::Native
 
 	void SetMergedFog(const float* a_fog)
 	{
-		std::scoped_lock lock(lightingLock);
 		if (a_fog) {
 			std::array<float, 10> values;
 			std::copy_n(a_fog, values.size(), values.begin());
@@ -538,20 +517,13 @@ namespace Render::Native
 
 	json DescribeLighting()
 	{
-		bool own = false;
-		bool fog = false;
-		{
-			std::scoped_lock lock(lightingLock);
-			own = mergedLighting.has_value();
-			fog = mergedFog.has_value();
-		}
 		return {
-			{ "mergedOwnLighting", own },
+			{ "mergedOwnLighting", mergedLighting.has_value() },
 			{ "portalPasses", stats.portalPasses },
 			{ "mergedPasses", stats.mergedPasses },
 			{ "lightsGiven", stats.lightsGiven },
 			{ "ownLightPasses", stats.ownLight },
-			{ "mergedFog", fog },
+			{ "mergedFog", mergedFog.has_value() },
 			{ "ownFogPasses", stats.ownFog },
 			{ "streetSunSetups", stats.streetSuns },
 		};

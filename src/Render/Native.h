@@ -71,7 +71,6 @@ namespace Render::Native
 	[[nodiscard]] bool StreetSunOn();
 	void InstallLightingHooks();
 	[[nodiscard]] bool MergedDoorSet();  // NativeMask.cpp: a space is merged in this frame
-	[[nodiscard]] std::optional<Doorway::Door> MergedDoor();
 	[[nodiscard]] json DescribeLighting();
 
 	// The world's sun light is the street's while this lives, with the street merged into an interior:

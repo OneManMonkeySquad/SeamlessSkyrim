@@ -48,14 +48,20 @@ namespace
 	// Speed isn't a variable anyone sets: each graph update pulls it from the actor's movement
 	// through a channel (ActorSpeedChannel), and the AI stands still meanwhile, so the NPC slid
 	// through the doorway with its legs still, whatever was written into Speed.
-	std::mutex                                 pacedLock;
-	std::vector<std::pair<RE::Actor*, float>> paced;
+	std::mutex                                pacedLock;
+	std::vector<std::pair<RE::Actor*, float>> paced;  // under pacedLock
+	// Asked before the lock is taken: every actor's graph comes by each frame, on all the job
+	// threads at once, and mostly nobody is being walked.
+	std::atomic<bool> anyPaced = false;
 
 	struct SpeedChannelHook
 	{
 		static void Thunk(RE::BSAnimationGraphChannel* a_this, bool a_arg)
 		{
 			func(a_this, a_arg);
+			if (!anyPaced.load(std::memory_order_relaxed)) {
+				return;
+			}
 			auto*            actor = *reinterpret_cast<RE::Actor**>(reinterpret_cast<std::uintptr_t>(a_this) + 0x28);  // set by its constructor (ID 37984)
 			std::scoped_lock lock(pacedLock);
 			if (const auto it = std::ranges::find(paced, actor, &std::pair<RE::Actor*, float>::first); it != paced.end()) {
@@ -372,6 +378,7 @@ namespace
 				paced.emplace_back(actor.get(), walk.speed);
 			}
 		}
+		anyPaced = !paced.empty();
 	}
 }
 
@@ -464,6 +471,7 @@ namespace Portal::NpcTravel
 		lastFrameDoors.clear();
 		std::scoped_lock lock(pacedLock);
 		paced.clear();
+		anyPaced = false;
 	}
 
 	void Update(const std::vector<Doorway>& a_doorways)

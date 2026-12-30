@@ -278,17 +278,35 @@ namespace Perf
 		if (a_args.contains("on")) {
 			on = a_args.at("on").get<bool>();
 		}
-		std::scoped_lock l(lock);
-		const auto       frames = std::min(frame, kFrames);
-		json             out{ { "on", on.load() }, { "frames", frames }, { "cpu", Summary(cpu, frames) }, { "counts", Summary(counts, frames) }, { "gpu", Summary(gpu, frames) } };
+		// Reported from copies: the main thread's next scope would wait for as long as the report takes,
+		// in the very frames being measured.
+		std::vector<Series> cpuNow, countsNow, gpuNow;
+		std::size_t         frameNow = 0;
+		{
+			std::scoped_lock l(lock);
+			cpuNow = cpu;
+			countsNow = counts;
+			gpuNow = gpu;
+			frameNow = frame;
+			if (a_args.value("reset", false)) {
+				for (auto* list : { &cpu, &counts, &gpu }) {
+					for (auto& s : *list) {
+						s.seen.fill(false);
+					}
+				}
+				frame = 0;
+			}
+		}
+		const auto frames = std::min(frameNow, kFrames);
+		json       out{ { "on", on.load() }, { "frames", frames }, { "cpu", Summary(cpuNow, frames) }, { "counts", Summary(countsNow, frames) }, { "gpu", Summary(gpuNow, frames) } };
 		// A moment (a crossing) frame by frame rather than summed up: the CPU scopes, counts and GPU
 		// sections of the last `last` frames, oldest first (the newest frames' GPU times aren't read
 		// back yet).
 		if (const auto last = std::min<std::size_t>(a_args.value("last", 0), frames)) {
 			json list = json::array();
-			for (std::size_t i = frame - last; i < frame; ++i) {
+			for (std::size_t i = frameNow - last; i < frameNow; ++i) {
 				json row = json::object();
-				for (const auto* series : { &cpu, &counts, &gpu }) {
+				for (const auto* series : { &cpuNow, &countsNow, &gpuNow }) {
 					for (const auto& s : *series) {
 						if (s.seen[i % kFrames]) {
 							row[s.name] = std::round(s.values[i % kFrames] * 1000.0) / 1000.0;
@@ -298,14 +316,6 @@ namespace Perf
 				list.push_back(std::move(row));
 			}
 			out["last"] = std::move(list);
-		}
-		if (a_args.value("reset", false)) {
-			for (auto* list : { &cpu, &counts, &gpu }) {
-				for (auto& s : *list) {
-					s.seen.fill(false);
-				}
-			}
-			frame = 0;
 		}
 		return out;
 	}

@@ -878,7 +878,9 @@ the end. These were expensive to find. Add new ones in the same change that need
   (ID 37768: `TES::Pick` in the world the player is in, between places as they are drawn; skipped
   beyond the range the angle leaves). Its call sites moved: angle and sight at +0x217 / +0x29C on
   SE, +0x217 / +0x297 on AE before 1.7.99, +0x220 / +0x2A0 on 1.7.104. Someone in a fight asks
-  for its target's detection every frame.
+  for its target's detection every frame. The jobs run while the main thread renders, not during
+  the player's update: `Sight`'s lock, held through a whole detection, kept nobody waiting in a
+  fight with five archers across a doorway.
 - **Combat boundary** (ID 47331, SE 46067, `(zoneFrom, zoneTo)`): true for the same encounter
   zone (none: the default one, ID 400884) or when the first has "disable combat boundary".
   False, the target selector (IDs 47195, 47196) drops the target and the fight is stopped the

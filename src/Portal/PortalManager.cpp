@@ -5227,6 +5227,8 @@ namespace Portal::Manager
 		// the main thread.
 		std::mutex                            shownCellsLock;
 		std::vector<const RE::TESObjectCELL*> shownCells;  // under shownCellsLock
+		// Asked before the lock is taken: every actor comes by each frame, mostly with none shown.
+		std::atomic<bool> anyShownCell = false;
 		// The merged rooms by slot, as the renderer asks for them (MergedRoomOf, MergedRoomScene):
 		// set again (PublishRooms) whenever a room is merged, handed from one role to the other, or let
 		// go. These, each room's shapes and playerShapes are written in the manager's update and read
@@ -5276,6 +5278,7 @@ namespace Portal::Manager
 					shownCells.insert(shownCells.end(), space->Cells().begin(), space->Cells().end());
 				}
 			}
+			anyShownCell = !shownCells.empty();
 		}
 		std::unordered_set<const RE::BSGeometry*> playerShapes;
 		std::vector<RE::NiPointer<RE::BSLight>>   playerLights;  // this view's (BeforePlayerView)
@@ -6325,6 +6328,7 @@ namespace Portal::Manager
 				SetBesidePaused(beside, *space, false);
 				std::scoped_lock lock(shownCellsLock);
 				shownCells.insert(shownCells.end(), space->Cells().begin(), space->Cells().end());
+				anyShownCell = true;
 			}
 			if (!beside.paused) {
 				LightScene::PrepareUnshownForView(space->Scene());
@@ -6426,6 +6430,9 @@ namespace Portal::Manager
 
 	bool IsShownRemoteCell(const RE::TESObjectCELL* a_cell)
 	{
+		if (!anyShownCell.load(std::memory_order_relaxed)) {
+			return false;
+		}
 		std::scoped_lock lock(shownCellsLock);
 		return std::ranges::find(shownCells, a_cell) != shownCells.end();
 	}

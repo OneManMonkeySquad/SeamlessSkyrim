@@ -40,18 +40,18 @@ namespace
 	using Render::Native::StreetSunSwap;
 
 	// ---- state set from the portal code (main thread, as is rendering) ------------------------
+	// Without a lock: it is read at every draw of the game, not only at doors.
 
 	using Render::Doorway::Door;
 	using Render::Doorway::Plane;
 	using Render::Doorway::Side;
 	using Render::Doorway::SideOf;
 
-	std::mutex                         stateLock;
-	std::optional<Door>                door;        // under stateLock
-	float                              gatePassage = 0.0f;  // under stateLock; Render::Backend::SetGatePassage
-	std::optional<std::array<float, 4>> portalClip;  // under stateLock
-	std::atomic<bool>                  portalPass = false;
-	bool                               ready = false;
+	std::optional<Door>                 door;
+	float                               gatePassage = 0.0f;  // Render::Backend::SetGatePassage
+	std::optional<std::array<float, 4>> portalClip;
+	std::atomic<bool>                   portalPass = false;
+	bool                                ready = false;
 
 	// ---- one draw's cut, worked out at the shader's per-draw setup -------------------------
 
@@ -270,15 +270,11 @@ namespace
 
 	void PlanPortalPass(const RE::BSRenderPass* a_pass)
 	{
-		std::optional<std::array<float, 4>> clip;
-		{
-			std::scoped_lock lock(stateLock);
-			clip = portalClip;
-		}
-		if (!clip || !UpdateClipTransform()) {
+		if (!portalClip || !UpdateClipTransform()) {
 			return;
 		}
-		const Plane plane{ { (*clip)[0], (*clip)[1], (*clip)[2] }, -static_cast<double>((*clip)[3]) };
+		const auto& clip = *portalClip;
+		const Plane plane{ { clip[0], clip[1], clip[2] }, -static_cast<double>(clip[3]) };
 		switch (InGroups(a_pass->geometry) ? Side::kCrosses : SideOf(plane, a_pass->geometry->worldBound)) {
 		case Side::kInside:
 			return;
@@ -297,21 +293,14 @@ namespace
 
 	void PlanMerged(const RE::BSRenderPass* a_pass)
 	{
-		std::optional<Door> d;
-		float               passage;
-		{
-			std::scoped_lock lock(stateLock);
-			d = door;
-			passage = gatePassage;
-		}
-		if (!d || !InWorldPass() || Portal::Manager::IsUnmaskedShape(a_pass->geometry)) {
+		if (!door || !InWorldPass() || Portal::Manager::IsUnmaskedShape(a_pass->geometry)) {
 			return;
 		}
 		const auto* groups = job.inGroups = InGroups(a_pass->geometry);
 		const bool  mergedSpace = Portal::Manager::IsMergedShape(a_pass->geometry) || (groups && Portal::StreetGrass::IsMerged(a_pass->geometry));
-		const bool  cameraSpace = mergedSpace == d->cameraMerged;
+		const bool  cameraSpace = mergedSpace == door->cameraMerged;
 		Plane doorway[5];
-		if (!Render::Doorway::Planes(*d, Eye(), doorway)) {
+		if (!Render::Doorway::Planes(*door, Eye(), doorway)) {
 			if (!cameraSpace) {
 				job.active = job.skip = true;
 				++stats.passesLeftOut;
@@ -322,9 +311,9 @@ namespace
 		Plane planes[kPlanesPerPiece];
 		std::ranges::copy(doorway, planes);
 		int count = 5;
-		if (passage > 0.0f) {
+		if (gatePassage > 0.0f) {
 			// A city gate: X ends where the far gate stands in the world (the fork's SeamlessDoorClips).
-			planes[count++] = Render::Doorway::Through(d->center + d->normal * passage, d->normal * -1.0f);
+			planes[count++] = Render::Doorway::Through(door->center + door->normal * gatePassage, door->normal * -1.0f);
 		}
 		const std::span<const Plane> enclosing(planes, count);
 		const auto&                  bound = a_pass->geometry->worldBound;
@@ -1225,7 +1214,6 @@ namespace Render::Native
 
 	void SetDoor(const float* a_door)
 	{
-		std::scoped_lock lock(stateLock);
 		if (!a_door) {
 			door.reset();
 			return;
@@ -1235,24 +1223,16 @@ namespace Render::Native
 
 	void SetGatePassage(float a_depth)
 	{
-		std::scoped_lock lock(stateLock);
 		gatePassage = a_depth;
 	}
 
 	bool MergedDoorSet()
 	{
-		return MergedDoor().has_value();
-	}
-
-	std::optional<Door> MergedDoor()
-	{
-		std::scoped_lock lock(stateLock);
-		return door;
+		return door.has_value();
 	}
 
 	void SetPortalClip(const float* a_plane)
 	{
-		std::scoped_lock lock(stateLock);
 		if (!a_plane) {
 			portalClip.reset();
 		} else {
@@ -1272,11 +1252,6 @@ namespace Render::Native
 
 	json DescribeMask()
 	{
-		std::optional<Door> d;
-		{
-			std::scoped_lock lock(stateLock);
-			d = door;
-		}
 		auto*  context = DrawingContext();
 		auto** vtable = context ? *reinterpret_cast<void***>(context) : nullptr;
 		return {
@@ -1286,8 +1261,8 @@ namespace Render::Native
 			{ "functionTables", tables.size() },
 			{ "rehooked", rehooked },
 			{ "ready", ready },
-			{ "doorSet", d.has_value() },
-			{ "cameraMerged", d && d->cameraMerged },
+			{ "doorSet", door.has_value() },
+			{ "cameraMerged", door && door->cameraMerged },
 			{ "portalPass", portalPass.load() },
 			{ "passesCut", stats.passesCut },
 			{ "passesLeftOut", stats.passesLeftOut },
