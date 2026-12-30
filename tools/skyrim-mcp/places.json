@@ -98,6 +98,17 @@
       4064.342529296875
     ]
   },
+  "cracked-tusk-main-door-inside": {
+    "cell": "CrackedTuskKeep01",
+    "headingDeg": 182.89999389648438,
+    "interior": true,
+    "note": "Cracked Tusk Keep: inside, in front of the main door (00059CC0). Opened, the ground outside meets the threshold; the floors not made to meet, one looks under it (2026-12-30).",
+    "pos": [
+      -513.0,
+      -199.99998474121094,
+      6.00464391708374
+    ]
+  },
   "dragonsreach-porch-look-in": {
     "cell": "Wilderness",
     "headingDeg": 73.1141586303711,
@@ -118,6 +129,17 @@
       21593.255859375,
       -6782.08251953125,
       -3370.164794921875
+    ]
+  },
+  "fort-greymoor-sewer-hole-inside": {
+    "cell": "FortGreymoor01",
+    "headingDeg": 0.0,
+    "interior": true,
+    "note": "Fort Greymoor: in the flooded tunnel before the back entrance (sewer hole 00051452 to 00050DC8), the bucket 0006B6E1 afloat in it. Bandits spawned at 875,1000,-312 come out after a player who left through the hole.",
+    "pos": [
+      782.2277221679688,
+      1470.168701171875,
+      -374.4031677246094
     ]
   },
   "fort-snowhawk-inside-looking-out": {
