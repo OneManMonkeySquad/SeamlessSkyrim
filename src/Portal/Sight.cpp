@@ -1236,6 +1236,28 @@ namespace Portal::Sight
 				}
 				threads.push_back(path + (thread->currentNode ? thread->currentNode->name.c_str() : ""));
 			}
+			// How its way to the target is doing: "Advance" and "Surround" keep the same data, their path
+			// first (CombatPath::STATE: 2 on it, 5 none found) and the place around the target.
+			json advance;
+			for (auto* thread : controller->behaviorController->activeThreads) {
+				const std::string_view node = thread->currentNode ? thread->currentNode->name.c_str() : "";
+				if (node != "Advance" && node != "Surround") {
+					continue;
+				}
+				const auto& data = thread->GetCurrentStackObject<RE::CombatBehaviorAdvance>();
+				advance = { { "node", node } };
+				if (data.path) {
+					advance["path"] = { data.path->state, data.path->last_state };
+				}
+				if (node == "Advance" && data.searchResult) {
+					const auto& around = data.searchResult->search->P;
+					advance["around"] = { around.x, around.y, around.z };
+					advance["reach"] = data.searchResult->search->r;
+					if (const auto* place = data.searchResult->ans) {
+						advance["place"] = { place->V.x, place->V.y, place->V.z };
+					}
+				}
+			}
 			json targets = json::array();
 			for (const auto& target : controller->combatGroup->targets) {
 				const auto& known = target.lastKnownLoc;
@@ -1247,7 +1269,7 @@ namespace Portal::Sight
 				// Of the group's flags (ID 46949): its place known (0 holds a drawn arrow back), and no
 				// line of sight to it.
 				{ "known", state.unk07 != 0 }, { "outOfSight", state.unk0A != 0 }, { "unreachable", state.unreachableLocations.size() },
-				{ "threads", threads }, { "targets", targets } };
+				{ "threads", threads }, { "advance", advance }, { "targets", targets } };
 			if (const auto* area = AreaOf(controller)) {
 				const auto& at = area->place;
 				out["combat"]["area"] = { { "standard", IsStandard(area) }, { "radius", area->radius }, { "at", { at.pos.x, at.pos.y, at.pos.z } }, { "in", std::format("{:08X}", at.space ? at.space->GetFormID() : 0) },
@@ -1261,6 +1283,12 @@ namespace Portal::Sight
 			}
 			out["combat"]["search"] = { { "state", group.searchState }, { "radius", group.searchRadius }, { "at", { group.searchTargetLoc.pos.x, group.searchTargetLoc.pos.y, group.searchTargetLoc.pos.z } },
 				{ "in", std::format("{:08X}", group.searchTargetLoc.space ? group.searchTargetLoc.space->GetFormID() : 0) }, { "doors", doors }, { "locations", group.searchLocations.size() } };
+		}
+		if (const auto* from = SpaceOf(a_observer->GetParentCell()); from != SpaceOf(a_target->GetParentCell())) {
+			if (const auto way = ShortestWay(from, a_observer->GetPosition(), SpaceOf(a_target->GetParentCell()), a_target->GetPosition())) {
+				const auto at = InDoorway(Joined{ {}, way->opening, true, way->fromHere }, a_observer->GetPosition(), a_target->GetPosition());
+				out["pursuedIn"] = { at.x, at.y, at.z };
+			}
 		}
 		if (joined) {
 			out["across"] = joined->across;

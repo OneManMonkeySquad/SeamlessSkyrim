@@ -3540,6 +3540,7 @@ namespace Portal::Manager
 		Portal::Sight::Install();
 		Portal::Preload::InstallHooks();
 		Portal::Ranged::Install();
+		Portal::ItemTravel::Install();
 		Portal::ShotTravel::Install();
 		Portal::ParticleTravel::Install();
 		Portal::StreetLOD::Install();

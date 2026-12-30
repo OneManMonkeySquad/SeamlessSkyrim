@@ -19,12 +19,14 @@ goes into `issues/<name>.md`, linked from the line.
 - A thing held in a doorway: the engine sometimes lets go of it by itself (seen in play at Honningbrew Meadery, not with the bridge's hold); cause not found. Workaround: taken hold of again unless the activate key was used (log 'was lost in a doorway without the key')
 - Standing in the doorway just walked out of with a thing held, it is pulled close to the camera until the player steps out: the engine shortens the hold by a ray, which hits the house's shell from inside
 - Once: loose items woken while the yard was seen from the Hall of Countenance (the College balcony's tables in a pile by the yard door); cause unknown. Workaround: their bodies put back on hand-back (`Unmerge`), not seen working yet (`issues/loose-items-woken.md`)
+- A loose thing of a merged room pushed by an NPC keeps its drawn place while its body moves, until the room is let go of (read off the code, not seen)
 - Shots through doorways (`ShotTravel`): someone within 40 units of the door plane isn't hit (the shot is flown by hand there, a beam cast past the passage); flames and cones stop at the doorway; a blast by the doorway likely reaches its own side only (not tried)
 
 ## Picture and light
 
 - Whiterun's jail, its door (0005815F) opened from inside with Whiterun not yet visited since the game started, coming from Dragon Bridge: a slab of coarse ground lies across the view and into the doorway (3 of 3, also with the build of 2026-12-27). Gone at the next visit (3 of 3)
 - Pinewatch's doorway showed the sky and distant trees instead of the front room (merged, healthy), the game launched with `SeamlessTestPinewatchDoor`; the mage spawned inside was drawn on the sky. Loaded again in the same game, the room was there. Seen once
+- Fort Greymoor's back entrance (00051452): from outside, sky shows between the wooden slats round the hole
 - Cidhna Mine's door 0002DEF5 (from 00059803): the floor drops away right in front of it; walked straight at, the player falls out of the level. Same without the floors made to meet (`Doors::MeetFloors`)
 - Walking out of Belethor's, arrived in WhiterunPLainsDistrict03: for 2-4 frames the porch roof, its arches, the near well and NPCs near it were missing (2 of 2, 2026-12-19). Not reproduced on 2026-12-23 (4 of 4 clean, one the first walk after launching); what changed isn't known. Route `belethors-walk-out-district03`, with capture
 - The first frame after a crossing is wrong and the frame before is shown again in its place (`FrameHooks`, `HoldOverArrival`), a workaround: lighting with every shader mod but Open Shaders 2.29.0 (fixed there; causes in ENGINE.md, not ported to or looked at on the others)
@@ -104,6 +106,7 @@ goes into `issues/<name>.md`, linked from the line.
 
 ## Users' reports not reproduced
 
+- A user's 0.20.0: Fort Greymoor's prison door (000514AA to 0005149C) "still causes issues" for enemies coming into the fort; their picture shows three bandits at the stone arch, crouched, facing away. On AE 1.7.104 spawned and resident bandits came through, noticed or not, the player near the door or ~1,000 units into the fort. Wanted: game version, whether the bandits had noticed them, how far off the player was
 - A user's 0.12.2 (Bottled Shaders 2.0.11): in third person the player falls out of the world after a crossing, first person fine. Wanted: their log of a fall, which door, a run without their third-person mods (`issues/third-person-fall.md`)
 - A user's 0.11.2: Dragonsreach's hall through the doorway turns to sky and black pieces after ~1.5 s, gone with DynDOLOD disabled. Wanted: `DynDOLOD.esp`, load order, a run without `DynDOLOD.DLL`, whether other doors do it (`issues/dragonsreach-dyndolod.md`)
 - A user's 0.11.1: conversations indoors never end and their scripts don't run (Keep It Clean, Immersive Wenches, Winterhold Bathhouse). The attach event now sent to scripts on walking in is a guess at the cause, not confirmed (`issues/conversations-never-end.md`)
@@ -115,7 +118,7 @@ goes into `issues/<name>.md`, linked from the line.
 - Followers through doorways, and the street's people walking on while the player is indoors (`Havok::Active`): run on AE 1.7.104, 1.6.1170 and SE 1.5.97; 1.6.353 read off
 - NPCs spread over a doorway's width (`DoorLanes`, `TakeAlongHook`): run on AE 1.7.104 only (Whiterun's gate, house doors, Fort Greymoor); on the other versions the entry, the call site and the request's handle read off. The navmesh is read on the main thread while path jobs may read it too
 - `ShotTravel`: on SE 1.5.97, AE 1.6.1170 and 1.6.353 the hooked entry's bytes and the called functions read off the dumped images
-- `ItemTravel`'s engine calls (IDs 40555, 19411, 60849 and their SE ids) were run on AE 1.7.104 only
+- `ItemTravel`'s engine calls (IDs 40555, 19411, 60849 and their SE ids) and `AfloatHook` (call site ID 19840 + 0x2E, SE 19412 + 0x2E) were run on AE 1.7.104 only
 - Enemies searching and moving at a doorway (`SearchHook`, `SearchedHook`, `CoverHook`, `ArmsLength`'s ranges, the followers' `MoveTo_Impl`, `GoalSpaceHook`, `KeepArea`'s area): run on AE 1.7.104 only, the other versions' entries and offsets read off
 - The patch version check was run in game only with matching versions (Bottled Shaders: backend chosen, log names version 1); the refused patch (message box, menu line, backend None) and the 1.9.1 and 2.0 cache digest (`ShaderSourcesDigest`) are built, not run
 - The quieted attach and detach events of `Prewarm` (`QuietAttachEventHook`) were run on AE 1.7.104 only; SE 1.5.97's sites (IDs 18701 + 0x3B7, 18702 + 0x84) are read off, not run. The activation sent on walking through a door an NPC opened was not run (same path as a door that stands open, which was)

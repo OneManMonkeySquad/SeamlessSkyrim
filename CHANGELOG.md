@@ -2,6 +2,8 @@
 
 ## Latest
 
+- **Enemies come after you out of flooded rooms**, instead of stopping dead at a floating bucket or barrel
+  (Fort Greymoor's back entrance).
 - **No gap below the ground outside, and no drop at the step through**, where a building's two doors stand
   at different heights in their floors (Cracked Tusk Keep's main door, Shroud Hearth Barrow).
 - The haze and light in the air outside is seen through a doorway from indoors too, instead of

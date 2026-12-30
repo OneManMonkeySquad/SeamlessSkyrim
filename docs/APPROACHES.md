@@ -181,6 +181,9 @@ whose other side is merged and whose door stands open.
   letting go) sets it down at the passage's end, on the side it was heading for. Set back where it
   came from, it lay in the space left, in sight just beyond the door plane and out of reach, until
   the door shut on it.
+- **Things afloat in a merged room** are measured from the player's place as that room has it
+  (`AfloatHook`): the engine compared the room's own coordinates with the player's and put them to
+  sleep each frame, and who touched them with them (ENGINE.md, Simulation).
 - **Not done:** thrown through a city gate (the portal pass, one Havok world), things of several
   bodies (chains, bodies).
 

@@ -666,6 +666,13 @@ the end. These were expensive to find. Add new ones in the same change that need
   moved meanwhile back at its item (`Unmerge`).
 - **While a save load begins, the Havok world only queues what is added** (`MoveToWorld`); the bodies go
   in after their door's 3D has been let go of, and stay there for the session, belonging to nothing
+- **What floats far from the player is put to sleep every frame**, and people touching it with it. A
+  reference touching water (vfunc, ID 19840 + 0x2E → ID 32117; SE 19412 → 31332) has its body
+  deactivated when it is over `fSubmergedMaxWaterDistance` (~3,200 units) from a global copy of the
+  player's place (ID 402386, SE 516222; Havok units, written each frame by ID 32089, read only
+  there). `Deactivate` takes the whole simulation island: a bandit against a floating bucket stood
+  still in mid-run, its velocity set and its body asleep. In a merged room, which keeps its own
+  coordinates, everything afloat counts as far (`AfloatHook`, `ItemTravel.cpp`).
   (`stray_bodies` lists such). `HoldBodiesForLoad` keeps them out until the load is done.
 - **Moving a loose thing with its 3D into another attached cell:** `MoveTo` (ID 56626) disables a
   non-actor, which frees its 3D, and enables it again (a reload). ID 19799 (ref, interior, worldspace)

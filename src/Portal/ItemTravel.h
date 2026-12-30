@@ -31,6 +31,8 @@ namespace Portal::ItemTravel
 		bool            open;  // the door stands open far enough to pass
 	};
 
+	void Install();
+
 	// Main thread, every frame.
 	void Update(const std::vector<Doorway>& a_doorways, float a_delta);
 

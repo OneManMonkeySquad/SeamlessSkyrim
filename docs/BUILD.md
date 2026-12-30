@@ -534,6 +534,11 @@ Frame rate:
   weapon the release asks for: empty with a bow in hand, no arrow is let go) and each aim (`P`,
   `clear`, `inReach`, `off` in degrees). `followers`: who comes through a door whose other side was
   let go. `combat.area`: the area the fight keeps to, and how far `away` from its middle.
+  `combat.advance`: where its advance heads; `pursuedIn`: the
+  place in the doorway it is sent to while its target is in another space.
+- State that changes within a frame: `re_read` answers off the main thread (~10,000 reads/s), so
+  a script polling it sees what a frame does and undoes. Who calls an engine function: patch call
+  sites out one after the other with `re_write` and watch the effect go.
 - Bridge `capture_events {directory}` (`""` ends it): the 60-frame burst NpcTravel takes at each
   NPC it carries through a door is written there (`npc_NN`, for `frames_sheet`).
 - `tune` (bridge and tool): a number of the code changed while the game runs, for a value that

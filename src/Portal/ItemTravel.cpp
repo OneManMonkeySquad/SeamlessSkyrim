@@ -92,6 +92,31 @@ namespace
 	};
 	std::vector<Opening> openings;
 
+	// Things afloat further than ~3,200 units (fSubmergedMaxWaterDistance) from the player are put to
+	// sleep by the engine every frame. A merged space has coordinates of its own, so everything afloat
+	// there counted as far away, and whoever touched such a thing was in its simulation island and
+	// slept with it: enemies coming after the player through a flooded tunnel stood still for good at
+	// the first bucket. There it is measured from where the player would be in that space.
+	std::vector<std::pair<const RE::hkpWorld*, RE::hkVector4>> playerIn;  // per merged space's world
+
+	struct AfloatHook
+	{
+		static bool Thunk(RE::hkpRigidBody* a_body, float a_surface)
+		{
+			const auto space = std::ranges::find(playerIn, a_body->world, [](const auto& a_entry) { return a_entry.first; });
+			if (space == playerIn.end()) {
+				return func(a_body, a_surface);
+			}
+			// The engine's copy of the player's place, which only this check reads.
+			static REL::Relocation<RE::hkVector4*> measuredFrom{ REL::RelocationID(516222, 402386) };
+			const auto                             player = std::exchange(*measuredFrom, space->second);
+			const bool                             afloat = func(a_body, a_surface);
+			*measuredFrom = player;
+			return afloat;
+		}
+		static inline REL::Relocation<decltype(Thunk)> func;
+	};
+
 	using Doors::InOpening;
 	using Doors::Locate;
 
@@ -774,16 +799,25 @@ namespace
 
 namespace Portal::ItemTravel
 {
+	void Install()
+	{
+		REL::Relocation<std::uintptr_t> site{ REL::RelocationID(19412, 19840), 0x2E };
+		Hooks::RequireCall(site.address(), REL::RelocationID(31332, 32117), "items: how far from the player things float");
+		Hooks::RedirectCall(AfloatHook::func, site.address(), AfloatHook::Thunk);
+	}
+
 	void Update(const std::vector<Doorway>& a_doorways, float a_delta)
 	{
 		openings.clear();
+		playerIn.clear();
+		auto* player = RE::PlayerCharacter::GetSingleton();
 		for (const auto& doorway : a_doorways) {
 			if (const auto mapping = Doors::TryCompute(doorway.pair)) {
 				openings.push_back({ doorway, *mapping, mapping->toLinked.Invert() });
+				playerIn.emplace_back(doorway.space->Cell()->GetbhkWorld()->GetWorld1(), Havok::ToHavok(mapping->toLinked * player->GetPosition()));
 			}
 		}
 		AgeUnmasked();
-		auto* player = RE::PlayerCharacter::GetSingleton();
 		auto  held = KeepHold(player->GetGrabbedRef());
 		UpdateHeld(held.get());
 		if (!openings.empty()) {
