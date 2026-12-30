@@ -19,6 +19,7 @@
 #include "Portal/StreetWeather.h"
 #include "Render/Backend.h"
 #include "Render/DoorwayPlanes.h"
+#include "Render/SavedContext.h"
 #include "Render/SceneDepth.h"
 
 #include <d3d11.h>
@@ -1168,39 +1169,7 @@ namespace
 		std::memcpy(mapped.pData, &c, sizeof(c));
 		a_context->Unmap(sky.constants, 0);
 
-		// Everything touched here goes back as it was: the engine tracks its own bindings.
-		ID3D11RenderTargetView*  savedTargets[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};
-		ID3D11DepthStencilView*  savedDepthView = nullptr;
-		ID3D11DepthStencilState* savedDepthState = nullptr;
-		UINT                     savedStencilRef = 0;
-		ID3D11BlendState*        savedBlend = nullptr;
-		FLOAT                    savedBlendFactor[4]{};
-		UINT                     savedSampleMask = 0;
-		ID3D11RasterizerState*   savedRaster = nullptr;
-		D3D11_VIEWPORT           savedViewports[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};
-		UINT                     savedViewportCount = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
-		ID3D11VertexShader*      savedVS = nullptr;
-		ID3D11PixelShader*       savedPS = nullptr;
-		ID3D11GeometryShader*    savedGS = nullptr;
-		ID3D11HullShader*        savedHS = nullptr;
-		ID3D11DomainShader*      savedDS = nullptr;
-		ID3D11InputLayout*       savedLayout = nullptr;
-		D3D11_PRIMITIVE_TOPOLOGY savedTopology{};
-		ID3D11Buffer*            savedConstants = nullptr;
-		a_context->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, savedTargets, &savedDepthView);
-		a_context->OMGetDepthStencilState(&savedDepthState, &savedStencilRef);
-		a_context->OMGetBlendState(&savedBlend, savedBlendFactor, &savedSampleMask);
-		a_context->RSGetState(&savedRaster);
-		a_context->RSGetViewports(&savedViewportCount, savedViewports);
-		a_context->VSGetShader(&savedVS, nullptr, nullptr);
-		a_context->PSGetShader(&savedPS, nullptr, nullptr);
-		a_context->GSGetShader(&savedGS, nullptr, nullptr);
-		a_context->HSGetShader(&savedHS, nullptr, nullptr);
-		a_context->DSGetShader(&savedDS, nullptr, nullptr);
-		a_context->IAGetInputLayout(&savedLayout);
-		a_context->IAGetPrimitiveTopology(&savedTopology);
-		a_context->PSGetConstantBuffers(0, 1, &savedConstants);
-
+		const ::Render::SavedContext saved(a_context);
 		const D3D11_VIEWPORT viewport{ 0, 0, a_width, a_height, 0, 1 };
 		a_context->OMSetRenderTargets(1, &a_target, nullptr);
 		a_context->OMSetDepthStencilState(sky.depthState, 0);
@@ -1216,31 +1185,6 @@ namespace
 		a_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 		a_context->PSSetConstantBuffers(0, 1, &sky.constants);
 		a_context->Draw(3, 0);
-
-		a_context->PSSetConstantBuffers(0, 1, &savedConstants);
-		a_context->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, savedTargets, savedDepthView);
-		a_context->OMSetDepthStencilState(savedDepthState, savedStencilRef);
-		a_context->OMSetBlendState(savedBlend, savedBlendFactor, savedSampleMask);
-		a_context->RSSetState(savedRaster);
-		a_context->RSSetViewports(savedViewportCount, savedViewports);
-		a_context->VSSetShader(savedVS, nullptr, 0);
-		a_context->PSSetShader(savedPS, nullptr, 0);
-		a_context->GSSetShader(savedGS, nullptr, 0);
-		a_context->HSSetShader(savedHS, nullptr, 0);
-		a_context->DSSetShader(savedDS, nullptr, 0);
-		a_context->IASetInputLayout(savedLayout);
-		a_context->IASetPrimitiveTopology(savedTopology);
-		for (auto* target : savedTargets) {
-			if (target) {
-				target->Release();
-			}
-		}
-		for (IUnknown* object : std::initializer_list<IUnknown*>{ savedDepthView, savedDepthState, savedBlend, savedRaster, savedVS, savedPS, savedGS, savedHS, savedDS, savedLayout,
-				 savedConstants }) {
-			if (object) {
-				object->Release();
-			}
-		}
 	}
 
 	// ---- the portal pass ----------------------------------------------------------------------
@@ -2587,48 +2531,7 @@ namespace
 			clip[i][5] = ShownTargets().pictureHeight / (sceneDesc.Height * scaleY);
 		}
 
-		// The engine tracks what it has bound; everything touched here goes back exactly as it was.
-		struct Saved
-		{
-			ID3D11RenderTargetView*   targets[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};
-			ID3D11DepthStencilView*   depthView = nullptr;
-			ID3D11DepthStencilState*  depthState = nullptr;
-			UINT                      stencilRef = 0;
-			ID3D11BlendState*         blendState = nullptr;
-			FLOAT                     blendFactor[4]{};
-			UINT                      sampleMask = 0;
-			ID3D11RasterizerState*    rasterState = nullptr;
-			D3D11_VIEWPORT            viewports[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};
-			UINT                      viewportCount = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
-			ID3D11VertexShader*       vertexShader = nullptr;
-			ID3D11PixelShader*        pixelShader = nullptr;
-			ID3D11GeometryShader*     geometryShader = nullptr;
-			ID3D11HullShader*         hullShader = nullptr;
-			ID3D11DomainShader*       domainShader = nullptr;
-			ID3D11InputLayout*        layout = nullptr;
-			D3D11_PRIMITIVE_TOPOLOGY  topology{};
-			ID3D11Buffer*             vertexBuffer = nullptr;
-			UINT                      stride = 0, offset = 0;
-			ID3D11ShaderResourceView* texture = nullptr;
-			ID3D11ShaderResourceView* texture1 = nullptr;
-			ID3D11Buffer*             constants = nullptr;
-		} saved;
-		context->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, saved.targets, &saved.depthView);
-		context->OMGetDepthStencilState(&saved.depthState, &saved.stencilRef);
-		context->OMGetBlendState(&saved.blendState, saved.blendFactor, &saved.sampleMask);
-		context->RSGetState(&saved.rasterState);
-		context->RSGetViewports(&saved.viewportCount, saved.viewports);
-		context->VSGetShader(&saved.vertexShader, nullptr, nullptr);
-		context->PSGetShader(&saved.pixelShader, nullptr, nullptr);
-		context->GSGetShader(&saved.geometryShader, nullptr, nullptr);
-		context->HSGetShader(&saved.hullShader, nullptr, nullptr);
-		context->DSGetShader(&saved.domainShader, nullptr, nullptr);
-		context->IAGetInputLayout(&saved.layout);
-		context->IAGetPrimitiveTopology(&saved.topology);
-		context->IAGetVertexBuffers(0, 1, &saved.vertexBuffer, &saved.stride, &saved.offset);
-		context->PSGetShaderResources(0, 1, &saved.texture);
-		context->PSGetShaderResources(1, 1, &saved.texture1);
-		context->PSGetConstantBuffers(0, 1, &saved.constants);
+		const ::Render::SavedContext saved(context);
 
 		// The portal image may still be bound as a render target from the portal pass.
 		ID3D11RenderTargetView* noTargets[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};
@@ -2717,33 +2620,6 @@ namespace
 			}
 		}
 
-		context->PSSetShaderResources(0, 1, &saved.texture);
-		context->PSSetShaderResources(1, 1, &saved.texture1);
-		context->PSSetConstantBuffers(0, 1, &saved.constants);
-		context->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, saved.targets, saved.depthView);
-		context->OMSetDepthStencilState(saved.depthState, saved.stencilRef);
-		context->OMSetBlendState(saved.blendState, saved.blendFactor, saved.sampleMask);
-		context->RSSetState(saved.rasterState);
-		context->RSSetViewports(saved.viewportCount, saved.viewports);
-		context->VSSetShader(saved.vertexShader, nullptr, 0);
-		context->PSSetShader(saved.pixelShader, nullptr, 0);
-		context->GSSetShader(saved.geometryShader, nullptr, 0);
-		context->HSSetShader(saved.hullShader, nullptr, 0);
-		context->DSSetShader(saved.domainShader, nullptr, 0);
-		context->IASetInputLayout(saved.layout);
-		context->IASetPrimitiveTopology(saved.topology);
-		context->IASetVertexBuffers(0, 1, &saved.vertexBuffer, &saved.stride, &saved.offset);
-		for (auto* target : saved.targets) {
-			if (target) {
-				target->Release();
-			}
-		}
-		for (IUnknown* object : std::initializer_list<IUnknown*>{ saved.depthView, saved.depthState, saved.blendState, saved.rasterState, saved.vertexShader, saved.pixelShader,
-				 saved.geometryShader, saved.hullShader, saved.domainShader, saved.layout, saved.vertexBuffer, saved.texture, saved.texture1, saved.constants }) {
-			if (object) {
-				object->Release();
-			}
-		}
 		return { { "composited", true }, { "depthReversed", ::Render::SceneDepthReversed(m) }, { "renderScale", { scaleX, scaleY } }, { "sceneSize", { sceneDesc.Width, sceneDesc.Height } }, { "sceneFormat", static_cast<int>(sceneDesc.Format) },
 			{ "portalFormat", static_cast<int>(portalDesc.Format) } };
 	}

@@ -2,6 +2,7 @@
 
 #include "Paths.h"
 #include "Render/Backend.h"
+#include "Render/SavedContext.h"
 #include "Render/SceneDepth.h"
 
 #include <DirectXPackedVector.h>
@@ -919,90 +920,6 @@ namespace
 		return true;
 	}
 
-	// The engine tracks what it has bound; everything touched here goes back exactly as it was.
-	class SavedState
-	{
-	public:
-		explicit SavedState(ID3D11DeviceContext* a_context) :
-			context(a_context)
-		{
-			context->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, targets, &depthView);
-			context->OMGetDepthStencilState(&depthState, &stencilRef);
-			context->OMGetBlendState(&blendState, blendFactor, &sampleMask);
-			context->RSGetState(&rasterState);
-			context->RSGetViewports(&viewportCount, viewports);
-			context->VSGetShader(&vertexShader, nullptr, nullptr);
-			context->PSGetShader(&pixelShader, nullptr, nullptr);
-			context->GSGetShader(&geometryShader, nullptr, nullptr);
-			context->HSGetShader(&hullShader, nullptr, nullptr);
-			context->DSGetShader(&domainShader, nullptr, nullptr);
-			context->IAGetInputLayout(&layout);
-			context->IAGetPrimitiveTopology(&topology);
-			context->IAGetVertexBuffers(0, 1, &vertexBuffer, &stride, &offset);
-			context->PSGetShaderResources(0, 2, textures);
-			context->PSGetSamplers(0, 1, &sampler);
-			context->PSGetConstantBuffers(0, 1, &psConstants);
-			context->VSGetConstantBuffers(0, 1, &vsConstants);
-		}
-		~SavedState()
-		{
-			context->PSSetShaderResources(0, 2, textures);
-			context->PSSetSamplers(0, 1, &sampler);
-			context->PSSetConstantBuffers(0, 1, &psConstants);
-			context->VSSetConstantBuffers(0, 1, &vsConstants);
-			context->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, targets, depthView);
-			context->OMSetDepthStencilState(depthState, stencilRef);
-			context->OMSetBlendState(blendState, blendFactor, sampleMask);
-			context->RSSetState(rasterState);
-			context->RSSetViewports(viewportCount, viewports);
-			context->VSSetShader(vertexShader, nullptr, 0);
-			context->PSSetShader(pixelShader, nullptr, 0);
-			context->GSSetShader(geometryShader, nullptr, 0);
-			context->HSSetShader(hullShader, nullptr, 0);
-			context->DSSetShader(domainShader, nullptr, 0);
-			context->IASetInputLayout(layout);
-			context->IASetPrimitiveTopology(topology);
-			context->IASetVertexBuffers(0, 1, &vertexBuffer, &stride, &offset);
-			for (auto* target : targets) {
-				if (target) {
-					target->Release();
-				}
-			}
-			for (IUnknown* object : std::initializer_list<IUnknown*>{ depthView, depthState, blendState, rasterState, vertexShader, pixelShader, geometryShader, hullShader, domainShader,
-					 layout, vertexBuffer, textures[0], textures[1], sampler, psConstants, vsConstants }) {
-				if (object) {
-					object->Release();
-				}
-			}
-		}
-
-	private:
-		ID3D11DeviceContext*      context;
-		ID3D11RenderTargetView*   targets[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};
-		ID3D11DepthStencilView*   depthView = nullptr;
-		ID3D11DepthStencilState*  depthState = nullptr;
-		UINT                      stencilRef = 0;
-		ID3D11BlendState*         blendState = nullptr;
-		FLOAT                     blendFactor[4]{};
-		UINT                      sampleMask = 0;
-		ID3D11RasterizerState*    rasterState = nullptr;
-		D3D11_VIEWPORT            viewports[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};
-		UINT                      viewportCount = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
-		ID3D11VertexShader*       vertexShader = nullptr;
-		ID3D11PixelShader*        pixelShader = nullptr;
-		ID3D11GeometryShader*     geometryShader = nullptr;
-		ID3D11HullShader*         hullShader = nullptr;
-		ID3D11DomainShader*       domainShader = nullptr;
-		ID3D11InputLayout*        layout = nullptr;
-		D3D11_PRIMITIVE_TOPOLOGY  topology{};
-		ID3D11Buffer*             vertexBuffer = nullptr;
-		UINT                      stride = 0, offset = 0;
-		ID3D11ShaderResourceView* textures[2]{};  // the capture's depth in the second
-		ID3D11SamplerState*       sampler = nullptr;
-		ID3D11Buffer*             psConstants = nullptr;
-		ID3D11Buffer*             vsConstants = nullptr;
-	};
-
 	void Upload(ID3D11DeviceContext* a_context, ID3D11Buffer* a_buffer, const void* a_data, std::size_t a_size)
 	{
 		D3D11_MAPPED_SUBRESOURCE mapped{};
@@ -1336,6 +1253,22 @@ namespace
 		}
 	}
 
+	// A compute shader of ours run once over the scene, its answer written to a_out.
+	void Measure(ID3D11DeviceContext* a_context, void* a_scene, ID3D11ComputeShader* a_shader, ID3D11Buffer* a_constants, ID3D11UnorderedAccessView* a_out)
+	{
+		const Render::SavedContext saved(a_context);
+		const Render::SavedCompute savedCompute(a_context);
+		// The scene may still be bound as a target, and a view of it then reads as nothing.
+		ID3D11RenderTargetView* noTargets[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};
+		a_context->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, noTargets, nullptr);
+		auto* scene = static_cast<ID3D11ShaderResourceView*>(a_scene);
+		a_context->CSSetShader(a_shader, nullptr, 0);
+		a_context->CSSetShaderResources(0, 1, &scene);
+		a_context->CSSetUnorderedAccessViews(0, 1, &a_out, nullptr);
+		a_context->CSSetConstantBuffers(0, 1, &a_constants);
+		a_context->Dispatch(1, 1, 1);
+	}
+
 	void Adapt(float a_reading)
 	{
 		const auto now = std::chrono::steady_clock::now();
@@ -1378,33 +1311,7 @@ namespace Portal::Snapshot
 		}
 		const float size[4]{ a_width, a_height, 0.0f, 0.0f };
 		Upload(context, meter.constants, size, sizeof(size));
-		// The scene may still be bound as a target, and a view of it then reads as nothing.
-		const SavedState        saved(context);
-		ID3D11RenderTargetView* noTargets[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};
-		context->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, noTargets, nullptr);
-		ID3D11ComputeShader*       savedShader = nullptr;
-		ID3D11ShaderResourceView*  savedView = nullptr;
-		ID3D11UnorderedAccessView* savedOut = nullptr;
-		ID3D11Buffer*              savedConstants = nullptr;
-		context->CSGetShader(&savedShader, nullptr, nullptr);
-		context->CSGetShaderResources(0, 1, &savedView);
-		context->CSGetUnorderedAccessViews(0, 1, &savedOut);
-		context->CSGetConstantBuffers(0, 1, &savedConstants);
-		auto* scene = static_cast<ID3D11ShaderResourceView*>(a_scene);
-		context->CSSetShader(meter.shader, nullptr, 0);
-		context->CSSetShaderResources(0, 1, &scene);
-		context->CSSetUnorderedAccessViews(0, 1, &meter.resultView, nullptr);
-		context->CSSetConstantBuffers(0, 1, &meter.constants);
-		context->Dispatch(1, 1, 1);
-		context->CSSetShader(savedShader, nullptr, 0);
-		context->CSSetShaderResources(0, 1, &savedView);
-		context->CSSetUnorderedAccessViews(0, 1, &savedOut, nullptr);
-		context->CSSetConstantBuffers(0, 1, &savedConstants);
-		for (IUnknown* object : std::initializer_list<IUnknown*>{ savedShader, savedView, savedOut, savedConstants }) {
-			if (object) {
-				object->Release();
-			}
-		}
+		Measure(context, a_scene, meter.shader, meter.constants, meter.resultView);
 		context->CopyResource(copy, meter.result);
 		meter.pending[meter.next] = true;
 		meter.next = (meter.next + 1) % meter.staging.size();
@@ -1490,32 +1397,7 @@ namespace Portal::Snapshot
 		constants.size[1] = a_view.height;
 		constants.size[2] = static_cast<float>(doorways);
 		Upload(context, spaceMeter.constants, &constants, sizeof(constants));
-		const SavedState        saved(context);
-		ID3D11RenderTargetView* noTargets[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};
-		context->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, noTargets, nullptr);
-		ID3D11ComputeShader*       savedShader = nullptr;
-		ID3D11ShaderResourceView*  savedView = nullptr;
-		ID3D11UnorderedAccessView* savedOut = nullptr;
-		ID3D11Buffer*              savedConstants = nullptr;
-		context->CSGetShader(&savedShader, nullptr, nullptr);
-		context->CSGetShaderResources(0, 1, &savedView);
-		context->CSGetUnorderedAccessViews(0, 1, &savedOut);
-		context->CSGetConstantBuffers(0, 1, &savedConstants);
-		auto* scene = static_cast<ID3D11ShaderResourceView*>(a_scene);
-		context->CSSetShader(spaceMeter.shader, nullptr, 0);
-		context->CSSetShaderResources(0, 1, &scene);
-		context->CSSetUnorderedAccessViews(0, 1, &spaceMeter.resultView, nullptr);
-		context->CSSetConstantBuffers(0, 1, &spaceMeter.constants);
-		context->Dispatch(1, 1, 1);
-		context->CSSetShader(savedShader, nullptr, 0);
-		context->CSSetShaderResources(0, 1, &savedView);
-		context->CSSetUnorderedAccessViews(0, 1, &savedOut, nullptr);
-		context->CSSetConstantBuffers(0, 1, &savedConstants);
-		for (IUnknown* object : std::initializer_list<IUnknown*>{ savedShader, savedView, savedOut, savedConstants }) {
-			if (object) {
-				object->Release();
-			}
-		}
+		Measure(context, a_scene, spaceMeter.shader, spaceMeter.constants, spaceMeter.resultView);
 		context->CopyResource(slot.staging, spaceMeter.result);
 		slot.pending = true;
 		slot.through = seen ? a_through : 0;
@@ -1652,8 +1534,8 @@ namespace Portal::Snapshot
 			return;
 		}
 		{
-			const SavedState saved(context);
-			float            constants[kCaptureConstants]{};
+			const ::Render::SavedContext saved(context);
+			float                        constants[kCaptureConstants]{};
 			for (int i = 0; i < 3; ++i) {
 				std::memcpy(constants + i * 4, clip[i].data(), sizeof(float) * 4);
 			}
@@ -1685,8 +1567,6 @@ namespace Portal::Snapshot
 			context->PSSetSamplers(0, 1, &pipeline.sampler);
 			context->PSSetConstantBuffers(0, 1, &pipeline.captureConstants);
 			context->Draw(3, 0);
-			ID3D11ShaderResourceView* none[2]{};
-			context->PSSetShaderResources(0, 2, none);
 		}
 		context->CopySubresourceRegion(picture.texture, 0, 0, 0, 0, pipeline.target, 0, nullptr);
 		context->GenerateMips(picture.view);
@@ -1722,7 +1602,7 @@ namespace Portal::Snapshot
 		}
 		const auto* picture = Find(device, a_door, a_outdoors);
 
-		const SavedState saved(context);
+		const ::Render::SavedContext saved(context);
 		{
 			// Corner order bottom, bottom across, top, top across: a strip; the picture's top row is v = 0.
 			const float uv[4][2] = { { 0, 1 }, { 1, 1 }, { 0, 0 }, { 1, 0 } };
