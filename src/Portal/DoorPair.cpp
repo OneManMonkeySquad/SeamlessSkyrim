@@ -1450,11 +1450,13 @@ namespace Portal::Doors
 			const float scale = RE::bhkWorld::GetWorldScale();
 			auto*       world = a_door->GetParentCell()->GetbhkWorld();
 			const float reach = size.halfHeight + 100.0f;
+			// Where one walks: beside the way through a wide portal (the Soul Cairn's) lie other floors.
+			const float aside = std::min(0.4f * size.halfWidth, 30.0f);
 
 			std::vector<float> heights;
 			for (const float depth : { 10.0f, 16.0f, 22.0f }) {
-				for (const float side : { -0.4f, 0.0f, 0.4f }) {
-					const auto at = center + a_outward * (size.halfDepth + depth) + RE::NiPoint3{ a_outward.y, -a_outward.x, 0.0f } * (side * size.halfWidth);
+				for (const float side : { -aside, 0.0f, aside }) {
+					const auto at = center + a_outward * (size.halfDepth + depth) + RE::NiPoint3{ a_outward.y, -a_outward.x, 0.0f } * side;
 					// Down through what isn't floor: somebody, a loose thing, a door's leaf standing open.
 					float from = 0.0f;
 					for (int hits = 0; hits < 4; ++hits) {
