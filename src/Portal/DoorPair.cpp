@@ -1100,16 +1100,6 @@ namespace Portal::Doors
 
 	namespace
 	{
-		std::mutex                            correctionsLock;
-		std::unordered_map<RE::FormID, float> corrections;  // under correctionsLock
-		std::unordered_map<RE::FormID, float> swingDegrees;  // under correctionsLock
-		std::unordered_map<RE::FormID, LeafShift> leafShifts;  // under correctionsLock
-		std::unordered_set<RE::FormID>        portalsOff;   // under correctionsLock, keyed by CorrectionDoor
-		std::unordered_set<RE::FormID>        opensInward;  // under correctionsLock, keyed by CorrectionDoor
-		std::unordered_set<RE::FormID>        alwaysOpen;   // under correctionsLock, keyed by CorrectionDoor
-		std::unordered_set<RE::FormID>        farPicture;   // under correctionsLock, keyed by CorrectionDoor
-		std::unordered_set<RE::FormID>        hingeSwapped;  // under correctionsLock, keyed by CorrectionDoor
-		std::unordered_map<RE::FormID, RE::NiPoint3> shifts;  // under correctionsLock
 		// The floor in front of a pair's two doors, above their panels' middles (MeetFloors).
 		struct Floors
 		{
@@ -1117,8 +1107,24 @@ namespace Portal::Doors
 			float other = 0.0f;
 			bool  apart = false;  // far enough from one another to be made to meet
 		};
-		std::unordered_map<RE::FormID, Floors> floors;  // under correctionsLock, keyed by CorrectionDoor
-		bool                                  correctionsLoaded = false;
+
+		// What is known of a pair, under its CorrectionDoor. As constructed: the built-in settings.
+		struct DoorData
+		{
+			float                       turn = 0.0f;  // degrees
+			float                       swing = kSwingDegrees;
+			LeafShift                   leaves;
+			std::optional<RE::NiPoint3> shift;  // zeros set by hand aren't none: they keep the floors apart
+			bool                        portalOff = false;
+			bool                        opensInward = false;
+			bool                        alwaysOpen = false;
+			bool                        farPicture = false;
+			bool                        hingeSwapped = false;
+			std::optional<Floors>       floors;  // measured, not a setting; none before
+		};
+		std::mutex                               correctionsLock;
+		std::unordered_map<RE::FormID, DoorData> doorData;  // under correctionsLock
+		bool                                     correctionsLoaded = false;
 
 		// The doors the mod ships with. Never written: an update replaces it, which would take the
 		// player's own tunings with it if they were kept here too.
@@ -1210,48 +1216,35 @@ namespace Portal::Doors
 		// Under correctionsLock.
 		void Apply(const Sections& a_sections)
 		{
-			const auto each = [&](std::wstring_view a_section, const std::function<void(RE::FormID, const wchar_t*)>& a_use) {
-				ForEachEntry(a_sections, a_section, a_use);
+			const auto each = [&](std::wstring_view a_section, const std::function<void(DoorData&, const wchar_t*)>& a_use) {
+				ForEachEntry(a_sections, a_section, [&](RE::FormID a_door, const wchar_t* a_value) { a_use(doorData[a_door], a_value); });
 			};
-			each(L"DoorTurn", [](RE::FormID a_door, const wchar_t* a_value) {
-				if (const float degrees = std::wcstof(a_value, nullptr); degrees != 0.0f) {
-					corrections[a_door] = degrees;
-				}
-			});
+			each(L"DoorTurn", [](DoorData& a_door, const wchar_t* a_value) { a_door.turn = std::wcstof(a_value, nullptr); });
 			// The older [DoorOpen] and [DoorShift] were made against doors measured by their bounds:
 			// the hinge guessed from them, the shift mostly making up for the bounds' depth. Against
 			// the measured panel neither means the same, so they are left unread, as is [DoorHinge],
 			// the other end of the leaf for a hinge, which a smaller swing angle made unneeded.
-			each(L"DoorSwing", [](RE::FormID a_door, const wchar_t* a_value) { swingDegrees[a_door] = std::wcstof(a_value, nullptr); });
+			each(L"DoorSwing", [](DoorData& a_door, const wchar_t* a_value) { a_door.swing = std::wcstof(a_value, nullptr); });
 			// [DoorLeaves] =towards the middle,further in
-			each(L"DoorLeaves", [](RE::FormID a_door, const wchar_t* a_value) {
+			each(L"DoorLeaves", [](DoorData& a_door, const wchar_t* a_value) {
 				LeafShift shift;
 				if (std::swscanf(a_value, L"%f,%f", &shift.middle, &shift.further) == 2) {
-					leafShifts[a_door] = shift;
+					a_door.leaves = shift;
+				}
+			});
+			// [DoorOffset] =x,y,z
+			each(L"DoorOffset", [](DoorData& a_door, const wchar_t* a_value) {
+				RE::NiPoint3 shift;
+				if (std::swscanf(a_value, L"%f,%f,%f", &shift.x, &shift.y, &shift.z) == 3) {
+					a_door.shift = shift;
 				}
 			});
 			// [DoorPortal] =0: the pair's portal switched off.
-			each(L"DoorPortal", [](RE::FormID a_door, const wchar_t* a_value) {
-				if (std::wcstol(a_value, nullptr, 10) == 0) {
-					portalsOff.insert(a_door);
-				}
-			});
-			// [DoorOpensIn], [DoorAlwaysOpen], [DoorFarPicture] and [DoorHingeSwapped] =1.
-			for (const auto& [section, set] : { std::pair{ L"DoorOpensIn", &opensInward }, std::pair{ L"DoorAlwaysOpen", &alwaysOpen }, std::pair{ L"DoorFarPicture", &farPicture },
-					 std::pair{ L"DoorHingeSwapped", &hingeSwapped } }) {
-				each(section, [set](RE::FormID a_door, const wchar_t* a_value) {
-					if (std::wcstol(a_value, nullptr, 10) != 0) {
-						set->insert(a_door);
-					}
-				});
+			each(L"DoorPortal", [](DoorData& a_door, const wchar_t* a_value) { a_door.portalOff = std::wcstol(a_value, nullptr, 10) == 0; });
+			for (const auto& [section, setting] : { std::pair{ L"DoorOpensIn", &DoorData::opensInward }, std::pair{ L"DoorAlwaysOpen", &DoorData::alwaysOpen },
+					 std::pair{ L"DoorFarPicture", &DoorData::farPicture }, std::pair{ L"DoorHingeSwapped", &DoorData::hingeSwapped } }) {
+				each(section, [setting](DoorData& a_door, const wchar_t* a_value) { a_door.*setting = std::wcstol(a_value, nullptr, 10) != 0; });
 			}
-			// [DoorOffset] =x,y,z
-			each(L"DoorOffset", [](RE::FormID a_door, const wchar_t* a_value) {
-				RE::NiPoint3 shift;
-				if (std::swscanf(a_value, L"%f,%f,%f", &shift.x, &shift.y, &shift.z) == 3) {
-					shifts[a_door] = shift;
-				}
-			});
 		}
 
 		void LoadCorrections()
@@ -1264,28 +1257,35 @@ namespace Portal::Doors
 			// tunings means the built-in default (a portal switched back on, a door no longer shifted),
 			// not the shipped value. SaveCorrection always writes [DoorPortal], so a tuned door is in
 			// the file even when all its settings are the built-in ones.
-			const auto              tunings = ReadSections(TuningsFile());
-			std::vector<RE::FormID> tuned;
-			ForEachEntry(tunings, {}, [&](RE::FormID a_door, const wchar_t*) {
-				if (std::ranges::find(tuned, a_door) == tuned.end()) {
-					tuned.push_back(a_door);
-				}
-			});
-			for (const auto door : tuned) {
-				corrections.erase(door);
-				swingDegrees.erase(door);
-				leafShifts.erase(door);
-				portalsOff.erase(door);
-				opensInward.erase(door);
-				alwaysOpen.erase(door);
-				farPicture.erase(door);
-				hingeSwapped.erase(door);
-				shifts.erase(door);
-			}
+			const auto tunings = ReadSections(TuningsFile());
+			ForEachEntry(tunings, {}, [](RE::FormID a_door, const wchar_t*) { doorData.erase(a_door); });
+			const auto shipped = doorData.size();
 			Apply(tunings);
-			logger::info("portal: {} door turn(s), {} door shift(s), {} swing angle(s), {} leaf shift(s), {} portal(s) off, {} opening inward, {} always open, {} gate(s) with a picture from afar, {} hinged on the other side loaded; {} door(s) tuned by the player",
-				corrections.size(), shifts.size(), swingDegrees.size(), leafShifts.size(), portalsOff.size(), opensInward.size(), alwaysOpen.size(), farPicture.size(), hingeSwapped.size(),
-				tuned.size());
+			logger::info("portal: settings loaded for {} door(s) as shipped, {} tuned by the player", shipped, doorData.size() - shipped);
+		}
+
+		// Under correctionsLock.
+		const DoorData& DataOf(RE::FormID a_door)
+		{
+			static const DoorData builtIn;
+			LoadCorrections();
+			const auto it = doorData.find(a_door);
+			return it != doorData.end() ? it->second : builtIn;
+		}
+
+		template <class T>
+		T Get(RE::FormID a_door, T DoorData::* a_setting)
+		{
+			std::scoped_lock lock(correctionsLock);
+			return DataOf(a_door).*a_setting;
+		}
+
+		template <class T>
+		void Set(RE::FormID a_door, T DoorData::* a_setting, const std::type_identity_t<T>& a_value)
+		{
+			std::scoped_lock lock(correctionsLock);
+			LoadCorrections();
+			doorData[a_door].*a_setting = a_value;
 		}
 
 		RE::NiTransform TurnAround(float a_radians, const RE::NiPoint3& a_center)
@@ -1396,81 +1396,48 @@ namespace Portal::Doors
 		return OpensInward(key) == (key == a_source) ? a_linked : a_source;
 	}
 
-	float Correction(RE::FormID a_door)
-	{
-		std::scoped_lock lock(correctionsLock);
-		LoadCorrections();
-		const auto it = corrections.find(a_door);
-		return it != corrections.end() ? it->second : 0.0f;
-	}
-
-	void SetCorrection(RE::FormID a_door, float a_degrees)
-	{
-		std::scoped_lock lock(correctionsLock);
-		LoadCorrections();
-		corrections[a_door] = a_degrees;
-	}
+	float Correction(RE::FormID a_door) { return Get(a_door, &DoorData::turn); }
+	void  SetCorrection(RE::FormID a_door, float a_degrees) { Set(a_door, &DoorData::turn, a_degrees); }
 
 	void SaveCorrection(RE::FormID a_door)
 	{
-		const float degrees = Correction(a_door);
-		const auto  key = CorrectionKey(a_door);
-		const std::wstring wkey = Paths::Widen(key);
-		const auto         file = TuningsFile();
-		const auto         value = std::format(L"{:.2f}", degrees);
-		::WritePrivateProfileStringW(L"DoorTurn", wkey.c_str(), degrees != 0.0f ? value.c_str() : nullptr, file.c_str());
-		const float swing = SwingDegrees(a_door);
-		const auto  swingValue = std::format(L"{:.0f}", swing);
-		::WritePrivateProfileStringW(L"DoorSwing", wkey.c_str(), swing != kSwingDegrees ? swingValue.c_str() : nullptr, file.c_str());
-		const auto leaves = LeavesShifted(a_door);
-		const auto leavesValue = std::format(L"{:.1f},{:.1f}", leaves.middle, leaves.further);
-		::WritePrivateProfileStringW(L"DoorLeaves", wkey.c_str(), leaves.middle != 0.0f || leaves.further != 0.0f ? leavesValue.c_str() : nullptr, file.c_str());
+		const auto door = [&] { std::scoped_lock lock(correctionsLock); return DataOf(a_door); }();
+		const auto key = CorrectionKey(a_door);
+		const auto file = TuningsFile();
+		// Not a_kept: the entry is taken out, which leaves the built-in setting.
+		const auto write = [&, wkey = Paths::Widen(key)](const wchar_t* a_section, bool a_kept, const std::wstring& a_value) {
+			::WritePrivateProfileStringW(a_section, wkey.c_str(), a_kept ? a_value.c_str() : nullptr, file.c_str());
+		};
+		write(L"DoorTurn", door.turn != 0.0f, std::format(L"{:.2f}", door.turn));
+		write(L"DoorSwing", door.swing != kSwingDegrees, std::format(L"{:.0f}", door.swing));
+		write(L"DoorLeaves", door.leaves.middle != 0.0f || door.leaves.further != 0.0f, std::format(L"{:.1f},{:.1f}", door.leaves.middle, door.leaves.further));
 		// Zeros too, once set: left out, the floors would be made to meet again.
-		const auto shift = Shift(a_door);
-		const auto shiftValue = std::format(L"{:.1f},{:.1f},{:.1f}", shift.x, shift.y, shift.z);
-		const bool shifted = [&] { std::scoped_lock lock(correctionsLock); return shifts.contains(a_door); }();
-		::WritePrivateProfileStringW(L"DoorOffset", wkey.c_str(), shifted ? shiftValue.c_str() : nullptr, file.c_str());
-		const bool off = PortalOff(a_door);
-		const bool inward = OpensInward(a_door);
-		const bool open = AlwaysOpen(a_door);
-		const bool picture = PictureFromAfar(a_door);
+		const auto shift = door.shift.value_or(RE::NiPoint3{});
+		write(L"DoorOffset", door.shift.has_value(), std::format(L"{:.1f},{:.1f},{:.1f}", shift.x, shift.y, shift.z));
 		// Written even when on: it keeps the door in the file, so LoadCorrections lets none of the
 		// shipped settings back in.
-		::WritePrivateProfileStringW(L"DoorPortal", wkey.c_str(), off ? L"0" : L"1", file.c_str());
-		::WritePrivateProfileStringW(L"DoorOpensIn", wkey.c_str(), inward ? L"1" : nullptr, file.c_str());
-		::WritePrivateProfileStringW(L"DoorAlwaysOpen", wkey.c_str(), open ? L"1" : nullptr, file.c_str());
-		::WritePrivateProfileStringW(L"DoorFarPicture", wkey.c_str(), picture ? L"1" : nullptr, file.c_str());
-		const bool swapped = HingeSwapped(a_door);
-		::WritePrivateProfileStringW(L"DoorHingeSwapped", wkey.c_str(), swapped ? L"1" : nullptr, file.c_str());
-		logger::info("portal: door {} saved: turned {:.2f} degrees, opens by {:.0f} degrees{}{}{}{}{}", key, degrees, swing,
-			off ? ", portal off" : ", portal on", inward ? ", opens inward" : "", open ? ", always open" : "", picture ? ", picture from afar" : "",
-			swapped ? ", hinged on the other side" : "");
+		write(L"DoorPortal", true, door.portalOff ? L"0" : L"1");
+		write(L"DoorOpensIn", door.opensInward, L"1");
+		write(L"DoorAlwaysOpen", door.alwaysOpen, L"1");
+		write(L"DoorFarPicture", door.farPicture, L"1");
+		write(L"DoorHingeSwapped", door.hingeSwapped, L"1");
+		logger::info("portal: door {} saved: turned {:.2f} degrees, opens by {:.0f} degrees{}{}{}{}{}", key, door.turn, door.swing,
+			door.portalOff ? ", portal off" : ", portal on", door.opensInward ? ", opens inward" : "", door.alwaysOpen ? ", always open" : "",
+			door.farPicture ? ", picture from afar" : "", door.hingeSwapped ? ", hinged on the other side" : "");
 	}
 
 	RE::NiPoint3 Shift(RE::FormID a_door)
 	{
 		std::scoped_lock lock(correctionsLock);
-		LoadCorrections();
-		if (const auto it = shifts.find(a_door); it != shifts.end()) {
-			return it->second;
+		const auto& door = DataOf(a_door);
+		if (door.shift) {
+			return *door.shift;
 		}
-		const auto it = floors.find(a_door);
-		return it != floors.end() && it->second.apart ? RE::NiPoint3{ 0.0f, 0.0f, it->second.key - it->second.other } : RE::NiPoint3{};
+		return door.floors && door.floors->apart ? RE::NiPoint3{ 0.0f, 0.0f, door.floors->key - door.floors->other } : RE::NiPoint3{};
 	}
 
-	void SetShift(RE::FormID a_door, const RE::NiPoint3& a_shift)
-	{
-		std::scoped_lock lock(correctionsLock);
-		LoadCorrections();
-		shifts[a_door] = a_shift;
-	}
-
-	void ResetShift(RE::FormID a_door)
-	{
-		std::scoped_lock lock(correctionsLock);
-		LoadCorrections();
-		shifts.erase(a_door);
-	}
+	void SetShift(RE::FormID a_door, const RE::NiPoint3& a_shift) { Set(a_door, &DoorData::shift, a_shift); }
+	void ResetShift(RE::FormID a_door) { Set(a_door, &DoorData::shift, std::nullopt); }
 
 	namespace
 	{
@@ -1525,11 +1492,8 @@ namespace Portal::Doors
 		auto*      linked = Door(a_portal.linkedDoor);
 		auto*      key = CorrectionDoor(source, linked);
 		const auto id = key->GetFormID();
-		{
-			std::scoped_lock lock(correctionsLock);
-			if (floors.contains(id)) {
-				return false;
-			}
+		if (Get(id, &DoorData::floors)) {
+			return false;
 		}
 		Floors measured;
 		if (source->GetParentCell()->IsInteriorCell() || linked->GetParentCell()->IsInteriorCell()) {
@@ -1548,16 +1512,15 @@ namespace Portal::Doors
 				logger::info("portal: no floor found in front of door {:08X}; the pair stays middle on middle", (here ? linked : source)->GetFormID());
 			}
 		}
-		std::scoped_lock lock(correctionsLock);
-		floors[id] = measured;
+		Set(id, &DoorData::floors, measured);
 		return measured.apart;
 	}
 
 	json DescribeFloors(RE::FormID a_key)
 	{
 		std::scoped_lock lock(correctionsLock);
-		const auto it = floors.find(a_key);
-		return it != floors.end() ? json{ { "key", it->second.key }, { "other", it->second.other }, { "apart", it->second.apart }, { "byHand", shifts.contains(a_key) } } : json();
+		const auto& door = DataOf(a_key);
+		return door.floors ? json{ { "key", door.floors->key }, { "other", door.floors->other }, { "apart", door.floors->apart }, { "byHand", door.shift.has_value() } } : json();
 	}
 
 	RE::NiPoint3 Pivot(RE::TESObjectREFR* a_door, RE::TESObjectREFR* a_linked)
@@ -1565,30 +1528,15 @@ namespace Portal::Doors
 		auto       pivot = Center(a_door);
 		const auto key = CorrectionDoor(a_door, a_linked);
 		std::scoped_lock lock(correctionsLock);
-		const auto it = floors.find(key->GetFormID());
-		if (it != floors.end() && it->second.apart && !shifts.contains(key->GetFormID())) {
-			pivot.z += key == a_door ? it->second.key : it->second.other;
+		const auto& door = DataOf(key->GetFormID());
+		if (!door.shift && door.floors && door.floors->apart) {
+			pivot.z += key == a_door ? door.floors->key : door.floors->other;
 		}
 		return pivot;
 	}
 
-	bool PortalOff(RE::FormID a_door)
-	{
-		std::scoped_lock lock(correctionsLock);
-		LoadCorrections();
-		return portalsOff.contains(a_door);
-	}
-
-	void SetPortalOff(RE::FormID a_door, bool a_off)
-	{
-		std::scoped_lock lock(correctionsLock);
-		LoadCorrections();
-		if (a_off) {
-			portalsOff.insert(a_door);
-		} else {
-			portalsOff.erase(a_door);
-		}
-	}
+	bool PortalOff(RE::FormID a_door) { return Get(a_door, &DoorData::portalOff); }
+	void SetPortalOff(RE::FormID a_door, bool a_off) { Set(a_door, &DoorData::portalOff, a_off); }
 
 	bool LiesFlat(RE::TESObjectREFR* a_door)
 	{
@@ -1629,114 +1577,36 @@ namespace Portal::Doors
 			linked->extraList.GetByType<RE::ExtraTeleport>()->teleportData->position };
 	}
 
-	bool OpensInward(RE::FormID a_door)
-	{
-		std::scoped_lock lock(correctionsLock);
-		LoadCorrections();
-		return opensInward.contains(a_door);
-	}
+	bool OpensInward(RE::FormID a_door) { return Get(a_door, &DoorData::opensInward); }
+	void SetOpensInward(RE::FormID a_door, bool a_inward) { Set(a_door, &DoorData::opensInward, a_inward); }
 
-	void SetOpensInward(RE::FormID a_door, bool a_inward)
-	{
-		std::scoped_lock lock(correctionsLock);
-		LoadCorrections();
-		if (a_inward) {
-			opensInward.insert(a_door);
-		} else {
-			opensInward.erase(a_door);
-		}
-	}
+	bool HingeSwapped(RE::FormID a_door) { return Get(a_door, &DoorData::hingeSwapped); }
+	void SetHingeSwapped(RE::FormID a_door, bool a_swapped) { Set(a_door, &DoorData::hingeSwapped, a_swapped); }
 
-	bool HingeSwapped(RE::FormID a_door)
-	{
-		std::scoped_lock lock(correctionsLock);
-		LoadCorrections();
-		return hingeSwapped.contains(a_door);
-	}
-
-	void SetHingeSwapped(RE::FormID a_door, bool a_swapped)
-	{
-		std::scoped_lock lock(correctionsLock);
-		LoadCorrections();
-		if (a_swapped) {
-			hingeSwapped.insert(a_door);
-		} else {
-			hingeSwapped.erase(a_door);
-		}
-	}
-
-	bool AlwaysOpen(RE::FormID a_door)
-	{
-		std::scoped_lock lock(correctionsLock);
-		LoadCorrections();
-		return alwaysOpen.contains(a_door);
-	}
-
-	void SetAlwaysOpen(RE::FormID a_door, bool a_open)
-	{
-		std::scoped_lock lock(correctionsLock);
-		LoadCorrections();
-		if (a_open) {
-			alwaysOpen.insert(a_door);
-		} else {
-			alwaysOpen.erase(a_door);
-		}
-	}
+	bool AlwaysOpen(RE::FormID a_door) { return Get(a_door, &DoorData::alwaysOpen); }
+	void SetAlwaysOpen(RE::FormID a_door, bool a_open) { Set(a_door, &DoorData::alwaysOpen, a_open); }
 
 	std::vector<RE::FormID> AlwaysOpenDoors()
 	{
 		std::scoped_lock lock(correctionsLock);
 		LoadCorrections();
-		return { alwaysOpen.begin(), alwaysOpen.end() };
-	}
-
-	bool PictureFromAfar(RE::FormID a_door)
-	{
-		std::scoped_lock lock(correctionsLock);
-		LoadCorrections();
-		return farPicture.contains(a_door);
-	}
-
-	void SetPictureFromAfar(RE::FormID a_door, bool a_picture)
-	{
-		std::scoped_lock lock(correctionsLock);
-		LoadCorrections();
-		if (a_picture) {
-			farPicture.insert(a_door);
-		} else {
-			farPicture.erase(a_door);
+		std::vector<RE::FormID> open;
+		for (const auto& [id, door] : doorData) {
+			if (door.alwaysOpen) {
+				open.push_back(id);
+			}
 		}
+		return open;
 	}
 
-	float SwingDegrees(RE::FormID a_door)
-	{
-		std::scoped_lock lock(correctionsLock);
-		LoadCorrections();
-		const auto it = swingDegrees.find(a_door);
-		return it != swingDegrees.end() ? it->second : kSwingDegrees;
-	}
+	bool PictureFromAfar(RE::FormID a_door) { return Get(a_door, &DoorData::farPicture); }
+	void SetPictureFromAfar(RE::FormID a_door, bool a_picture) { Set(a_door, &DoorData::farPicture, a_picture); }
 
-	void SetSwingDegrees(RE::FormID a_door, float a_degrees)
-	{
-		std::scoped_lock lock(correctionsLock);
-		LoadCorrections();
-		swingDegrees[a_door] = a_degrees;
-	}
+	float SwingDegrees(RE::FormID a_door) { return Get(a_door, &DoorData::swing); }
+	void  SetSwingDegrees(RE::FormID a_door, float a_degrees) { Set(a_door, &DoorData::swing, a_degrees); }
 
-	LeafShift LeavesShifted(RE::FormID a_door)
-	{
-		std::scoped_lock lock(correctionsLock);
-		LoadCorrections();
-		const auto it = leafShifts.find(a_door);
-		return it != leafShifts.end() ? it->second : LeafShift{};
-	}
-
-	void SetLeavesShifted(RE::FormID a_door, const LeafShift& a_shift)
-	{
-		std::scoped_lock lock(correctionsLock);
-		LoadCorrections();
-		leafShifts[a_door] = a_shift;
-	}
+	LeafShift LeavesShifted(RE::FormID a_door) { return Get(a_door, &DoorData::leaves); }
+	void      SetLeavesShifted(RE::FormID a_door, const LeafShift& a_shift) { Set(a_door, &DoorData::leaves, a_shift); }
 
 	Mapping Compute(const Manager::Active& a_portal)
 	{
