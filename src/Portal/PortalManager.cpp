@@ -425,7 +425,7 @@ namespace
 	// and from one worldspace into another (a walled city's gate). Exterior doors within one
 	// worldspace aren't portals: both ends are in the scene already.
 	// The door at the other end of a_ref when a_ref leads into another space this way, whether or
-	// not its pair lies flat (PortalLink).
+	// not its pair is climbed (PortalLink).
 	// A locked door stays a door: closed, solid, to be picked or opened with its key. Unless every
 	// door is to stand open (DoorUse's force), or the engine lets the player through without key or
 	// pick (from inside a house, ENGINE.md, Doors): that one opens like any other, but only when
@@ -473,11 +473,11 @@ namespace
 	RE::NiPointer<RE::TESObjectREFR> PortalLink(RE::TESObjectREFR* a_ref, RE::TESObjectCELL* a_here)
 	{
 		auto linked = SpaceLink(a_ref, a_here);
-		// Either end lying in the floor: the pair is climbed (a trapdoor above a ladder), there is
-		// no doorway to walk through or to map onto the other (the College of Winterhold's yard
-		// trapdoor into the Midden). It stays an ordinary door with its loading screen: without a
-		// portal nothing has loaded the space behind it to cross into.
-		if (linked && (Portal::Doors::LiesFlat(a_ref) || Portal::Doors::LiesFlat(linked.get()))) {
+		// Either end climbed (a trapdoor above a ladder): there is no doorway to walk through or to
+		// map onto the other (the College of Winterhold's yard trapdoor into the Midden). It stays
+		// an ordinary door with its loading screen: without a portal nothing has loaded the space
+		// behind it to cross into.
+		if (linked && (Portal::Doors::IsClimbed(a_ref) || Portal::Doors::IsClimbed(linked.get()))) {
 			return nullptr;
 		}
 		return linked;
@@ -3850,7 +3850,7 @@ namespace Portal::Manager
 				// A door blocked by a script keeps NPCs out too (ActivateRef skips any actor's use).
 				const bool locked = door && (door->IsActivationBlocked() || (door->IsLocked() && Portal::DoorUse::GetForce() != Portal::DoorUse::Force::kAllOpen));
 				if (!linked || !base || static_cast<RE::TESObject*>(base)->IsMarker() || locked || Doors::PortalOff(id) || Doors::PortalOff(linked->GetFormID()) ||
-				    Doors::LiesFlat(door) || Doors::LiesFlat(linked)) {
+				    Doors::IsClimbed(door) || Doors::IsClimbed(linked)) {
 					continue;
 				}
 				// One standing open (a city gate, set to stand open) may still be swinging open, short of
@@ -4634,7 +4634,7 @@ namespace Portal::Manager
 		float                   bestDistance = 0.0f;
 		const auto              origin = player->GetPosition();
 		RE::TES::GetSingleton()->ForEachReferenceInRange(player, a_radius, [&](RE::TESObjectREFR* a_ref) {
-			// A pair lying flat too: the menu says why it has no settings.
+			// A pair that is climbed too: the menu says why it has no settings.
 			if (const auto linked = SpaceLink(a_ref, here)) {
 				const float distance = origin.GetDistance(a_ref->GetPosition());
 				if (!best || distance < bestDistance) {

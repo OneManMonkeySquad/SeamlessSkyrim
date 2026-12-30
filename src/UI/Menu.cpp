@@ -354,7 +354,7 @@ namespace
 		ImGui::NewLine();
 
 		// Nothing below applies to it: none of it makes such a door a portal.
-		if (Portal::Doors::LiesFlat(pair.source) || Portal::Doors::LiesFlat(pair.linked)) {
+		if (Portal::Doors::IsClimbed(pair.source) || Portal::Doors::IsClimbed(pair.linked)) {
 			Wrapped("door.flat");
 			return;
 		}

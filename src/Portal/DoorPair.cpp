@@ -1540,24 +1540,61 @@ namespace Portal::Doors
 	bool PortalOff(RE::FormID a_door) { return Get(a_door, &DoorData::portalOff); }
 	void SetPortalOff(RE::FormID a_door, bool a_off) { Set(a_door, &DoorData::portalOff, a_off); }
 
-	bool LiesFlat(RE::TESObjectREFR* a_door)
+	namespace
 	{
-		// Not the measured panel: that needs the 3D, and the far door of a pair is mostly unloaded.
-		// The bounds also hold the box behind the panel, but in Skyrim.esm that leaves every
-		// trapdoor (WinterholdTrapdoor01: 96 x 96 x 33, NorShaftTrapDoor01: 510 x 510 x 102) at least
-		// twice as long as it is high either way, and every standing door taller than it is deep.
-		// Some are modelled standing and laid down by the reference (ShipTrapdoor01, 114 x 10 x
-		// 104), so the height is the model's extent along the axis the placement turns upwards.
-		const auto&   bound = a_door->GetBaseObject()->boundData;
-		const float   extent[3] = { static_cast<float>(bound.boundMax.x - bound.boundMin.x), static_cast<float>(bound.boundMax.y - bound.boundMin.y),
-            static_cast<float>(bound.boundMax.z - bound.boundMin.z) };
-		// The engine's rotation from the angles (as the reference's 3D gets it): with EulerAnglesToAxesZXY
-		// Ilinalta's Deep's tilted trapdoor (00015E11, angles -30.7, -66.1, 308.4) came out standing.
-		const RE::NiMatrix3 placed(a_door->GetAngle());
-		// The world's up in the model's axes.
-		const float up[3] = { std::abs(placed.entry[2][0]), std::abs(placed.entry[2][1]), std::abs(placed.entry[2][2]) };
-		const int   axis = up[0] > up[1] ? (up[0] > up[2] ? 0 : 2) : (up[1] > up[2] ? 1 : 2);
-		return extent[axis] < 0.5f * std::min(extent[(axis + 1) % 3], extent[(axis + 2) % 3]);
+		// A door as its reference places it, by its base object's bounds: the measured panel needs the
+		// 3D, and the far door of a pair is mostly unloaded.
+		struct Stature
+		{
+			float high;
+			float narrow;  // the smaller of the extents across
+			float wide;
+			float lower;  // its lower edge, in its cell's coordinates
+		};
+
+		Stature StatureOf(const RE::TESObjectREFR* a_door)
+		{
+			const auto&        bound = a_door->GetBaseObject()->boundData;
+			const RE::NiPoint3 min{ static_cast<float>(bound.boundMin.x), static_cast<float>(bound.boundMin.y), static_cast<float>(bound.boundMin.z) };
+			const RE::NiPoint3 max{ static_cast<float>(bound.boundMax.x), static_cast<float>(bound.boundMax.y), static_cast<float>(bound.boundMax.z) };
+			const float        scale = a_door->GetScale();
+			const auto         size = (max - min) * scale;
+			const float        extent[3] = { size.x, size.y, size.z };
+			// The engine's rotation from the angles (as the reference's 3D gets it): with EulerAnglesToAxesZXY
+			// Ilinalta's Deep's tilted trapdoor (00015E11, angles -30.7, -66.1, 308.4) came out standing.
+			const RE::NiMatrix3 placed(a_door->GetAngle());
+			// The world's up in the model's axes. Some are modelled standing and laid down by the
+			// reference (ShipTrapdoor01, 114 x 10 x 104).
+			const float up[3] = { std::abs(placed.entry[2][0]), std::abs(placed.entry[2][1]), std::abs(placed.entry[2][2]) };
+			const int   axis = up[0] > up[1] ? (up[0] > up[2] ? 0 : 2) : (up[1] > up[2] ? 1 : 2);
+			const float across[2] = { extent[(axis + 1) % 3], extent[(axis + 2) % 3] };
+			const float middle = a_door->GetPosition().z + (placed * ((min + max) * (0.5f * scale))).z;
+			return { extent[axis], std::min(across[0], across[1]), std::max(across[0], across[1]), middle - 0.5f * extent[axis] };
+		}
+	}
+
+	bool IsClimbed(RE::TESObjectREFR* a_door)
+	{
+		const auto door = StatureOf(a_door);
+		// Lying in a floor or ceiling. The bounds also hold the box behind the panel, but in Skyrim.esm
+		// that leaves every trapdoor (WinterholdTrapdoor01: 96 x 96 x 33, NorShaftTrapDoor01: 510 x 510
+		// x 102) at least twice as long as it is high either way, and every standing door taller than
+		// it is deep.
+		if (door.high < 0.5f * door.narrow) {
+			return true;
+		}
+		// A ladder. Its hatch may stand too steep to be told (Septimus Signus's outpost: 58 degrees) or
+		// be no hatch at all (the well of Fort Greenwall). Over the 1,695 paired doors of a load order
+		// ladders are 84 to 121 wide and 3.3 to 5.1 times as tall (one 2.5, under a flat hatch); the
+		// narrowest doors as tall for their width are 193 wide (`SOVDoorTallL`).
+		if (door.high > 3.0f * door.wide && door.wide < 150.0f) {
+			return true;
+		}
+		// Its far door hangs higher above where people come out than anyone can jump (76 units): used
+		// from below it opened and couldn't be walked into (Fort Sungard's sewer hole, 190 up the
+		// wall). The others of that load order are under 90.
+		const auto* way = a_door->extraList.GetByType<RE::ExtraTeleport>()->teleportData;
+		return StatureOf(way->linkedDoor.get().get()).lower - way->position.z > 130.0f;
 	}
 
 	Standing StandingOf(RE::TESObjectREFR* a_door)
@@ -1797,7 +1834,7 @@ namespace Portal::Doors
 					return root;
 				}
 				const auto linked = DoorwayTo(a_door);
-				if (!linked || LiesFlat(a_door) || LiesFlat(linked.get()) || PortalOff(a_door->GetFormID()) || PortalOff(linked->GetFormID())) {
+				if (!linked || IsClimbed(a_door) || IsClimbed(linked.get()) || PortalOff(a_door->GetFormID()) || PortalOff(linked->GetFormID())) {
 					return root;
 				}
 				// Held by nobody yet (its count is 0): the first to let go of it here would delete it.

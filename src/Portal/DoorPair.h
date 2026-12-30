@@ -120,10 +120,11 @@ namespace Portal::Doors
 	[[nodiscard]] bool PortalOff(RE::FormID a_door);
 	void               SetPortalOff(RE::FormID a_door, bool a_off);
 
-	// A door lying in a floor or a ceiling (a trapdoor, a hatch, a floor grate): it is climbed
-	// through, not walked through, so it never is a portal. Told from the base object's bounds as
-	// the reference is placed, so an unloaded door (the far end of a pair) is told as well.
-	[[nodiscard]] bool LiesFlat(RE::TESObjectREFR* a_door);
+	// A door that is climbed, not walked through, so it never is a portal: one lying in a floor or a
+	// ceiling (a trapdoor, a hatch, a floor grate), a ladder, or one whose far door hangs out of reach
+	// of who stands before it. Told from the base object's bounds as the reference is placed, so an
+	// unloaded door (the far end of a pair) is told as well. Asked of both ends of a pair.
+	[[nodiscard]] bool IsClimbed(RE::TESObjectREFR* a_door);
 
 	// A door's panel and the floor in front of it, by the reference alone: loaded or not, for every door
 	// of the load order. In its cell's own coordinates.

@@ -410,7 +410,7 @@ namespace
 			return a_ref->IsDisabled()                                      ? "disabled" :
 			       base->IsMarker()                                        ? "marker" :
 			       base->flags.any(RE::TESObjectDOOR::Flag::kAutomatic)    ? "automatic" :
-			       Portal::Doors::LiesFlat(a_ref)                          ? "flat" :
+			       Portal::Doors::IsClimbed(a_ref)                         ? "climbed" :
 			       Portal::Doors::PortalOff(a_ref->GetFormID())            ? "switched off" :
 			       a_ref->IsActivationBlocked()                            ? "blocked by a script" :
 			                                                                 "";

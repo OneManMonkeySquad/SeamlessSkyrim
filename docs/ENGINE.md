@@ -258,9 +258,11 @@ the end. These were expensive to find. Add new ones in the same change that need
 - **Doors lying in a floor or ceiling** (trapdoors, hatches, floor grates, Dwemer lift platforms)
   are load doors like any other: the College of Winterhold's yard trapdoor (0002BCE6) into the
   Midden. Their base object's bounds tell them (the extent along the axis the reference's angles
-  turn upwards under half the narrower one across; `Doors::LiesFlat`), loaded or not:
+  turn upwards under half the narrower one across; `Doors::IsClimbed`), loaded or not:
   `WinterholdTrapdoor01` 96 x 96 x 33, `ShipTrapdoor01` modelled standing and laid down. The
-  ladders below them (`TrapdoorLadder01`, 114 x 118 x 397) look like standing doors.
+  ladders below them (`TrapdoorLadder01`, 114 x 118 x 397) are load doors too, told by being narrow
+  and over three times as tall: not every ladder has a flat hatch above it (Septimus Signus's
+  outpost 000E8E46, a sewer hole tilted by 58 degrees; Fort Greenwall's well 000529DE).
 - **A reference's rotation from its angles** is CommonLib's `NiMatrix3(angles)`
   (`SetEulerAnglesXYZ`, = Rx(-x) Ry(-y) Rz(-z)), checked against the 3D's on Ilinalta's Deep's
   tilted trapdoor (00015E11, -30.7, -66.1, 308.4), which `EulerAnglesToAxesZXY` stood upright.
@@ -664,8 +666,6 @@ the end. These were expensive to find. Add new ones in the same change that need
   created item (FF id) has its form ID cleared there (ID 36459) and isn't saved. Put a moved cell
   back with its loose items stilled, give them their flags back afterwards, and put a body that
   moved meanwhile back at its item (`Unmerge`).
-- **While a save load begins, the Havok world only queues what is added** (`MoveToWorld`); the bodies go
-  in after their door's 3D has been let go of, and stay there for the session, belonging to nothing
 - **What floats far from the player is put to sleep every frame**, and people touching it with it. A
   reference touching water (vfunc, ID 19840 + 0x2E → ID 32117; SE 19412 → 31332) has its body
   deactivated when it is over `fSubmergedMaxWaterDistance` (~3,200 units) from a global copy of the
@@ -673,6 +673,8 @@ the end. These were expensive to find. Add new ones in the same change that need
   there). `Deactivate` takes the whole simulation island: a bandit against a floating bucket stood
   still in mid-run, its velocity set and its body asleep. In a merged room, which keeps its own
   coordinates, everything afloat counts as far (`AfloatHook`, `ItemTravel.cpp`).
+- **While a save load begins, the Havok world only queues what is added** (`MoveToWorld`); the bodies go
+  in after their door's 3D has been let go of, and stay there for the session, belonging to nothing
   (`stray_bodies` lists such). `HoldBodiesForLoad` keeps them out until the load is done.
 - **Moving a loose thing with its 3D into another attached cell:** `MoveTo` (ID 56626) disables a
   non-actor, which frees its 3D, and enables it again (a reload). ID 19799 (ref, interior, worldspace)

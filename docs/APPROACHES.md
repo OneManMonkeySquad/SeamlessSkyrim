@@ -13,7 +13,7 @@ Read this before proposing a new approach. The engine facts behind it are in ENG
 | City gates with the other forks; other exterior ↔ exterior doors | The portal pass (1); through a city gate the world's own shapes are masked as far as the portal pass draws (`UpdateGateMask`) |
 | A room's doorway before its merge | A picture taken with the portal pass, kept per door. From inside a building, none of the street: its door stays shut until the street is shown live (`StreetShownLive`) |
 | A loose thing through a merged doorway (thrown, rolling, held) | Taken out of its world short of the door plane, flown through by hand, put into the other cell and world past it (`ItemTravel`, below) |
-| A pair with a door lying in a floor or ceiling (trapdoor, hatch) | Nothing: an ordinary door with its loading screen (`Doors::LiesFlat`). It is climbed, not walked through, and its far end is a ladder |
+| A pair with a door lying in a floor or ceiling (trapdoor, hatch), a ladder at either end, or a door hanging out of reach above where people come out | Nothing: an ordinary door with its loading screen (`Doors::IsClimbed`). It is climbed, not walked through |
 
 Crossing is the engine's own door teleport without its loading screen (2). A doorway standing
 open before the space behind it is there to walk into (a stand-in) is taken the engine's way, with
