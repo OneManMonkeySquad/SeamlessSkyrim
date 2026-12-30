@@ -1288,7 +1288,9 @@ the end. These were expensive to find. Add new ones in the same change that need
     as the engine's attach does; lists +0x1C8, +0x1E0). The lights have to walk the scene again
     (+0x190, `LightScene::Refresh`): without, the Bannered Mare's had 80 pairs instead of 1558.
   - The shadow-casting lights have no pairs (`geomList` stays empty): a shape gets them by the mask
-    their culls leave in its light data.
+    their culls leave in its light data. The shadow mask has four channels: a sun takes the first, so
+    the fourth lamp of `activeShadowLights` gets `maskIndex` 255 and lights nothing. That list's order
+    changes from launch to launch: compare brightness over several launches, not loads.
   - A reference that has its light already gets no new one on its cell's attach (ID 19678 looks at
     its `ExtraLight`); a cell's detach with the unload flag takes the lights away. The world scene
     gets a `BSLight` for a reference's `NiLight` when it has none, within the teleport out.
