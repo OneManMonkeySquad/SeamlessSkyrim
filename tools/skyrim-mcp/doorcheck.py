@@ -15,7 +15,7 @@ The plugin measures the real floors when it shows a pair and makes them meet (Do
 step listed here is mostly dealt with. --go tells: on both sides it follows the floor from where people
 come out to the door and lists the pairs left to look at, those where that ends at another height than
 the plugin measured or the way is broken, those between two outdoors (the plugin leaves them as they are)
-and those with a shift set by hand.
+and those whose height was set by hand to where the floors don't meet.
 """
 
 from __future__ import annotations
@@ -90,8 +90,8 @@ def visit(pair: dict[str, Any]) -> dict[str, Any] | str:
         except BridgeError:
             continue  # a loading screen
         if status.get("merged") and status["active"]["sourceDoor"] == door:
-            floors = bridge.call("door_correction")["floors"]
-            return floors | {"followed": [followed(pair["floors"]["here"], False), followed(pair["floors"]["there"], True)]}
+            correction = bridge.call("door_correction")
+            return correction["floors"] | {"lifted": correction["shift"][2], "followed": [followed(pair["floors"]["here"], False), followed(pair["floors"]["there"], True)]}
     return "not shown"
 
 
@@ -112,7 +112,10 @@ def go(listed: list[dict[str, Any]], checked: list[dict[str, Any]]) -> None:
         if isinstance(floors, str):
             verdict = floors
         elif floors["byHand"]:
-            verdict = f"shifted by hand, measured {floors['key'] - floors['other']:+.1f}"
+            meets = floors["key"] - floors["other"]
+            if abs(floors["lifted"] - meets) < APART:
+                continue
+            verdict = f"height set by hand {floors['lifted']:+.1f}, the floors meet at {meets:+.1f}"
         elif pair["world"] and pair["far"]["world"]:
             verdict = "both outdoors, not lined up by the plugin"
         elif not floors["key"]:

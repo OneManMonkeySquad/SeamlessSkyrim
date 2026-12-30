@@ -348,7 +348,7 @@ Door check (`tools/skyrim-mcp/doorcheck.py`, usage at its top): whether the floo
   from where people come out to the door, isn't at the height the plugin measured. `--first`, `--count`
   for a part of them. A pair it can't get right gets a shift in the shipped doors file.
 - One pair: bridge `door_floors {refs}` (from its reference and model), `door_correction` (`floors`: as
-  measured by the plugin, `byHand`: a shift set in the menu replaces them).
+  measured by the plugin, `byHand`: a height set in the menu replaces them).
 
 Every frame of a moment (a flash on crossing, a door drawn closed once, low detail over the real
 town falls between screenshots):

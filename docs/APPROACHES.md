@@ -150,7 +150,8 @@ measure its floor, and if the two lie more than 5 units apart the far side is li
 difference. Laid middle on middle only, one looked under the ground outside (Cracked Tusk Keep) or
 dropped at the step through. The doorway's picture is scaled about the same point (`Doors::Pivot`).
 - Not between two outdoors (gates). No floor found: middle on middle.
-- A shift set in the menu replaces it, counted from the middles; the reset button brings it back.
+- A height set in the menu replaces it, counted from the middles; one of 0 is none set, so a door only
+  moved sideways or further in still has its floors meet.
 - Where people come out isn't used for it: too far off the floor at stairs (ENGINE.md, Doors). It is
   enough to find candidates without going there (`doorcheck.py`, BUILD.md).
 

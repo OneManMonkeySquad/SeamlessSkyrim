@@ -80,11 +80,10 @@ namespace Portal::Doors
 	// doesn't change the file.
 	void                             SaveCorrection(RE::FormID a_door);
 	// The inside moved against the outside, in the outdoor door's frame: x to the right (seen
-	// walking in), y further in, z up; in game units. Stored with the turn. Of a pair without one of
-	// its own, what makes the floors meet (MeetFloors).
+	// walking in), y further in, z up; in game units. Stored with the turn. Up, without a height of the
+	// pair's own (0), as far as makes the floors meet (MeetFloors).
 	[[nodiscard]] RE::NiPoint3       Shift(RE::FormID a_door);
 	void                             SetShift(RE::FormID a_door, const RE::NiPoint3& a_shift);
-	void                             ResetShift(RE::FormID a_door);
 
 	// A pair's panels are mapped middle on middle, which puts the floors on one another only where
 	// both stand in their floor alike. Many don't: Cracked Tusk Keep's street door is sunk into the

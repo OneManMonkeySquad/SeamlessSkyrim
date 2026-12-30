@@ -336,7 +336,7 @@ namespace
 			MarkUnsaved(a_key);
 		}
 		if (ImGui::Button(T::Label("door.shift_reset"))) {
-			Portal::Doors::ResetShift(a_key);
+			Portal::Doors::SetShift(a_key, {});
 			MarkUnsaved(a_key);
 		}
 	}

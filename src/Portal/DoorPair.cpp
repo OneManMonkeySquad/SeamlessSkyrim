@@ -1114,7 +1114,7 @@ namespace Portal::Doors
 			float                       turn = 0.0f;  // degrees
 			float                       swing = kSwingDegrees;
 			LeafShift                   leaves;
-			std::optional<RE::NiPoint3> shift;  // zeros set by hand aren't none: they keep the floors apart
+			RE::NiPoint3                shift;  // its height 0: left to the floors (HeightOf)
 			bool                        portalOff = false;
 			bool                        opensInward = false;
 			bool                        alwaysOpen = false;
@@ -1411,9 +1411,8 @@ namespace Portal::Doors
 		write(L"DoorTurn", door.turn != 0.0f, std::format(L"{:.2f}", door.turn));
 		write(L"DoorSwing", door.swing != kSwingDegrees, std::format(L"{:.0f}", door.swing));
 		write(L"DoorLeaves", door.leaves.middle != 0.0f || door.leaves.further != 0.0f, std::format(L"{:.1f},{:.1f}", door.leaves.middle, door.leaves.further));
-		// Zeros too, once set: left out, the floors would be made to meet again.
-		const auto shift = door.shift.value_or(RE::NiPoint3{});
-		write(L"DoorOffset", door.shift.has_value(), std::format(L"{:.1f},{:.1f},{:.1f}", shift.x, shift.y, shift.z));
+		const auto& shift = door.shift;
+		write(L"DoorOffset", shift.x != 0.0f || shift.y != 0.0f || shift.z != 0.0f, std::format(L"{:.1f},{:.1f},{:.1f}", shift.x, shift.y, shift.z));
 		// Written even when on: it keeps the door in the file, so LoadCorrections lets none of the
 		// shipped settings back in.
 		write(L"DoorPortal", true, door.portalOff ? L"0" : L"1");
@@ -1426,18 +1425,31 @@ namespace Portal::Doors
 			door.farPicture ? ", picture from afar" : "", door.hingeSwapped ? ", hinged on the other side" : "");
 	}
 
+	namespace
+	{
+		// The floors' height only counts where none was set by hand, and a height of 0 is none: every door
+		// moved sideways or further in before floors were measured has it in the doors files.
+		bool FloorsMeet(const DoorData& a_door) { return a_door.shift.z == 0.0f && a_door.floors && a_door.floors->apart; }
+
+		float HeightOf(const DoorData& a_door) { return FloorsMeet(a_door) ? a_door.floors->key - a_door.floors->other : a_door.shift.z; }
+	}
+
 	RE::NiPoint3 Shift(RE::FormID a_door)
 	{
 		std::scoped_lock lock(correctionsLock);
 		const auto& door = DataOf(a_door);
-		if (door.shift) {
-			return *door.shift;
-		}
-		return door.floors && door.floors->apart ? RE::NiPoint3{ 0.0f, 0.0f, door.floors->key - door.floors->other } : RE::NiPoint3{};
+		return { door.shift.x, door.shift.y, HeightOf(door) };
 	}
 
-	void SetShift(RE::FormID a_door, const RE::NiPoint3& a_shift) { Set(a_door, &DoorData::shift, a_shift); }
-	void ResetShift(RE::FormID a_door) { Set(a_door, &DoorData::shift, std::nullopt); }
+	void SetShift(RE::FormID a_door, const RE::NiPoint3& a_shift)
+	{
+		std::scoped_lock lock(correctionsLock);
+		LoadCorrections();
+		auto& door = doorData[a_door];
+		// The menu hands back what Shift gave it with one of the three changed: a height the floors gave
+		// stays theirs.
+		door.shift = { a_shift.x, a_shift.y, a_shift.z == HeightOf(door) ? door.shift.z : a_shift.z };
+	}
 
 	namespace
 	{
@@ -1522,7 +1534,7 @@ namespace Portal::Doors
 	{
 		std::scoped_lock lock(correctionsLock);
 		const auto& door = DataOf(a_key);
-		return door.floors ? json{ { "key", door.floors->key }, { "other", door.floors->other }, { "apart", door.floors->apart }, { "byHand", door.shift.has_value() } } : json();
+		return door.floors ? json{ { "key", door.floors->key }, { "other", door.floors->other }, { "apart", door.floors->apart }, { "byHand", door.shift.z != 0.0f } } : json();
 	}
 
 	RE::NiPoint3 Pivot(RE::TESObjectREFR* a_door, RE::TESObjectREFR* a_linked)
@@ -1531,7 +1543,7 @@ namespace Portal::Doors
 		const auto key = CorrectionDoor(a_door, a_linked);
 		std::scoped_lock lock(correctionsLock);
 		const auto& door = DataOf(key->GetFormID());
-		if (!door.shift && door.floors && door.floors->apart) {
+		if (FloorsMeet(door)) {
 			pivot.z += key == a_door ? door.floors->key : door.floors->other;
 		}
 		return pivot;
