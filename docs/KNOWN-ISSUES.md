@@ -115,7 +115,6 @@ goes into `issues/<name>.md`, linked from the line.
 
 ## Built or read off, not run
 
-- Doors tuned by hand sideways or further in, their height left at 0 (36 of the shipped file's 43), have their floors made to meet too (`HeightOf`): built, not looked at in game. To look at: Battle-Born's house 00056F99 (10 units), Whiterun's guard house 00036EEC (15), Candlehearth Hall 00016964 (7)
 - Rooms read ahead: the longer buffer (`GrowBuffer`) and the frame's jobs not waiting for a room being read (`HangHook`, `FinishHook`) run on AE 1.7.104 only; the other versions' call sites checked in their dumped images
 - Enemies through doorways (`Sight`, `Ranged`, the beam's pick): on SE 1.5.97, AE 1.6.353 and 1.6.1170 hook sites and entries read off (`sepair.py`), of which run: a bandit through Pinewatch's door both ways on 1.6.1170; the beam's pick is hooked by its vtable slot 0xB7, taken as the same there
 - Followers through doorways, and the street's people walking on while the player is indoors (`Havok::Active`): run on AE 1.7.104, 1.6.1170 and SE 1.5.97; 1.6.353 read off
