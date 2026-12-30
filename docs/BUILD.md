@@ -341,6 +341,15 @@ Door sweep (`tools/skyrim-mcp/sweep.py`, usage at its top; not the suite):
 - Detection is off, so no fights: enemies through doorways aren't tested.
 - `door_go {ref}` puts the player in front of any load door of the game, facing it.
 
+Door check (`tools/skyrim-mcp/doorcheck.py`, usage at its top): whether the floors of every pair meet.
+- Without going there, by where people come out: all pairs in seconds, the worst first. Stairs and
+  ramps show as steps too.
+- `--go` visits the listed ones (~5 s each) and prints only those to look at: where the floor, followed
+  from where people come out to the door, isn't at the height the plugin measured. `--first`, `--count`
+  for a part of them. A pair it can't get right gets a shift in the shipped doors file.
+- One pair: bridge `door_floors {refs}` (from its reference and model), `door_correction` (`floors`: as
+  measured by the plugin, `byHand`: a shift set in the menu replaces them).
+
 Every frame of a moment (a flash on crossing, a door drawn closed once, low detail over the real
 town falls between screenshots):
 - `run_route(name, capture=true)` saves the frames of each crossing and of each merge (the one

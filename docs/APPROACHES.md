@@ -143,6 +143,17 @@ in the doorway, and within 120 units of it is put through the door as if it had 
 - City gates have no part in it: the follower keeps their distance there and comes when the player goes on.
 - **Dropped:** hooks at the package's own calls for a path (one per procedure; orders came through none).
 
+## How two doors are laid on one another (`Doors::Compute`, `MeetFloors`)
+
+The panels' middles meet, then the floors: when a pair is first shown, rays down in front of each door
+measure its floor, and if the two lie more than 5 units apart the far side is lifted or lowered by the
+difference. Laid middle on middle only, one looked under the ground outside (Cracked Tusk Keep) or
+dropped at the step through. The doorway's picture is scaled about the same point (`Doors::Pivot`).
+- Not between two outdoors (gates). No floor found: middle on middle.
+- A shift set in the menu replaces it, counted from the middles; the reset button brings it back.
+- Where people come out isn't used for it: too far off the floor at stairs (ENGINE.md, Doors). It is
+  enough to find candidates without going there (`doorcheck.py`, BUILD.md).
+
 ## Loose things through a doorway (`ItemTravel`)
 
 For anything with one loose physics body that isn't a person or an arrow in flight, at a doorway

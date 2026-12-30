@@ -330,13 +330,13 @@ namespace
 		auto shift = Portal::Doors::Shift(a_key);
 		bool moved = ImGui::SliderFloat(T::Label("door.sideways"), &shift.x, -60.0f, 60.0f, "%.1f");
 		moved |= ImGui::SliderFloat(T::Label("door.further_in"), &shift.y, -60.0f, 60.0f, "%.1f");
-		moved |= ImGui::SliderFloat(T::Label("door.up"), &shift.z, -40.0f, 40.0f, "%.1f");
+		moved |= ImGui::SliderFloat(T::Label("door.up"), &shift.z, -80.0f, 80.0f, "%.1f");
 		if (moved) {
 			Portal::Doors::SetShift(a_key, shift);
 			MarkUnsaved(a_key);
 		}
 		if (ImGui::Button(T::Label("door.shift_reset"))) {
-			Portal::Doors::SetShift(a_key, {});
+			Portal::Doors::ResetShift(a_key);
 			MarkUnsaved(a_key);
 		}
 	}

@@ -264,6 +264,11 @@ the end. These were expensive to find. Add new ones in the same change that need
 - **A reference's rotation from its angles** is CommonLib's `NiMatrix3(angles)`
   (`SetEulerAnglesXYZ`, = Rx(-x) Ry(-y) Rz(-z)), checked against the 3D's on Ilinalta's Deep's
   tilted trapdoor (00015E11, -30.7, -66.1, 308.4), which `EulerAnglesToAxesZXY` stood upright.
+- **A panel's lower edge is not the floor.** Doors are sunk into their floor or stand on a sill, each of
+  a pair its own way: Cracked Tusk Keep's floor lies 68 units below the panel's middle inside, 118
+  outside. Pairs at different scales differ too (Shroud Hearth Barrow, 1.5 and 1.0: 51 units). Where
+  the other door lets people out (`ExtraTeleport`) is only near the floor: mostly within ~10 units,
+  far off by a stair or a ramp.
 - **A door's mesh can hold the wall around its panel.** Riften's `RiftenRWDoorLoad01` (base
   0006F267, e.g. Elgrim's Elixirs) carries the stone frame filling the room's arch, wider than the
   panel; the room's own wall has an arch-shaped hole. Hiding a door means hiding its leaves (the

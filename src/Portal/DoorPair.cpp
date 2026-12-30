@@ -1110,6 +1110,14 @@ namespace Portal::Doors
 		std::unordered_set<RE::FormID>        farPicture;   // under correctionsLock, keyed by CorrectionDoor
 		std::unordered_set<RE::FormID>        hingeSwapped;  // under correctionsLock, keyed by CorrectionDoor
 		std::unordered_map<RE::FormID, RE::NiPoint3> shifts;  // under correctionsLock
+		// The floor in front of a pair's two doors, above their panels' middles (MeetFloors).
+		struct Floors
+		{
+			float key = 0.0f;  // the CorrectionDoor's
+			float other = 0.0f;
+			bool  apart = false;  // far enough from one another to be made to meet
+		};
+		std::unordered_map<RE::FormID, Floors> floors;  // under correctionsLock, keyed by CorrectionDoor
 		bool                                  correctionsLoaded = false;
 
 		// The doors the mod ships with. Never written: an update replaces it, which would take the
@@ -1417,9 +1425,10 @@ namespace Portal::Doors
 		const auto leaves = LeavesShifted(a_door);
 		const auto leavesValue = std::format(L"{:.1f},{:.1f}", leaves.middle, leaves.further);
 		::WritePrivateProfileStringW(L"DoorLeaves", wkey.c_str(), leaves.middle != 0.0f || leaves.further != 0.0f ? leavesValue.c_str() : nullptr, file.c_str());
+		// Zeros too, once set: left out, the floors would be made to meet again.
 		const auto shift = Shift(a_door);
 		const auto shiftValue = std::format(L"{:.1f},{:.1f},{:.1f}", shift.x, shift.y, shift.z);
-		const bool shifted = shift.x != 0.0f || shift.y != 0.0f || shift.z != 0.0f;
+		const bool shifted = [&] { std::scoped_lock lock(correctionsLock); return shifts.contains(a_door); }();
 		::WritePrivateProfileStringW(L"DoorOffset", wkey.c_str(), shifted ? shiftValue.c_str() : nullptr, file.c_str());
 		const bool off = PortalOff(a_door);
 		const bool inward = OpensInward(a_door);
@@ -1442,8 +1451,11 @@ namespace Portal::Doors
 	{
 		std::scoped_lock lock(correctionsLock);
 		LoadCorrections();
-		const auto it = shifts.find(a_door);
-		return it != shifts.end() ? it->second : RE::NiPoint3{};
+		if (const auto it = shifts.find(a_door); it != shifts.end()) {
+			return it->second;
+		}
+		const auto it = floors.find(a_door);
+		return it != floors.end() && it->second.apart ? RE::NiPoint3{ 0.0f, 0.0f, it->second.key - it->second.other } : RE::NiPoint3{};
 	}
 
 	void SetShift(RE::FormID a_door, const RE::NiPoint3& a_shift)
@@ -1451,6 +1463,113 @@ namespace Portal::Doors
 		std::scoped_lock lock(correctionsLock);
 		LoadCorrections();
 		shifts[a_door] = a_shift;
+	}
+
+	void ResetShift(RE::FormID a_door)
+	{
+		std::scoped_lock lock(correctionsLock);
+		LoadCorrections();
+		shifts.erase(a_door);
+	}
+
+	namespace
+	{
+		// The floor right in front of a_door above its panel's middle. a_outward: away from the door, on
+		// the side one stands on in front of it.
+		std::optional<float> FloorAtDoor(RE::TESObjectREFR* a_door, const RE::NiPoint3& a_outward)
+		{
+			const auto  center = Center(a_door);
+			const auto  size = Size(a_door);
+			const float scale = RE::bhkWorld::GetWorldScale();
+			auto*       world = a_door->GetParentCell()->GetbhkWorld();
+			const float reach = size.halfHeight + 100.0f;
+
+			std::vector<float> heights;
+			for (const float depth : { 10.0f, 16.0f, 22.0f }) {
+				for (const float side : { -0.4f, 0.0f, 0.4f }) {
+					const auto at = center + a_outward * (size.halfDepth + depth) + RE::NiPoint3{ a_outward.y, -a_outward.x, 0.0f } * (side * size.halfWidth);
+					// Down through what isn't floor: somebody, a loose thing, a door's leaf standing open.
+					float from = 0.0f;
+					for (int hits = 0; hits < 4; ++hits) {
+						RE::bhkPickData pick;
+						pick.rayInput.from = RE::hkVector4(at.x * scale, at.y * scale, (at.z + from) * scale, 0.0f);
+						pick.rayInput.to = RE::hkVector4(at.x * scale, at.y * scale, (at.z - reach) * scale, 0.0f);
+						pick.rayInput.filterInfo.SetCollisionLayer(RE::COL_LAYER::kCharController);
+						if (!world->PickObject(pick) || !pick.rayOutput.HasHit()) {
+							break;
+						}
+						const auto* hit = pick.rayOutput.rootCollidable;
+						const float height = from - (from + reach) * pick.rayOutput.hitFraction;
+						auto*       ref = RE::TESHavokUtilities::FindCollidableRef(*hit);
+						constexpr std::int8_t kEntity = 1;  // hkpWorldObject::BroadPhaseType; the others have no motion
+						if (hit->broadPhaseHandle.type == kEntity && hit->GetOwner<RE::hkpRigidBody>()->motion.type == RE::hkpMotion::MotionType::kFixed && !(ref && ref->GetBaseObject()->Is(RE::FormType::Door)) &&
+							hit->GetCollisionLayer() != RE::COL_LAYER::kNonCollidable) {
+							heights.push_back(height);
+							break;
+						}
+						from = height - 1.0f;
+					}
+				}
+			}
+			if (heights.size() < 5) {
+				return std::nullopt;
+			}
+			std::ranges::nth_element(heights, heights.begin() + heights.size() / 2);
+			return heights[heights.size() / 2];
+		}
+	}
+
+	bool MeetFloors(const Manager::Active& a_portal)
+	{
+		auto*      source = Door(a_portal.sourceDoor);
+		auto*      linked = Door(a_portal.linkedDoor);
+		auto*      key = CorrectionDoor(source, linked);
+		const auto id = key->GetFormID();
+		{
+			std::scoped_lock lock(correctionsLock);
+			if (floors.contains(id)) {
+				return false;
+			}
+		}
+		Floors measured;
+		if (source->GetParentCell()->IsInteriorCell() || linked->GetParentCell()->IsInteriorCell()) {
+			const auto mapping = Compute(a_portal);
+			const auto onward = mapping.toLinked.rotate * mapping.inward;
+			const auto here = FloorAtDoor(source, -mapping.inward);
+			const auto there = FloorAtDoor(linked, onward);
+			if (here && there) {
+				// Less is the measurement's noise and a threshold's height.
+				constexpr float kApart = 5.0f;
+				measured = { key == source ? *here : *there, key == source ? *there : *here, std::abs(*here - *there) > kApart };
+				if (measured.apart) {
+					logger::info("portal: doors {:08X} and {:08X} stand in their floors differently ({:.1f} and {:.1f} from the middle); the floors made to meet", a_portal.sourceDoor, a_portal.linkedDoor, *here, *there);
+				}
+			} else {
+				logger::info("portal: no floor found in front of door {:08X}; the pair stays middle on middle", (here ? linked : source)->GetFormID());
+			}
+		}
+		std::scoped_lock lock(correctionsLock);
+		floors[id] = measured;
+		return measured.apart;
+	}
+
+	json DescribeFloors(RE::FormID a_key)
+	{
+		std::scoped_lock lock(correctionsLock);
+		const auto it = floors.find(a_key);
+		return it != floors.end() ? json{ { "key", it->second.key }, { "other", it->second.other }, { "apart", it->second.apart }, { "byHand", shifts.contains(a_key) } } : json();
+	}
+
+	RE::NiPoint3 Pivot(RE::TESObjectREFR* a_door, RE::TESObjectREFR* a_linked)
+	{
+		auto       pivot = Center(a_door);
+		const auto key = CorrectionDoor(a_door, a_linked);
+		std::scoped_lock lock(correctionsLock);
+		const auto it = floors.find(key->GetFormID());
+		if (it != floors.end() && it->second.apart && !shifts.contains(key->GetFormID())) {
+			pivot.z += key == a_door ? it->second.key : it->second.other;
+		}
+		return pivot;
 	}
 
 	bool PortalOff(RE::FormID a_door)
@@ -1489,6 +1608,25 @@ namespace Portal::Doors
 		const float up[3] = { std::abs(placed.entry[2][0]), std::abs(placed.entry[2][1]), std::abs(placed.entry[2][2]) };
 		const int   axis = up[0] > up[1] ? (up[0] > up[2] ? 0 : 2) : (up[1] > up[2] ? 1 : 2);
 		return extent[axis] < 0.5f * std::min(extent[(axis + 1) % 3], extent[(axis + 2) % 3]);
+	}
+
+	Standing StandingOf(RE::TESObjectREFR* a_door)
+	{
+		RE::NiPointer<RE::NiNode> model;
+		RE::BSModelDB::Demand(a_door->GetBaseObject()->As<RE::TESObjectDOOR>()->model.c_str(), model, {});
+		if (!model) {
+			throw std::runtime_error(std::format("door {:08X}: its model isn't there", a_door->GetFormID()));
+		}
+		const auto      geometry = Measure(a_door, model.get());
+		RE::NiTransform placed, upright;
+		placed.rotate = RE::NiMatrix3(a_door->GetAngle());
+		placed.translate = a_door->GetPosition();
+		placed.scale = a_door->GetScale();
+		upright.rotate = geometry.upright;
+		const auto& panel = geometry.panel;
+		const auto  linked = a_door->extraList.GetByType<RE::ExtraTeleport>()->teleportData->linkedDoor.get();
+		return { placed * upright.Invert() * ((panel.min + panel.max) * 0.5f), 0.5f * (panel.max.z - panel.min.z) * placed.scale,
+			linked->extraList.GetByType<RE::ExtraTeleport>()->teleportData->position };
 	}
 
 	bool OpensInward(RE::FormID a_door)

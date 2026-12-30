@@ -286,11 +286,12 @@ namespace
 		// door, so that the two doorways are one. Far off it looks the same (as much larger as it is
 		// further away); close to the doorway it shrinks back on walking out. Only the street: a room
 		// seen from outside is walked into on its collision, which can't be scaled.
+		// Around the doorway's floor where the pair's floors were made to meet, so they still do.
 		// (Through a gate the mapping has the ratio already, Doors::Compute.)
 		if (!a_portal.cell->IsInteriorCell() && source->GetParentCell()->IsInteriorCell() && source->GetBaseObject() == linked->GetBaseObject()) {
 			const float ratio = Portal::Doors::Size(source).halfHeight / Portal::Doors::Size(linked).halfHeight;
 			if (std::abs(ratio - 1.0f) > 0.01f) {
-				const auto      center = Portal::Doors::Center(linked);
+				const auto      center = Portal::Doors::Pivot(linked, source);
 				RE::NiTransform grow;
 				grow.scale = ratio;
 				grow.translate = center - center * ratio;
@@ -4276,6 +4277,7 @@ namespace Portal::Manager
 				try {
 					FrameHooks::CaptureEventFrames(L"merge", 40);
 					const auto mergeStarted = std::chrono::steady_clock::now();
+					Doors::MeetFloors(*portal);
 					const auto placement = PlacementOf(*portal, Doors::Compute(*portal));
 					const auto toSource = placement.toSource;
 					const Perf::Scope scope("merge");
@@ -5532,9 +5534,13 @@ namespace Portal::Manager
 		void UpdateMerged(MergedRoom& a_room, Portal::RemoteCell& a_space, const Active& a_portal, int a_slot, bool a_wanted, float a_delta,
 			std::vector<MergedCull::Room>& a_culls)
 		{
-			const auto found = Doors::TryCompute(a_portal);
+			auto found = Doors::TryCompute(a_portal);
 			if (!found) {
 				return;
+			}
+			// Merged through another of its doors, this one may not have been measured yet.
+			if (Doors::MeetFloors(a_portal)) {
+				found = Doors::Compute(a_portal);
 			}
 			const auto& mapping = *found;
 			Doors::MatchHinges(a_portal);  // before the first Swing of the pair
@@ -6094,6 +6100,7 @@ namespace Portal::Manager
 						const auto  started = std::chrono::steady_clock::now();
 						std::size_t children = 0;
 						auto*       parent = a_here->IsInteriorCell() ? InteriorBranch(Lookup(pick.door), children) : nullptr;
+						Doors::MeetFloors(portal);
 						const auto  result = pick.space->Merge(PlacementOf(portal, Doors::Compute(portal)), parent);
 						Reveal(*state, *pick.space, pick.door);
 						pick.space->Update(0.0f);

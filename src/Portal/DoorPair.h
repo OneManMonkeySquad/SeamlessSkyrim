@@ -80,9 +80,23 @@ namespace Portal::Doors
 	// doesn't change the file.
 	void                             SaveCorrection(RE::FormID a_door);
 	// The inside moved against the outside, in the outdoor door's frame: x to the right (seen
-	// walking in), y further in, z up; in game units. Stored with the turn.
+	// walking in), y further in, z up; in game units. Stored with the turn. Of a pair without one of
+	// its own, what makes the floors meet (MeetFloors).
 	[[nodiscard]] RE::NiPoint3       Shift(RE::FormID a_door);
 	void                             SetShift(RE::FormID a_door, const RE::NiPoint3& a_shift);
+	void                             ResetShift(RE::FormID a_door);
+
+	// A pair's panels are mapped middle on middle, which puts the floors on one another only where
+	// both stand in their floor alike. Many don't: Cracked Tusk Keep's street door is sunk into the
+	// ground, and from inside one looked under the street, 50 units up. Measured once a session with
+	// both sides loaded, before the pair is first merged; true then: a mapping computed before is out of
+	// date. Not a gate's pair: its two sides are fitted by their size (Compute).
+	bool MeetFloors(const Manager::Active& a_portal);
+	// Diagnostics: what was measured for the pair of this CorrectionDoor, null before.
+	[[nodiscard]] json DescribeFloors(RE::FormID a_key);
+	// The doorway's middle on the floor of a_door's side if the pair's floors were made to meet, else
+	// the panel's middle: the point that stays when a side is drawn larger.
+	[[nodiscard]] RE::NiPoint3 Pivot(RE::TESObjectREFR* a_door, RE::TESObjectREFR* a_linked);
 
 	// How far the pair's door leaves turn, fully open (the menu, stored with the correction): less
 	// where the wall beside the doorway is closer than a leaf is wide, or the leaf ends up in it.
@@ -110,6 +124,17 @@ namespace Portal::Doors
 	// through, not walked through, so it never is a portal. Told from the base object's bounds as
 	// the reference is placed, so an unloaded door (the far end of a pair) is told as well.
 	[[nodiscard]] bool LiesFlat(RE::TESObjectREFR* a_door);
+
+	// A door's panel and the floor in front of it, by the reference alone: loaded or not, for every door
+	// of the load order. In its cell's own coordinates.
+	struct Standing
+	{
+		RE::NiPoint3 middle;  // of the panel
+		float        halfHeight = 0.0f;
+		RE::NiPoint3 arrival;  // where the pair's other door lets people out: on the floor, mostly near by
+	};
+	// The model may have to be read from disk.
+	[[nodiscard]] Standing StandingOf(RE::TESObjectREFR* a_door);
 
 	// Which way the pair's door opens (the menu, stored with the correction): outwards, into the
 	// street, unless set to open inwards (between two interiors "outwards" is the correction

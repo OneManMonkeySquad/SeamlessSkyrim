@@ -447,6 +447,28 @@ namespace
 		return result;
 	}
 
+	// For each of `refs` (doors of a pair that is a doorway): both doors' panels and floors, none of it
+	// loaded, for the check of all doors (doorcheck.py).
+	json DoorFloors(const json& a_args)
+	{
+		json result = json::array();
+		for (const auto& id : a_args.at("refs")) {
+			auto*      door = RE::TESForm::LookupByID<RE::TESObjectREFR>(ParseFormID(id));
+			const auto linked = door->extraList.GetByType<RE::ExtraTeleport>()->teleportData->linkedDoor.get();
+			json       pair{ { "door", id } };
+			for (const auto& [side, ref] : { std::pair{ "here", door }, std::pair{ "there", linked.get() } }) {
+				try {
+					const auto standing = Portal::Doors::StandingOf(ref);
+					pair[side] = { { "id", Hex(ref->GetFormID()) }, { "base", Hex(ref->GetBaseObject()->GetFormID()) }, { "scale", ref->GetScale() }, { "middle", Vec(standing.middle) }, { "halfHeight", standing.halfHeight }, { "arrival", Vec(standing.arrival) } };
+				} catch (const std::exception& a_error) {
+					pair["error"] = a_error.what();
+				}
+			}
+			result.push_back(std::move(pair));
+		}
+		return result;
+	}
+
 	// The player in front of a load door, where its far door lets people out, facing it: anywhere in
 	// the game, with a loading screen when it is elsewhere.
 	json GoToDoor(const json& a_args)
@@ -1435,6 +1457,7 @@ namespace Bridge
 			{ "activate", { Activate } },
 			{ "load_doors", { LoadDoors } },
 			{ "door_go", { GoToDoor } },
+			{ "door_floors", { DoorFloors } },
 			// Tests of loose things through doorways (Portal::ItemTravel). `item {base}` puts one in
 			// front of the player's eyes (its 3D comes a few frames later); `item {ref}` says where
 			// one is (`"last"`: the one put there last); with `velocity` it is set moving,
@@ -2487,7 +2510,8 @@ namespace Bridge
 				 const auto shift = Portal::Doors::Shift(key->GetFormID());
 				 const auto leaves = Portal::Doors::LeavesShifted(key->GetFormID());
 				 return json{ { "key", std::format("{:08X}", key->GetFormID()) }, { "turn", Portal::Doors::Correction(key->GetFormID()) },
-					 { "shift", { shift.x, shift.y, shift.z } }, { "leaves", { leaves.middle, leaves.further } }, { "swapped", Portal::Doors::HingeSwapped(key->GetFormID()) } };
+					 { "shift", { shift.x, shift.y, shift.z } }, { "leaves", { leaves.middle, leaves.further } }, { "swapped", Portal::Doors::HingeSwapped(key->GetFormID()) },
+					 { "floors", Portal::Doors::DescribeFloors(key->GetFormID()) } };
 			 } } },
 			// Diagnostics: the sounds of merged spaces placed where the spaces are drawn.
 			{ "sounds", { [](const json&) { return Portal::SpaceSounds::Describe(); } } },

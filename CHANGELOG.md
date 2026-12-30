@@ -2,6 +2,8 @@
 
 ## Latest
 
+- **No gap below the ground outside, and no drop at the step through**, where a building's two doors stand
+  at different heights in their floors (Cracked Tusk Keep's main door, Shroud Hearth Barrow).
 - The haze and light in the air outside is seen through a doorway from indoors too, instead of
   appearing at the step out (Community Shaders 2.1.5).
 - A river or a fire is heard through an open doorway and carries on across the step through,
