@@ -77,8 +77,10 @@ Don't call `cmake` directly: it isn't on `PATH`.
 
 ## Finishing
 
-- Commit when the user says so, on the branch that is checked out, and name the branch in the
-  report. Subject line: what the player now sees, as in `git log`.
+- Commit your own work when it is finished, without asking, on the branch that is checked out, and
+  name the branch in the report. Subject line: what the player now sees, as in `git log`.
+- Only your own: other sessions work in the same tree. Look at `git diff` first, and where a file
+  also holds somebody else's change, stage yours by hunk.
 - Remove diagnostics added for the task, or make them a bridge command worth keeping. Don't leave
   them uncommitted in the working tree.
 - A problem you found and didn't fix goes into `docs/KNOWN-ISSUES.md` (one line; the history in
