@@ -33,23 +33,22 @@ namespace Portal::Doors
 		// Recursive: Swing measures and reads under the same lock.
 		std::recursive_mutex geometryLock;
 
-		// Doors swung open (Swing), with the transforms their leaves had closed.
-		struct SwungLeaf
+		// A door swung open (Swing).
+		struct SwungDoor
 		{
-			RE::NiPointer<RE::NiAVObject> node;
-			RE::NiTransform               closedLocal;
-		};
-		std::unordered_map<RE::FormID, std::vector<SwungLeaf>> swungClosed;
-		// The shapes of a swung door's leaves drawn from behind too (Leaf::oneSided), to be put back.
-		std::unordered_map<RE::FormID, std::vector<RE::NiPointer<RE::BSShaderProperty>>> swungTwoSided;
-		// How far a swung door's leaves stand out of its middle, and towards which side (SwungAwayPlane).
-		struct SwungReach
-		{
+			struct Leaf
+			{
+				RE::NiPointer<RE::NiAVObject> node;
+				RE::NiTransform               closedLocal;
+			};
+			std::vector<Leaf>                                closed;    // its leaves as they were closed
+			std::vector<RE::NiPointer<RE::BSShaderProperty>> twoSided;  // drawn from behind too (Leaf::oneSided), to be put back
+			std::vector<LeafBox>                             boxes;     // its leaves as they stand now
+			// How far its leaves stand out of its middle, and towards which side (SwungAwayPlane).
 			RE::NiPoint3 side;  // horizontal unit vector, where the door is drawn
 			float        reach = 0.0f;
 		};
-		std::unordered_map<RE::FormID, SwungReach> swungReach;
-		std::unordered_map<RE::FormID, std::vector<LeafBox>> swungLeaves;
+		std::unordered_map<RE::FormID, SwungDoor> swungDoors;  // under geometryLock
 		// The pairs compared so far (Compare).
 		struct HingePair
 		{
@@ -71,9 +70,9 @@ namespace Portal::Doors
 
 		const RE::NiTransform* ClosedLocal(RE::FormID a_door, const RE::NiAVObject* a_node)
 		{
-			const auto it = swungClosed.find(a_door);
-			if (it != swungClosed.end()) {
-				for (const auto& leaf : it->second) {
+			const auto it = swungDoors.find(a_door);
+			if (it != swungDoors.end()) {
+				for (const auto& leaf : it->second.closed) {
 					if (leaf.node.get() == a_node) {
 						return &leaf.closedLocal;
 					}
@@ -773,7 +772,8 @@ namespace Portal::Doors
 		const auto id = a_door->GetFormID();
 		std::scoped_lock lock(geometryLock);
 		const auto&      geometry = GeometryOf(a_door);
-		auto&            swung = swungClosed[id];
+		auto&            door = swungDoors[id];
+		auto&            swung = door.closed;
 		if (!swung.empty() && (swung.size() != geometry.leaves.size() || swung.front().node != geometry.leaves.front().node)) {
 			// The door's 3D was reloaded: its new leaves are closed. The old ones are put back:
 			// that 3D may live on as what the next door of its model is copied from (Pristine).
@@ -793,7 +793,6 @@ namespace Portal::Doors
 			// Swung open, a leaf shows its back to whoever looks through the doorway, from either
 			// side. Without one, its front is drawn there too; the lighting shader turns the normals
 			// of faces seen from behind.
-			auto& twoSided = swungTwoSided[id];
 			for (const auto& leaf : geometry.leaves) {
 				if (!leaf.oneSided) {
 					continue;
@@ -802,7 +801,7 @@ namespace Portal::Doors
 					auto* property = a_shape->GetGeometryRuntimeData().shaderProperty.get();
 					if (property->flags.none(RE::BSShaderProperty::EShaderPropertyFlag::kTwoSided)) {
 						Pristine::TwoSided(property);
-						twoSided.emplace_back(property);
+						door.twoSided.emplace_back(property);
 					}
 					return RE::BSVisit::BSVisitControl::kContinue;
 				});
@@ -816,8 +815,7 @@ namespace Portal::Doors
 		RE::NiPoint3 roomFlat{ room.x, room.y, 0.0f };
 		roomFlat.Unitize();
 		float reach = 0.0f;
-		auto& boxes = swungLeaves[id];
-		boxes.clear();
+		door.boxes.clear();
 		const auto toWorld = closedWorld * upright.Invert();
 		for (std::size_t i = 0; i < geometry.leaves.size() && i < swung.size(); ++i) {
 			const auto& leaf = geometry.leaves[i];
@@ -851,7 +849,7 @@ namespace Portal::Doors
 				across.z = 0.0f;
 				across.Unitize();
 				const float scale = closedWorld.scale;
-				boxes.push_back({ toWorld * (turn * ((leaf.box.min + leaf.box.max) * 0.5f)), across, 0.5f * (high - low) * scale, thinHalf * scale,
+				door.boxes.push_back({ toWorld * (turn * ((leaf.box.min + leaf.box.max) * 0.5f)), across, 0.5f * (high - low) * scale, thinHalf * scale,
 					0.5f * (leaf.box.max.z - leaf.box.min.z) * scale });
 			}
 			if (node == door3D) {
@@ -862,9 +860,9 @@ namespace Portal::Doors
 				node->local = parent.Invert() * turn * parent * swung[i].closedLocal;
 			}
 		}
-		RE::NiPoint3 side{ a_room.x, a_room.y, 0.0f };
-		side.Unitize();
-		swungReach[id] = { side, reach * closedWorld.scale };
+		door.side = { a_room.x, a_room.y, 0.0f };
+		door.side.Unitize();
+		door.reach = reach * closedWorld.scale;
 		RE::NiUpdateData update;
 		door3D->Update(update);
 	}
@@ -872,8 +870,8 @@ namespace Portal::Doors
 	std::optional<std::array<float, 4>> SwungAwayPlane(RE::TESObjectREFR* a_door, const RE::NiPoint3& a_viewer)
 	{
 		std::scoped_lock lock(geometryLock);
-		const auto       it = swungReach.find(a_door->GetFormID());
-		if (it == swungReach.end()) {
+		const auto       it = swungDoors.find(a_door->GetFormID());
+		if (it == swungDoors.end()) {
 			return std::nullopt;
 		}
 		const auto center = ShownCenter(a_door);
@@ -887,8 +885,8 @@ namespace Portal::Doors
 	std::vector<LeafBox> SwungLeaves(RE::FormID a_door)
 	{
 		std::scoped_lock lock(geometryLock);
-		const auto       it = swungLeaves.find(a_door);
-		return it != swungLeaves.end() ? it->second : std::vector<LeafBox>{};
+		const auto       it = swungDoors.find(a_door);
+		return it != swungDoors.end() ? it->second.boxes : std::vector<LeafBox>{};
 	}
 
 	void LeafShapes(RE::TESObjectREFR* a_door, std::vector<const RE::BSGeometry*>& a_out)
@@ -922,23 +920,20 @@ namespace Portal::Doors
 	void Unswing(RE::FormID a_door)
 	{
 		std::scoped_lock lock(geometryLock);
-		const auto       it = swungClosed.find(a_door);
-		if (it == swungClosed.end()) {
+		const auto       it = swungDoors.find(a_door);
+		if (it == swungDoors.end()) {
 			return;
 		}
-		for (auto& leaf : it->second) {
+		for (auto& leaf : it->second.closed) {
 			leaf.node->local = leaf.closedLocal;
 			Pristine::MovedBack(leaf.node.get());
 		}
-		for (auto& property : swungTwoSided[a_door]) {
+		for (auto& property : it->second.twoSided) {
 			Pristine::OneSided(property.get());
 		}
-		swungTwoSided.erase(a_door);
-		swungReach.erase(a_door);
-		swungLeaves.erase(a_door);
 		auto* door = RE::TESForm::LookupByID<RE::TESObjectREFR>(a_door);
 		auto* door3D = door ? door->Get3D() : nullptr;
-		swungClosed.erase(it);
+		swungDoors.erase(it);
 		if (door3D) {
 			RE::NiUpdateData update;
 			door3D->Update(update);
@@ -2031,7 +2026,7 @@ namespace Portal::Doors
 	bool IsSwung(RE::FormID a_door)
 	{
 		std::scoped_lock lock(geometryLock);
-		return swungClosed.contains(a_door);
+		return swungDoors.contains(a_door);
 	}
 
 	std::uint32_t HiddenByNoOpener(RE::TESObjectREFR* a_door)
