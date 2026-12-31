@@ -199,8 +199,6 @@
   "mouse_ed.toast_unprotected": "Unprotected: {}",
   "mouse_ed.toast_hidden": "Hidden: {}",
   "mouse_ed.toast_reset": "Portal window reset to default.",
-  "settings.split_crossing": "Smooth threshold crossing",
-  "settings.split_crossing_help": "Defers re-attaching the space behind your back for a few frames when walking forward through a door or cave, which can shorten the hitch there. Off by default: a dark frame flashes up when you walk outdoors.",
   "settings.smooth_light": "Smooth light and exposure blending",
   "settings.smooth_light_help": "Wider, smoother brightness transition across cave mouths and doorways, plus gentle eye adaptation instead of a sudden flash when stepping outdoors.",
   "settings.smooth_cave_audio": "Smooth cave ambient and wind audio",

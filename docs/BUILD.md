@@ -349,7 +349,9 @@ Door check (`tools/skyrim-mcp/doorcheck.py`, usage at its top): whether the floo
   from where people come out to the door, isn't at the height the plugin measured. `--first`, `--count`
   for a part of them. A pair it can't get right gets a shift in the shipped doors file.
 - One pair: bridge `door_floors {refs}` (from its reference and model), `door_correction` (`floors`: as
-  measured by the plugin, `byHand`: a height set in the menu replaces them).
+  measured by the plugin, `byHand`: a height set in the menu replaces them). Also `{hide: ref}`,
+  `{sideShape: n}` (this side's own doorway shape), `{reset: true}`, `{save: true}`: the last writes
+  `SeamlessSkyrim_Doors_User.ini`, where the user's own settings are: try it in a game that has none.
 
 Every frame of a moment (a flash on crossing, a door drawn closed once, low detail over the real
 town falls between screenshots):
@@ -444,8 +446,8 @@ Diagnostics:
   interior is detached and attached again at each crossing. `{moveBodies: true}`: the move of a
   street or room updates its people's bone bodies as before. `{skipAttached: false}`: on the first
   walk out after a load the grid attaches the street's cells a second time, as before.
-  `{splitLoad: true}`, `{smoothLight: false}`: `bSplitCrossingLoad` and `bSmoothLightTransition` for the
-  session.
+  `{smoothLight: false}`, `{caves: true}`, `{exteriorGrid: 2}`: `bSmoothLightTransition`,
+  `bSeamlessCaves`, `iExteriorGridRadius` for the session.
 - The first walk out after a load: alternate a switch between reloads of the save in one session
   (load, wait 14 s for the street and its prewarm, walk out). A fresh launch reads more from disk
   and varies by tens of ms from run to run.

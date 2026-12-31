@@ -199,8 +199,6 @@
   "mouse_ed.toast_unprotected": "保護を解除しました: {}",
   "mouse_ed.toast_hidden": "隠しました: {}",
   "mouse_ed.toast_reset": "ポータルの窓を既定に戻しました",
-  "settings.split_crossing": "敷居をなめらかに通過",
-  "settings.split_crossing_help": "ドアや洞窟を前へ通り抜けるとき、背後の空間をつなぎ直すのを数フレーム遅らせ、敷居での一瞬の引っかかりを減らせることがあります。既定はオフ：屋外へ出るときに暗いフレームが一瞬見えます。",
   "settings.smooth_light": "光と露出をなめらかに切り替え",
   "settings.smooth_light_help": "洞窟の入口や戸口で明るさがよりゆるやかに変わり、外へ出たときも急に光らず、目が徐々に慣れます。",
   "settings.smooth_cave_audio": "洞窟の環境音と風の音をなめらかに",

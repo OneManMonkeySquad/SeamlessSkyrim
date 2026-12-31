@@ -199,8 +199,6 @@
   "mouse_ed.toast_unprotected": "Plus protégé : {}",
   "mouse_ed.toast_hidden": "Masqué : {}",
   "mouse_ed.toast_reset": "Fenêtre du portail réinitialisée.",
-  "settings.split_crossing": "Passage du seuil plus fluide",
-  "settings.split_crossing_help": "Quand vous franchissez une porte ou une grotte vers l'avant, l'espace derrière vous n'est rattaché que quelques images plus tard, ce qui peut réduire le bref accroc au seuil. Désactivé par défaut : une image sombre apparaît un instant quand vous sortez à l'extérieur.",
   "settings.smooth_light": "Transition douce de la lumière et de l'exposition",
   "settings.smooth_light_help": "La luminosité change plus progressivement aux entrées de grottes et aux portes, et les yeux s'habituent peu à peu au dehors au lieu d'un éclair soudain.",
   "settings.smooth_cave_audio": "Ambiance et vent adoucis dans les grottes",

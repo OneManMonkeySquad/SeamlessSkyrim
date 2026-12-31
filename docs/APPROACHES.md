@@ -349,6 +349,10 @@ a flash. With every shader mod but the Open Shaders 2.29.0 fork, whose first fra
   took), 4 ms a frame more while indoors, and three new ways to go wrong: cells the engine's grid
   didn't take, cells missing from its buffer (a crash loading a save), their lights made in the
   interior's scene.
+- **Dropped (2026-12-31): the space left attached a few frames after the crossing** instead of in its
+  frame (a contributor's `bSplitCrossingLoad`). 1-2 nearly black frames on walking outdoors, with
+  and without Community Shaders, and no shorter hitch (worst frame out 30-39 ms with it, 32-37
+  without).
 
 ## 3. Render-merge (looking in)
 

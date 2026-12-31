@@ -345,7 +345,6 @@ namespace
 	bool                                   verboseLog = false;  // [Portals] bVerboseLog
 	int                                    exteriorGridRadius = 1;  // [Portals] iExteriorGridRadius (1=3x3, 2=5x5, 3=7x7)
 	bool                                   skipFallbackPictures = false;  // [Portals] bSkipFallbackPictures
-	bool                                   splitCrossingLoad = false;     // [Portals] bSplitCrossingLoad
 	bool                                   smoothLightTransition = true;  // [Portals] bSmoothLightTransition
 	bool                                   smoothCaveAudio = true;        // [Portals] bSmoothCaveAudio
 	float                                  smoothToneT = -1.0f;
@@ -1033,6 +1032,11 @@ namespace
 		if (a_door->IsActivationBlocked()) {
 			return false;
 		}
+		// A cave mouth has nothing to open or shut, not even with every door shut until it is used:
+		// nobody could use this one.
+		if (seamlessCaves && IsAutoCaveDoor(a_door)) {
+			return true;
+		}
 		switch (Portal::DoorUse::GetForce()) {
 		case Force::kAllOpen:
 			return true;
@@ -1047,7 +1051,6 @@ namespace
 		const bool outdoors = Outdoors(a_door);
 		const auto key = Portal::Doors::CorrectionDoor(a_door->GetFormID(), outdoors, a_linked, a_linkedOutdoors);
 		return (outdoors && a_linkedOutdoors) ||
-		       (seamlessCaves && IsAutoCaveDoor(a_door)) ||
 		       (!doorDriver && !StreetShownLive(a_door, a_linkedOutdoors) && Portal::Doors::AlwaysOpen(key) && !Portal::DoorUse::KeptShut(a_door->GetFormID()));
 	}
 
@@ -1075,11 +1078,11 @@ namespace
 		return StandsOpen(a_door, a_linked->GetFormID(), Outdoors(a_linked));
 	}
 
-	// The pair stands open because it is set to, not as a city gate or with every door forced
-	// open: the player's use shuts it (DoorUse::KeepShut) until they use it again.
+	// The pair stands open because it is set to, not as a city gate or a cave mouth or with every door
+	// forced open: the player's use shuts it (DoorUse::KeepShut) until they use it again.
 	bool OpenBySetting(RE::TESObjectREFR* a_door, RE::TESObjectREFR* a_linked)
 	{
-		return Portal::DoorUse::GetForce() == Portal::DoorUse::Force::kNone && !Gate(a_door, a_linked) && StandsOpen(a_door, a_linked);
+		return Portal::DoorUse::GetForce() == Portal::DoorUse::Force::kNone && !Gate(a_door, a_linked) && !IsAutoCaveDoor(a_door) && StandsOpen(a_door, a_linked);
 	}
 
 	// ---- door drive (DoorDriveApi.h) ----------------------------------------------------------
@@ -3335,12 +3338,13 @@ namespace
 		static void Near(RE::NiAVObject* a_object, std::uint32_t a_distance, bool a_within)
 		{
 			auto* ref = RE::TESObjectREFR::FindReferenceFor3D(a_object);
-			if (!InPlayerSpace(ref, RE::PlayerCharacter::GetSingleton()->GetParentCell())) {
+			auto* const here = RE::PlayerCharacter::GetSingleton()->GetParentCell();
+			if (!InPlayerSpace(ref, here)) {
 				return;
 			}
-			if (seamlessCaves && ref && IsAutoCaveDoor(ref)) {
-				const auto* tp = ref->extraList.GetByType<RE::ExtraTeleport>();
-				const auto  linked = tp && tp->teleportData ? tp->teleportData->linkedDoor.get() : nullptr;
+			if (seamlessCaves && IsAutoCaveDoor(ref)) {
+				// Only where there is a doorway to walk through instead, or nobody gets in or out.
+				const auto linked = PortalLink(ref, here);
 				if (linked && !Portal::Doors::PortalOff(ref->GetFormID()) && !Portal::Doors::PortalOff(linked->GetFormID())) {
 					static RE::FormID lastLogged = 0;
 					if (lastLogged != ref->GetFormID()) {
@@ -3744,7 +3748,6 @@ namespace Portal::Manager
 		Portal::DoorUse::SetForce(static_cast<Portal::DoorUse::Force>(std::clamp(static_cast<int>(::GetPrivateProfileIntW(L"Portals", L"iForceDoors", 0, ini.c_str())), 0, 2)));
 		Portal::Snapshot::SetPictureHeight(static_cast<int>(::GetPrivateProfileIntW(L"Portals", L"iDoorwayPictureHeight", 128, ini.c_str())));
 		walkIntoRooms = ::GetPrivateProfileIntW(L"Portals", L"bWalkIntoRooms", 0, ini.c_str()) != 0;
-		splitCrossingLoad = ::GetPrivateProfileIntW(L"Portals", L"bSplitCrossingLoad", 0, ini.c_str()) != 0;
 		smoothLightTransition = ::GetPrivateProfileIntW(L"Portals", L"bSmoothLightTransition", 1, ini.c_str()) != 0;
 		smoothCaveAudio = ::GetPrivateProfileIntW(L"Portals", L"bSmoothCaveAudio", 1, ini.c_str()) != 0;
 		mergeOutdoors = ::GetPrivateProfileIntW(L"Portals", L"bMergeOutdoors", 1, ini.c_str()) != 0;
@@ -4777,15 +4780,7 @@ namespace Portal::Manager
 			toned = true;
 		}
 		if (!toned) {
-			if (smoothLightTransition && toneOn && attachHoldoff > 0.0f && attachHoldoff <= 0.25f && here && !here->IsInteriorCell()) {
-				// Hold gentle eye adaptation during the brief split-crossing re-attach holdoff so brightness never pops.
-				if (const auto* outdoorsData = OutdoorImageSpace()) {
-					toneBlend = *outdoorsData;
-				}
-				toneBlend.hdr.eyeAdaptSpeed = std::max(toneBlend.hdr.eyeAdaptSpeed, 6.5f);
-			} else {
-				ClearTone();
-			}
+			ClearTone();
 		}
 	}
 
@@ -5175,6 +5170,15 @@ namespace Portal::Manager
 		}
 	}
 
+	void ResetDoor(RE::FormID a_key, RE::FormID a_other)
+	{
+		for (const auto refId : Doors::HiddenObjects(a_key)) {
+			RestoreHiddenObjectNow(refId);
+		}
+		Doors::ResetAllForDoor(a_key, a_other);
+		ClearProtectedObjectsNow();
+	}
+
 	void SyncProtectedObjects(RE::FormID a_key)
 	{
 		RebuildProtectedShapes(a_key, false);
@@ -5349,13 +5353,6 @@ namespace Portal::Manager
 		logger::info("portal: walk into rooms (smart deferred switch) {}", a_enabled ? "on" : "off");
 	}
 	bool WalkIntoRooms() { return walkIntoRooms; }
-
-	void SetSplitCrossingLoad(bool a_enabled)
-	{
-		splitCrossingLoad = a_enabled;
-		logger::info("portal: split crossing load {}", a_enabled ? "on" : "off");
-	}
-	bool SplitCrossingLoad() { return splitCrossingLoad; }
 
 	void SetSmoothLightTransition(bool a_enabled)
 	{

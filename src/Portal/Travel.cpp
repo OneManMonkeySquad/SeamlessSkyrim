@@ -914,10 +914,6 @@ namespace
 				Portal::CameraLimit::ClearPlane();
 				Portal::CameraLimit::ClearFirstPersonStop();
 				Portal::CameraLimit::ClearMergedRoom();
-				const float yaw = a_player->GetAngleZ();
-				const RE::NiPoint3 playerFwd{ std::sin(yaw), std::cos(yaw), 0.0f };
-				const bool facingForward = arrival && (playerFwd.x * arrival->inward.x + playerFwd.y * arrival->inward.y) > 0.15f;
-				const bool splitOutdoors = Portal::Manager::SplitCrossingLoad() && !exactArrival && facingForward && camera && camera->IsInFirstPerson();
 				if (auto* cell = a_player->GetParentCell(); cell && !cell->IsInteriorCell()) {
 					if (gateMerges && gateKept) {
 						Portal::Manager::Update(0.0f);
@@ -936,9 +932,6 @@ namespace
 						// was held in the gate for ~4 s walking back.
 						purgeDeadline = Clock::now() + kPurgeWaitMax;
 						Portal::Manager::EndHoldoff(std::chrono::duration<float>(kPurgeWaitMax).count() + 1.0f);
-					} else if (splitOutdoors) {
-						// Split view-back re-attach out of the crossing frame when facing away from the door.
-						Note("deferring view-back attach a few frames for smooth crossing");
 					} else {
 						Portal::Manager::Update(0.0f);
 						if (exactArrival) {
@@ -1066,13 +1059,7 @@ namespace
 					Portal::Manager::EndHoldoff(3.0f);  // until they are done (EndOfFrameHook)
 				} else if (!purgeDeadline) {
 					auto* cell = a_player->GetParentCell();
-					if (Portal::Manager::SplitCrossingLoad() && facingForward) {
-						// Spread view-back re-attach a few frames after crossing so the threshold stays smooth.
-						const float delay = (cell && cell->IsInteriorCell()) ? 0.08f : 0.06f;
-						Portal::Manager::EndHoldoff(delay);
-					} else {
-						Portal::Manager::EndHoldoff(cell && cell->IsInteriorCell() && !Portal::Manager::MergeEnabled() ? 0.15f : 0.0f);
-					}
+					Portal::Manager::EndHoldoff(cell && cell->IsInteriorCell() && !Portal::Manager::MergeEnabled() ? 0.15f : 0.0f);
 				}
 				ResetClothPhysics();
 				Portal::ParticleTravel::Crossed(crossedBy);

@@ -1484,13 +1484,6 @@ namespace
 			}
 			Help("settings.walk_into_rooms_help");
 
-			bool splitLoad = Portal::Manager::SplitCrossingLoad();
-			if (ImGui::Checkbox(T::Label("settings.split_crossing"), &splitLoad)) {
-				Portal::Manager::SetSplitCrossingLoad(splitLoad);
-				Save(L"bSplitCrossingLoad", splitLoad ? 1 : 0);
-			}
-			Help("settings.split_crossing_help");
-
 			bool smoothLight = Portal::Manager::SmoothLightTransition();
 			if (ImGui::Checkbox(T::Label("settings.smooth_light"), &smoothLight)) {
 				Portal::Manager::SetSmoothLightTransition(smoothLight);
@@ -2088,11 +2081,7 @@ namespace
 		}
 		ImGui::SameLine();
 		if (ImGui::Button(T::Label("door.reset_all"))) {
-			for (const auto refId : Portal::Doors::HiddenObjects(key)) {
-				Portal::Manager::RestoreHiddenObjectNow(refId);
-			}
-			Portal::Doors::ResetAllForDoor(key, other);
-			Portal::Manager::ClearProtectedObjectsNow();
+			Portal::Manager::ResetDoor(key, other);
 			MarkUnsaved(key);
 		}
 		if (std::ranges::contains(unsavedDoors, key)) {

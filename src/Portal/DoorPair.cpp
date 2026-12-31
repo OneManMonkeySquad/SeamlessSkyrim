@@ -2340,6 +2340,11 @@ namespace Portal::Doors
 
 	bool IsClimbed(RE::TESObjectREFR* a_door)
 	{
+		// A cave mouth's marker is as flat as a trapdoor, whatever the cave is like: 299 of the 309 in
+		// Skyrim.esm and the DLCs were taken for one.
+		if (IsAutoCaveImpl(a_door)) {
+			return false;
+		}
 		const auto door = StatureOf(a_door);
 		// Lying in a floor or ceiling. The bounds also hold the box behind the panel, but in Skyrim.esm
 		// that leaves every trapdoor (WinterholdTrapdoor01: 96 x 96 x 33, NorShaftTrapDoor01: 510 x 510
@@ -2347,9 +2352,6 @@ namespace Portal::Doors
 		// it is deep.
 		if (door.high < 0.5f * door.narrow) {
 			return true;
-		}
-		if (IsAutoCaveImpl(a_door)) {
-			return false;
 		}
 		// A ladder. Its hatch may stand too steep to be told (Septimus Signus's outpost: 58 degrees) or
 		// be no hatch at all (the well of Fort Greenwall). Over the 1,695 paired doors of a load order

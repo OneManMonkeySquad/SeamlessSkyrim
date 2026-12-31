@@ -162,6 +162,8 @@ namespace Portal::Manager
 	// Immediately apply/restore hidden blocking objects for a portal key.
 	void                                      SyncHiddenObjects(RE::FormID a_key);
 	void                                      RestoreHiddenObjectNow(RE::FormID a_ref);
+	// Doors::ResetAllForDoor, and what was hidden or protected for the pair back at once.
+	void                                      ResetDoor(RE::FormID a_key, RE::FormID a_other);
 	// Immediately sync/clear protected occluding rock shapes for a portal key.
 	void                                      SyncProtectedObjects(RE::FormID a_key);
 	void                                      ClearProtectedObjectsNow();
@@ -189,9 +191,7 @@ namespace Portal::Manager
 	// Experimental: walk into rooms without switching cell on the threshold.
 	void               SetWalkIntoRooms(bool a_enabled);
 	[[nodiscard]] bool WalkIntoRooms();
-	// Stage 4: smooth crossing pacing, cave/door lighting & eye adaptation, cave ambient/wind audio.
-	void               SetSplitCrossingLoad(bool a_enabled);
-	[[nodiscard]] bool SplitCrossingLoad();
+	// Doorway lighting and eye adaptation, cave ambient and wind audio.
 	void               SetSmoothLightTransition(bool a_enabled);
 	[[nodiscard]] bool SmoothLightTransition();
 	void               SetSmoothCaveAudio(bool a_enabled);

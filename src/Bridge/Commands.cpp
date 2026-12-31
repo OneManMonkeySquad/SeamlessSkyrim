@@ -409,7 +409,7 @@ namespace
 			auto* base = a_ref->GetBaseObject()->As<RE::TESObjectDOOR>();
 			return a_ref->IsDisabled()                                      ? "disabled" :
 			       base->IsMarker()                                        ? "marker" :
-			       base->flags.any(RE::TESObjectDOOR::Flag::kAutomatic)    ? "automatic" :
+			       base->flags.any(RE::TESObjectDOOR::Flag::kAutomatic) && !Portal::Manager::SeamlessCaves() ? "automatic" :
 			       Portal::Doors::IsClimbed(a_ref)                         ? "climbed" :
 			       Portal::Doors::PortalOff(a_ref->GetFormID())            ? "switched off" :
 			       a_ref->IsActivationBlocked()                            ? "blocked by a script" :
@@ -1805,8 +1805,11 @@ namespace Bridge
 				 if (a.contains("stepExterior")) {
 					 Portal::RemoteCell::stepExterior = a.at("stepExterior").get<bool>();
 				 }
-				 if (a.contains("splitLoad")) {
-					 Portal::Manager::SetSplitCrossingLoad(a.at("splitLoad").get<bool>());
+				 if (a.contains("caves")) {
+					 Portal::Manager::SetSeamlessCaves(a.at("caves").get<bool>());
+				 }
+				 if (a.contains("exteriorGrid")) {
+					 Portal::Manager::SetExteriorGridRadius(a.at("exteriorGrid").get<int>());
 				 }
 				 if (a.contains("smoothLight")) {
 					 Portal::Manager::SetSmoothLightTransition(a.at("smoothLight").get<bool>());
@@ -2491,7 +2494,8 @@ namespace Bridge
 				 result["target"] = target ? std::format("{:08X}", target->GetFormID()) : "";
 				 return result;
 			 } } },
-			// Tests: the turn, shift, leaf shift and swapped hinge of the current door pair (as the in-game menu sets them).
+			// Tests: the turn, shift, leaf shift, swapped hinge, hidden objects and this side's own doorway
+			// shape of the current door pair, and the menu's Save and Reset all (into the doors file).
 			{ "door_correction", { [](const json& a) {
 				 const auto portal = Portal::Manager::CurrentPortal();
 				 auto*      source = portal ? RE::TESForm::LookupByID<RE::TESObjectREFR>(portal->sourceDoor) : nullptr;
@@ -2514,11 +2518,36 @@ namespace Bridge
 				 if (a.contains("swapped")) {
 					 Portal::Doors::SetHingeSwapped(key->GetFormID(), a.at("swapped").get<bool>());
 				 }
+				 if (a.contains("hide")) {
+					 Portal::Doors::AddHiddenObject(key->GetFormID(), ParseFormID(a.at("hide")));
+				 }
+				 if (a.contains("sideShape")) {
+					 Portal::Doors::SetSeparateSideWindow(source->GetFormID(), key->GetFormID(), true);
+					 auto window = Portal::Doors::SideWindow(source->GetFormID(), key->GetFormID());
+					 window.shape = static_cast<Portal::Doors::PortalShape>(a.at("sideShape").get<int>());
+					 Portal::Doors::SetSideWindow(source->GetFormID(), key->GetFormID(), window);
+				 }
+				 const auto other = (key == source ? linked : source)->GetFormID();
+				 if (a.value("reset", false)) {
+					 Portal::Manager::ResetDoor(key->GetFormID(), other);
+				 }
+				 if (a.value("save", false)) {
+					 Portal::Doors::SaveCorrection(key->GetFormID(), other);
+				 }
+				 json hidden = json::array();
+				 for (const auto id : Portal::Doors::HiddenObjects(key->GetFormID())) {
+					 hidden.push_back(std::format("{:08X}", id));
+				 }
+				 json shapes;
+				 for (const auto* side : { source, linked }) {
+					 shapes[std::format("{:08X}", side->GetFormID())] = { { "shape", static_cast<int>(Portal::Doors::SideWindow(side->GetFormID(), key->GetFormID()).shape) },
+						 { "own", Portal::Doors::HasSeparateSideWindow(side->GetFormID()) } };
+				 }
 				 const auto shift = Portal::Doors::Shift(key->GetFormID());
 				 const auto leaves = Portal::Doors::LeavesShifted(key->GetFormID());
 				 return json{ { "key", std::format("{:08X}", key->GetFormID()) }, { "turn", Portal::Doors::Correction(key->GetFormID()) },
 					 { "shift", { shift.x, shift.y, shift.z } }, { "leaves", { leaves.middle, leaves.further } }, { "swapped", Portal::Doors::HingeSwapped(key->GetFormID()) },
-					 { "floors", Portal::Doors::DescribeFloors(key->GetFormID()) } };
+					 { "hidden", hidden }, { "sides", shapes }, { "floors", Portal::Doors::DescribeFloors(key->GetFormID()) } };
 			 } } },
 			// Diagnostics: the sounds of merged spaces placed where the spaces are drawn.
 			{ "sounds", { [](const json&) { return Portal::SpaceSounds::Describe(); } } },
