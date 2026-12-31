@@ -7,18 +7,33 @@
 //
 // With n the door's normal pointing away from the camera's space:
 //   X = { P : P lies beyond the door plane (by a margin) and the line of sight from the camera
-//         to P passes through the doorway's rectangle }
-// X is convex: the door plane and the four planes through the camera and the doorway's edges.
+//         to P passes through the doorway's rectangle/convex polygon }
+// X is convex: the door plane and up to 7 planes through the camera and the doorway's edges.
 namespace Render::Doorway
 {
+	// Up to 7 edge planes (+ 1 door plane = 8 hardware SV_ClipDistance slots across two float4s).
+	inline constexpr int kMaxEdgePlanes = 7;
+	inline constexpr int kMaxPortalPlanes = 8;
+
 	struct Door
 	{
 		RE::NiPoint3 center;
-		RE::NiPoint3 normal;  // into the merged space, horizontal
+		RE::NiPoint3 normal;  // into the merged space
 		RE::NiPoint3 right;   // horizontal
+		RE::NiPoint3 up{ 0.0f, 0.0f, 1.0f };  // perpendicular to normal and right (tilts with framePitch)
 		float        halfWidth = 0.0f;
 		float        halfHeight = 0.0f;
 		bool         cameraMerged = false;
+		// Extra depth (game units) clipped only on the far (non-camera) space to slice protruding rocks.
+		float farClipExtra = 0.0f;
+		// 0 = standard rectangle; 3..7 = convex 2D polygon in (right, up) plane around center (CCW).
+		int   vertexCount = 0;
+		float polyU[kMaxEdgePlanes]{};
+		float polyV[kMaxEdgePlanes]{};
+		// Optional raw 7 control points for Freeform mode so the green overlay can label 1-7.
+		bool  hasControlPoints = false;
+		float ctrlU[kMaxEdgePlanes]{};
+		float ctrlV[kMaxEdgePlanes]{};
 
 		// The layout of Render::Backend::SetMergedDoor's array.
 		static Door From(const float* a_door)
@@ -32,7 +47,42 @@ namespace Render::Doorway
 			d.cameraMerged = a_door[11] > 0.5f;
 			return d;
 		}
+
+		void ToArray(float (&a_out)[12]) const
+		{
+			a_out[0] = center.x;
+			a_out[1] = center.y;
+			a_out[2] = center.z;
+			a_out[3] = normal.x;
+			a_out[4] = normal.y;
+			a_out[5] = normal.z;
+			a_out[6] = right.x;
+			a_out[7] = right.y;
+			a_out[8] = right.z;
+			a_out[9] = halfWidth;
+			a_out[10] = halfHeight;
+			a_out[11] = cameraMerged ? 1.0f : 0.0f;
+		}
 	};
+
+	// World-space polygon vertices (CCW looking into the portal along `normal`) for rendering & overlay.
+	inline void WorldPolygon(const Door& a_door, std::vector<RE::NiPoint3>& a_out)
+	{
+		a_out.clear();
+		const RE::NiPoint3 up = a_door.up;
+		if (a_door.vertexCount >= 3 && a_door.vertexCount <= kMaxEdgePlanes) {
+			a_out.reserve(static_cast<std::size_t>(a_door.vertexCount));
+			for (int i = 0; i < a_door.vertexCount; ++i) {
+				a_out.push_back(a_door.center + a_door.right * a_door.polyU[i] + up * a_door.polyV[i]);
+			}
+			return;
+		}
+		a_out.reserve(4);
+		a_out.push_back(a_door.center - a_door.right * a_door.halfWidth - up * a_door.halfHeight);
+		a_out.push_back(a_door.center + a_door.right * a_door.halfWidth - up * a_door.halfHeight);
+		a_out.push_back(a_door.center + a_door.right * a_door.halfWidth + up * a_door.halfHeight);
+		a_out.push_back(a_door.center - a_door.right * a_door.halfWidth + up * a_door.halfHeight);
+	}
 
 	// Within this of the door plane a pixel stays with the camera's space (the two spaces' door
 	// frames stand in the same place and would z-fight). The Community Shaders fork uses the same.
@@ -71,21 +121,50 @@ namespace Render::Doorway
 		return plane.At(a_center) >= 0.0 ? plane : plane.Flipped();
 	}
 
-	// X's five planes, seen from a_eye. False when X is empty: the camera isn't on its own
-	// space's side of the door plane, so no line of sight passes the doorway into the other space.
-	inline bool Planes(const Door& a_door, const RE::NiPoint3& a_eye, Plane (&a_out)[5])
+	// X's planes (1 door plane + 4..7 edge planes), seen from a_eye. Returns plane count, or 0
+	// when X is empty: the camera isn't on its own space's side of the door plane.
+	inline int Planes(const Door& a_door, const RE::NiPoint3& a_eye, Plane (&a_out)[kMaxPortalPlanes], float a_extraDepth = 0.0f)
 	{
 		const auto away = a_door.cameraMerged ? a_door.normal * -1.0f : a_door.normal;
 		if ((a_door.center - a_eye).Dot(away) <= 0.0f) {
-			return false;
+			return 0;
 		}
 		a_out[0] = Through(a_door.center, away);
-		a_out[0].d -= kMargin;
-		const RE::NiPoint3 up{ 0.0f, 0.0f, 1.0f };
+		a_out[0].d -= kMargin + std::max(0.0, static_cast<double>(a_extraDepth));
+		const RE::NiPoint3 up = a_door.up;
+		if (a_door.vertexCount >= 3 && a_door.vertexCount <= kMaxEdgePlanes) {
+			RE::NiPoint3 verts[kMaxEdgePlanes];
+			RE::NiPoint3 polyCenter{};
+			for (int i = 0; i < a_door.vertexCount; ++i) {
+				verts[i] = a_door.center + a_door.right * a_door.polyU[i] + up * a_door.polyV[i];
+				polyCenter += verts[i];
+			}
+			polyCenter = polyCenter / static_cast<float>(a_door.vertexCount);
+			for (int i = 0; i < a_door.vertexCount; ++i) {
+				const auto& p0 = verts[i];
+				const auto& p1 = verts[(i + 1) % a_door.vertexCount];
+				a_out[1 + i] = EdgePlane(a_eye, p0, p1 - p0, polyCenter);
+			}
+			return 1 + a_door.vertexCount;
+		}
 		a_out[1] = EdgePlane(a_eye, a_door.center + a_door.right * a_door.halfWidth, up, a_door.center);
 		a_out[2] = EdgePlane(a_eye, a_door.center - a_door.right * a_door.halfWidth, up, a_door.center);
 		a_out[3] = EdgePlane(a_eye, a_door.center + up * a_door.halfHeight, a_door.right, a_door.center);
 		a_out[4] = EdgePlane(a_eye, a_door.center - up * a_door.halfHeight, a_door.right, a_door.center);
+		return 5;
+	}
+
+	// Compatibility overload for 5-plane rectangular doorway callers (PortalRender stand-in mask).
+	inline bool Planes(const Door& a_door, const RE::NiPoint3& a_eye, Plane (&a_out)[5])
+	{
+		Plane     full[kMaxPortalPlanes];
+		const int count = Planes(a_door, a_eye, full, 0.0f);
+		if (count < 5) {
+			return false;
+		}
+		for (int i = 0; i < 5; ++i) {
+			a_out[i] = full[i];
+		}
 		return true;
 	}
 

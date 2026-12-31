@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Portal/PortalManager.h"
+#include "Render/DoorwayPlanes.h"
 
 // Geometry of a load door pair: where the doorway is and how space in front of the source door
 // maps to space in front of the linked door. Shared by the renderer (portal camera, quad) and the
@@ -75,10 +76,12 @@ namespace Portal::Doors
 	[[nodiscard]] RE::FormID CorrectionDoor(RE::FormID a_source, bool a_sourceOutdoors, RE::FormID a_linked, bool a_linkedOutdoors);
 	[[nodiscard]] float              Correction(RE::FormID a_door);
 	void                             SetCorrection(RE::FormID a_door, float a_degrees);
-	// Everything the menu sets for the pair (turn, shift, hinge and the switches) at once: the
-	// menu applies each live and keeps it only on "Save for this door", so trying a setting out
+	// Everything the menu sets for the pair (turn, shift, hinge, window, hidden objects and the switches)
+	// at once: the menu applies each live and keeps it only on "Save for this door", so trying a setting out
 	// doesn't change the file.
-	void                             SaveCorrection(RE::FormID a_door);
+	void                             SaveCorrection(RE::FormID a_door, RE::FormID a_sourceSide = 0);
+	// Removes all saved/live tuning for a door pair (restores built-in defaults).
+	void                             ResetAllForDoor(RE::FormID a_door, RE::FormID a_otherSide = 0);
 	// The inside moved against the outside, in the outdoor door's frame: x to the right (seen
 	// walking in), y further in, z up; in game units. Stored with the turn. Up, without a height of the
 	// pair's own (0), as far as makes the floors meet (MeetFloors).
@@ -96,6 +99,82 @@ namespace Portal::Doors
 	// The doorway's middle on the floor of a_door's side if the pair's floors were made to meet, else
 	// the panel's middle: the point that stays when a side is drawn larger.
 	[[nodiscard]] RE::NiPoint3 Pivot(RE::TESObjectREFR* a_door, RE::TESObjectREFR* a_linked);
+
+	// Per-portal window frame, shape polygon, and far-side rock clipping (Native renderer).
+	enum class PortalShape : int
+	{
+		kRectangle = 0,
+		kArch = 1,
+		kOval = 2,
+		kCustom = 3,
+		kFreeform = 4  // 7 freely movable vertices (auto-convex-hulled)
+	};
+
+	struct WindowTune
+	{
+		float       frameX = 0.0f;       // sideways in frame (-500..500)
+		float       frameY = 0.0f;       // deeper/closer in frame (-800..800)
+		float       frameZ = 0.0f;       // up/down (-400..400)
+		float       frameYaw = 0.0f;     // degrees (-60..60)
+		float       framePitch = 0.0f;   // forward/backward tilt degrees (-60..60)
+		float       leftDelta = 0.0f;    // edge expansion (-250..400)
+		float       rightDelta = 0.0f;
+		float       topDelta = 0.0f;
+		float       bottomDelta = 0.0f;
+		PortalShape shape = PortalShape::kRectangle;
+		float       topLeftCut = 0.0f;     // 0..0.95
+		float       topRightCut = 0.0f;    // 0..0.95
+		float       bottomLeftCut = 0.0f;  // 0..0.95
+		float       bottomRightCut = 0.0f; // 0..0.95
+		float       farClipExtra = 0.0f;   // 0..400 (slices blocking exterior rocks)
+		bool        freeformInit = false;
+		float       ptU[7]{};              // normalized [-1.8..+1.8] relative to halfWidth
+		float       ptV[7]{};              // normalized [-1.8..+1.8] relative to halfHeight
+
+		[[nodiscard]] bool IsDefault() const
+		{
+			return frameX == 0.0f && frameY == 0.0f && frameZ == 0.0f && frameYaw == 0.0f && framePitch == 0.0f &&
+			       leftDelta == 0.0f && rightDelta == 0.0f && topDelta == 0.0f && bottomDelta == 0.0f &&
+			       shape == PortalShape::kRectangle && topLeftCut == 0.0f && topRightCut == 0.0f &&
+			       bottomLeftCut == 0.0f && bottomRightCut == 0.0f && farClipExtra == 0.0f && !freeformInit;
+		}
+	};
+
+	// Seed the 7 freeform control points from a preset: 0=oval/circle, 1=arch, 2=rectangle/octagon.
+	void                                  SeedFreeformPoints(WindowTune& a_tune, int a_preset);
+	[[nodiscard]] WindowTune              Window(RE::FormID a_door);
+	void                                  SetWindow(RE::FormID a_door, const WindowTune& a_tune);
+	// Per-side overrides so outside & inside of the same cave can have completely different shapes.
+	[[nodiscard]] bool                    HasSeparateSideWindow(RE::FormID a_source);
+	[[nodiscard]] WindowTune              SideWindow(RE::FormID a_source, RE::FormID a_key);
+	void                                  SetSeparateSideWindow(RE::FormID a_source, RE::FormID a_key, bool a_separate);
+	void                                  SetSideWindow(RE::FormID a_source, RE::FormID a_key, const WindowTune& a_tune);
+	// Returns the opposite side's window mirrored onto the current side (for 1-click Copy from other side).
+	[[nodiscard]] WindowTune              MirroredOtherSideWindow(RE::FormID a_otherSource, RE::FormID a_key);
+	// Build the final world-space doorway shape (polygon + frame shifts + far-side clip margin).
+	[[nodiscard]] ::Render::Doorway::Door BuildDoorwayShape(const Mapping& a_mapping, RE::FormID a_source, RE::FormID a_key, bool a_shut, bool a_cameraInside);
+
+	// Per-portal hidden blocking objects (rocks/plugs hidden while this portal is active).
+	[[nodiscard]] std::vector<RE::FormID> HiddenObjects(RE::FormID a_door);
+	void                                  AddHiddenObject(RE::FormID a_door, RE::FormID a_ref);
+	void                                  RemoveHiddenObject(RE::FormID a_door, RE::FormID a_ref);
+	void                                  ClearHiddenObjects(RE::FormID a_door);
+
+	// Per-portal protected occluding objects (rocks/arches left uncut so they naturally occlude the portal).
+	[[nodiscard]] std::vector<RE::FormID> ProtectedObjects(RE::FormID a_door);
+	void                                  AddProtectedObject(RE::FormID a_door, RE::FormID a_ref);
+	void                                  RemoveProtectedObject(RE::FormID a_door, RE::FormID a_ref);
+	void                                  ClearProtectedObjects(RE::FormID a_door);
+
+	// Open cave (AutoLoadDoor) global auto-fit settings.
+	[[nodiscard]] bool  IsAutoCave(RE::TESObjectREFR* a_door);
+	void                SetCaveInsetPercent(float a_percent);
+	[[nodiscard]] float CaveInsetPercent();
+	void                SetCaveWidthScale(float a_scale);
+	[[nodiscard]] float CaveWidthScale();
+	void                SetCaveHeightScale(float a_scale);
+	[[nodiscard]] float CaveHeightScale();
+	void                InvalidateAutoCaves();
 
 	// How far the pair's door leaves turn, fully open (the menu, stored with the correction): less
 	// where the wall beside the doorway is closer than a leaf is wide, or the leaf ends up in it.

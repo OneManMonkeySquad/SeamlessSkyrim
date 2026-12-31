@@ -1,14 +1,19 @@
 {
   "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg/master/scripts/vcpkg.schema.json",
   "name": "seamless-skyrim",
-  "version-semver": "0.1.1",
+  "version-semver": "0.21.5",
   "dependencies": [
     "directxmath",
     "directxtk",
     "fmt",
     "nlohmann-json",
     "rapidcsv",
-    "spdlog",
+    {
+      "name": "spdlog",
+      "features": [
+        "wchar"
+      ]
+    },
     "xbyak"
   ]
 }

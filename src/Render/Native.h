@@ -14,6 +14,7 @@ namespace Render::Native
 
 	// NativeMask.cpp: the doorway mask and the portal pass's far-door clip.
 	void SetDoor(const float* a_door);
+	void SetDoorShape(const Render::Doorway::Door* a_door);
 	void SetGatePassage(float a_depth);
 	void SetPortalClip(const float* a_plane);
 	void SetPortalPass(bool a_active);

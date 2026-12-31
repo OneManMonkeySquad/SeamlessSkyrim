@@ -431,6 +431,26 @@ namespace Render::Backend
 		}
 	}
 
+	void SetMergedDoorShape(int a_room, const Render::Doorway::Door* a_door)
+	{
+		if (a_room < 0 || a_room >= MergedRooms()) {
+			return;
+		}
+		if (kind == Kind::kNative) {
+			if (a_room == 0) {
+				Render::Native::SetDoorShape(a_door);
+			}
+			return;
+		}
+		if (!a_door) {
+			SetMergedDoor(a_room, nullptr);
+			return;
+		}
+		float arr[12]{};
+		a_door->ToArray(arr);
+		SetMergedDoor(a_room, arr);
+	}
+
 	void SetMergedLighting(int a_room, const float* a_lighting, float a_sunScale)
 	{
 		if (a_room < 0 || a_room >= MergedRooms()) {

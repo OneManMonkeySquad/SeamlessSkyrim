@@ -22,7 +22,7 @@ namespace
 	std::vector<RE::FormID> actorUses;  // under actorUsesLock
 
 	std::mutex              openLock;
-	std::vector<RE::FormID> open;  // under openLock
+	std::vector<RE::FormID> openDoors;  // under openLock
 
 	// Someone standing this close to a door (horizontally, at about its height) is in its doorway.
 	constexpr float kDoorwayReach = 130.0f;
@@ -179,19 +179,19 @@ namespace Portal::DoorUse
 	void PublishOpen(std::vector<RE::FormID> a_doors)
 	{
 		std::scoped_lock lock(openLock);
-		open = std::move(a_doors);
+		openDoors = std::move(a_doors);
 	}
 
 	bool StandsOpen(RE::FormID a_door)
 	{
 		std::scoped_lock lock(openLock);
-		return std::ranges::find(open, a_door) != open.end();
+		return std::ranges::find(openDoors, a_door) != openDoors.end();
 	}
 
 	std::vector<RE::FormID> OpenDoors()
 	{
 		std::scoped_lock lock(openLock);
-		return open;
+		return openDoors;
 	}
 
 	void Clear()

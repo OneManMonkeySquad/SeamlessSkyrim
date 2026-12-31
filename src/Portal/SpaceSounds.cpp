@@ -28,10 +28,16 @@ namespace Portal::SpaceSounds
 		// air, a river was as loud at the far end of the house as at its door.
 		constexpr float kFullWithin = 100.0f;
 		constexpr float kSilentBeyond = 1000.0f;
+		// Open caves carry outdoor ambient sound deeper inside with a gentler falloff.
+		constexpr float kCaveFullWithin = 140.0f;
+		constexpr float kCaveSilentBeyond = 1550.0f;
 
 		float Loudness(const Manager::MergedSpace& a_space)
 		{
-			const float fade = std::clamp((kSilentBeyond - a_space.away) / (kSilentBeyond - kFullWithin), 0.0f, 1.0f);
+			const bool  cave = Manager::SmoothCaveAudio() && a_space.isCave;
+			const float nearDist = cave ? kCaveFullWithin : kFullWithin;
+			const float farDist = cave ? kCaveSilentBeyond : kSilentBeyond;
+			const float fade = std::clamp((farDist - a_space.away) / (farDist - nearDist), 0.0f, 1.0f);
 			return a_space.open * fade * fade;
 		}
 
@@ -87,6 +93,13 @@ namespace Portal::SpaceSounds
 				const bool own = cell && here && (cell == here || (!cell->IsInteriorCell() && !here->IsInteriorCell() && cell->GetRuntimeData().worldSpace == here->GetRuntimeData().worldSpace));
 				if (own) {
 					sound->SetPosition(ref->GetPosition());
+					if (Manager::SmoothCaveAudio() && a_placed.volume >= 0.0f && a_placed.volume < 0.98f && a_delta > 0.0f) {
+						a_placed.volume = std::min(1.0f, a_placed.volume + std::clamp(a_delta, 0.0f, 0.1f) * 2.8f);
+						sound->SetVolume(a_placed.volume);
+						if (a_placed.volume < 0.995f) {
+							return false;
+						}
+					}
 					sound->SetVolume(1.0f);
 					return true;
 				}
@@ -102,9 +115,20 @@ namespace Portal::SpaceSounds
 				sound->SetPosition(at);
 				a_placed.at = at;
 			}
-			if (const float volume = Loudness(*space); volume != a_placed.volume) {
-				sound->SetVolume(volume);
-				a_placed.volume = volume;
+			const float target = Loudness(*space);
+			if (Manager::SmoothCaveAudio() && a_placed.volume >= 0.0f && a_delta > 0.0f) {
+				const float alpha = 1.0f - std::exp(-std::clamp(a_delta, 0.0f, 0.1f) * 6.0f);
+				float       nextVol = a_placed.volume + (target - a_placed.volume) * alpha;
+				if (std::abs(nextVol - target) < 0.005f) {
+					nextVol = target;
+				}
+				if (std::abs(nextVol - a_placed.volume) > 0.002f) {
+					sound->SetVolume(nextVol);
+					a_placed.volume = nextVol;
+				}
+			} else if (target != a_placed.volume) {
+				sound->SetVolume(target);
+				a_placed.volume = target;
 			}
 			return false;
 		});

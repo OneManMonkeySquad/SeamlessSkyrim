@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 
 project(
 	SeamlessSkyrim
-	VERSION 0.21.0
+	VERSION 0.21.5
 	LANGUAGES CXX
 )
 
@@ -19,10 +19,11 @@ set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
 # Render and cell hooks will need hand-written trampolines.
 set(SKSE_SUPPORT_XBYAK ON CACHE BOOL "" FORCE)
 
-add_subdirectory(extern/CommonLibSSE-NG EXCLUDE_FROM_ALL)
+set(COMMONLIBSSE_NG_DIR "${CMAKE_SOURCE_DIR}/extern/CommonLibSSE-NG" CACHE PATH "Path to CommonLibSSE-NG")
+add_subdirectory("${COMMONLIBSSE_NG_DIR}" CommonLibSSE-NG EXCLUDE_FROM_ALL)
 
 set(SKYRIM_PLUGINS_DIR
-	"E:/SteamLibrary/steamapps/common/Skyrim Special Edition/Data/SKSE/Plugins"
+	""
 	CACHE PATH "Where the post-build step copies the DLL and PDB. Empty disables the copy.")
 
 file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS src/*.cpp src/*.h)
