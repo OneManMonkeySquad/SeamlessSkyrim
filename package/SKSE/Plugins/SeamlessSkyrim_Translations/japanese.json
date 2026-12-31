@@ -199,8 +199,6 @@
   "mouse_ed.toast_unprotected": "保護を解除しました: {}",
   "mouse_ed.toast_hidden": "隠しました: {}",
   "mouse_ed.toast_reset": "ポータルの窓を既定に戻しました",
-  "settings.smooth_light": "光と露出をなめらかに切り替え",
-  "settings.smooth_light_help": "洞窟の入口や戸口で明るさがよりゆるやかに変わり、外へ出たときも急に光らず、目が徐々に慣れます。",
   "settings.smooth_cave_audio": "洞窟の環境音と風の音をなめらかに",
   "settings.smooth_cave_audio_help": "開いた洞窟の中で、入口からの距離に応じて外の雨・風・環境音が聞こえ、音量はなめらかに変わります。",
   "mouse_ed.close_menu_hint": "この編集画面の後ろのメニューを閉じるには、Escを1回押してください。",

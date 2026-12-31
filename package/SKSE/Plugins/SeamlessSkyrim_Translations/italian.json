@@ -199,8 +199,6 @@
   "mouse_ed.toast_unprotected": "Non più protetto: {}",
   "mouse_ed.toast_hidden": "Nascosto: {}",
   "mouse_ed.toast_reset": "Finestra del portale ripristinata.",
-  "settings.smooth_light": "Transizione graduale di luce ed esposizione",
-  "settings.smooth_light_help": "La luminosità cambia in modo più graduale agli ingressi delle grotte e nei vani, e gli occhi si abituano poco a poco all'esterno invece di un lampo improvviso.",
   "settings.smooth_cave_audio": "Ambiente e vento graduali nelle grotte",
   "settings.smooth_cave_audio_help": "Pioggia, vento e suoni di fuori si sentono nelle grotte aperte in base alla distanza dall'ingresso, con il volume che cambia gradualmente.",
   "mouse_ed.close_menu_hint": "Premi Esc una volta per chiudere il menu dietro questo editor.",

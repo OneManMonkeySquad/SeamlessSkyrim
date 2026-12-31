@@ -191,9 +191,7 @@ namespace Portal::Manager
 	// Experimental: walk into rooms without switching cell on the threshold.
 	void               SetWalkIntoRooms(bool a_enabled);
 	[[nodiscard]] bool WalkIntoRooms();
-	// Doorway lighting and eye adaptation, cave ambient and wind audio.
-	void               SetSmoothLightTransition(bool a_enabled);
-	[[nodiscard]] bool SmoothLightTransition();
+	// Cave ambient and wind audio.
 	void               SetSmoothCaveAudio(bool a_enabled);
 	[[nodiscard]] bool SmoothCaveAudio();
 	// The remote cells are merged into the world scene right now.

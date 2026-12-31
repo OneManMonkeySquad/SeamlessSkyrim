@@ -199,8 +199,6 @@
   "mouse_ed.toast_unprotected": "Sin protección: {}",
   "mouse_ed.toast_hidden": "Oculto: {}",
   "mouse_ed.toast_reset": "Ventana del portal restablecida.",
-  "settings.smooth_light": "Transición suave de luz y exposición",
-  "settings.smooth_light_help": "El brillo cambia de forma más gradual en las entradas de cuevas y en los vanos, y la vista se adapta poco a poco al exterior en lugar de un destello repentino.",
   "settings.smooth_cave_audio": "Ambiente y viento suaves en cuevas",
   "settings.smooth_cave_audio_help": "La lluvia, el viento y los sonidos de fuera se oyen en las cuevas abiertas según la distancia a la entrada, y su volumen cambia con suavidad.",
   "mouse_ed.close_menu_hint": "Pulsa Esc una vez para cerrar el menú que hay detrás de este editor.",

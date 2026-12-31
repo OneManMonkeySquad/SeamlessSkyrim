@@ -199,8 +199,6 @@
   "mouse_ed.toast_unprotected": "Unprotected: {}",
   "mouse_ed.toast_hidden": "Hidden: {}",
   "mouse_ed.toast_reset": "Portal window reset to default.",
-  "settings.smooth_light": "Smooth light and exposure blending",
-  "settings.smooth_light_help": "Wider, smoother brightness transition across cave mouths and doorways, plus gentle eye adaptation instead of a sudden flash when stepping outdoors.",
   "settings.smooth_cave_audio": "Smooth cave ambient and wind audio",
   "settings.smooth_cave_audio_help": "Carries outdoor rain, wind, and ambient sounds gently into open caves by real distance from the cave mouth, with smooth volume fading.",
   "mouse_ed.close_menu_hint": "Press Esc once to hide the mod menu behind this editor.",

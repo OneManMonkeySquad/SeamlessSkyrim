@@ -199,8 +199,6 @@
   "mouse_ed.toast_unprotected": "已取消保护：{}",
   "mouse_ed.toast_hidden": "已隐藏：{}",
   "mouse_ed.toast_reset": "传送门窗口已恢复默认。",
-  "settings.smooth_light": "平滑的光线与曝光过渡",
-  "settings.smooth_light_help": "洞口和门洞处的亮度变化更长、更柔和，走到室外时眼睛会逐渐适应，而不是突然闪亮。",
   "settings.smooth_cave_audio": "平滑的洞穴环境声与风声",
   "settings.smooth_cave_audio_help": "在开放的洞穴中，会根据与洞口的距离听到外面的雨声、风声和环境声，音量平滑变化。",
   "mouse_ed.close_menu_hint": "按一次 Esc 可关闭此编辑器后面的菜单。",

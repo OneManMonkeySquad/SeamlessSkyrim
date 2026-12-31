@@ -9,7 +9,7 @@
 - Cave mouths without a door can be walked through without the fade to mist (experimental, off; switch
   it on in the in-game menu).
 - More of the outdoors can be loaded behind a door, up to 7 x 7 cells instead of 3 x 3 (in-game menu).
-- Brightness changes gradually at the step through a doorway (can be switched off in the in-game menu).
+- Brightness changes gradually at the step through a doorway.
 - The language of the in-game menu can be picked from a list at the top of its pages.
 - No crash in the Ragged Flagon as the quest "Loud and Clear" begins.
 

@@ -199,8 +199,6 @@
   "mouse_ed.toast_unprotected": "Plus protégé : {}",
   "mouse_ed.toast_hidden": "Masqué : {}",
   "mouse_ed.toast_reset": "Fenêtre du portail réinitialisée.",
-  "settings.smooth_light": "Transition douce de la lumière et de l'exposition",
-  "settings.smooth_light_help": "La luminosité change plus progressivement aux entrées de grottes et aux portes, et les yeux s'habituent peu à peu au dehors au lieu d'un éclair soudain.",
   "settings.smooth_cave_audio": "Ambiance et vent adoucis dans les grottes",
   "settings.smooth_cave_audio_help": "La pluie, le vent et les bruits du dehors s'entendent dans les grottes ouvertes selon la distance à l'entrée, et leur volume change en douceur.",
   "mouse_ed.close_menu_hint": "Appuyez une fois sur Échap pour fermer le menu derrière cet éditeur.",

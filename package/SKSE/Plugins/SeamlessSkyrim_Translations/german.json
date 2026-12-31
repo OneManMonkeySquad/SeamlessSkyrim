@@ -199,8 +199,6 @@
   "mouse_ed.toast_unprotected": "Schutz aufgehoben: {}",
   "mouse_ed.toast_hidden": "Ausgeblendet: {}",
   "mouse_ed.toast_reset": "Portalfenster auf Standard zurückgesetzt.",
-  "settings.smooth_light": "Sanfter Übergang von Licht und Helligkeit",
-  "settings.smooth_light_help": "Ein längerer, weicherer Helligkeitswechsel an Höhleneingängen und Türen, und die Augen gewöhnen sich allmählich ans Freie, statt dass es plötzlich aufblitzt.",
   "settings.smooth_cave_audio": "Sanfte Umgebungs- und Windgeräusche an Höhlen",
   "settings.smooth_cave_audio_help": "Regen, Wind und Geräusche von draußen sind in offenen Höhlen zu hören, je nach Entfernung zum Eingang, und werden allmählich lauter und leiser.",
   "mouse_ed.close_menu_hint": "Drücke einmal Esc, um das Mod-Menü hinter diesem Editor zu schließen.",

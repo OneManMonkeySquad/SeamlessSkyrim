@@ -199,8 +199,6 @@
   "mouse_ed.toast_unprotected": "Już niechronione: {}",
   "mouse_ed.toast_hidden": "Ukryte: {}",
   "mouse_ed.toast_reset": "Przywrócono domyślne okno portalu.",
-  "settings.smooth_light": "Płynna zmiana światła i ekspozycji",
-  "settings.smooth_light_help": "Jasność zmienia się łagodniej przy wejściach do jaskiń i w przejściach, a oczy stopniowo przyzwyczajają się do światła na zewnątrz zamiast nagłego błysku.",
   "settings.smooth_cave_audio": "Płynne odgłosy otoczenia i wiatru w jaskiniach",
   "settings.smooth_cave_audio_help": "Deszcz, wiatr i odgłosy z zewnątrz słychać w otwartych jaskiniach zależnie od odległości od wejścia, a ich głośność zmienia się łagodnie.",
   "mouse_ed.close_menu_hint": "Naciśnij raz Esc, aby zamknąć menu za tym edytorem.",

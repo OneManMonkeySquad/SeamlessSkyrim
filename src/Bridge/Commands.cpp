@@ -1811,9 +1811,6 @@ namespace Bridge
 				 if (a.contains("exteriorGrid")) {
 					 Portal::Manager::SetExteriorGridRadius(a.at("exteriorGrid").get<int>());
 				 }
-				 if (a.contains("smoothLight")) {
-					 Portal::Manager::SetSmoothLightTransition(a.at("smoothLight").get<bool>());
-				 }
 				 if (a.contains("streetEye")) {
 					 Portal::Manager::SetStreetEye(a.at("streetEye").get<bool>());
 				 }

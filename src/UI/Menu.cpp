@@ -1484,13 +1484,6 @@ namespace
 			}
 			Help("settings.walk_into_rooms_help");
 
-			bool smoothLight = Portal::Manager::SmoothLightTransition();
-			if (ImGui::Checkbox(T::Label("settings.smooth_light"), &smoothLight)) {
-				Portal::Manager::SetSmoothLightTransition(smoothLight);
-				Save(L"bSmoothLightTransition", smoothLight ? 1 : 0);
-			}
-			Help("settings.smooth_light_help");
-
 			bool smoothAudio = Portal::Manager::SmoothCaveAudio();
 			if (ImGui::Checkbox(T::Label("settings.smooth_cave_audio"), &smoothAudio)) {
 				Portal::Manager::SetSmoothCaveAudio(smoothAudio);

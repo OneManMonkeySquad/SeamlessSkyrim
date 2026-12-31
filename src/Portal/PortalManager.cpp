@@ -345,7 +345,6 @@ namespace
 	bool                                   verboseLog = false;  // [Portals] bVerboseLog
 	int                                    exteriorGridRadius = 1;  // [Portals] iExteriorGridRadius (1=3x3, 2=5x5, 3=7x7)
 	bool                                   skipFallbackPictures = false;  // [Portals] bSkipFallbackPictures
-	bool                                   smoothLightTransition = true;  // [Portals] bSmoothLightTransition
 	bool                                   smoothCaveAudio = true;        // [Portals] bSmoothCaveAudio
 	float                                  smoothToneT = -1.0f;
 	RE::FormID                             smoothToneDoor = 0;
@@ -2552,36 +2551,30 @@ namespace
 		}
 		const auto* indoors = inside ? hereData : CellImageSpace(a_behindDoor);
 		const auto* outdoorsData = OutdoorImageSpace();
-		const float kFrom = smoothLightTransition ? (a_isCave ? -260.0f : -180.0f) : -150.0f;
-		const float kTo = smoothLightTransition ? (a_isCave ? 260.0f : 150.0f) : 120.0f;
+		const float kFrom = a_isCave ? -260.0f : -180.0f;
+		const float kTo = a_isCave ? 260.0f : 150.0f;
 		float       t = std::clamp((a_interiorDepth - kFrom) / (kTo - kFrom), 0.0f, 1.0f);
 		t = t * t * (3.0f - 2.0f * t);
 		t = inside ? 1.0f - (1.0f - t) * a_inDoorway : t * a_inDoorway;
-		if (smoothLightTransition) {
-			if (a_delta > 0.0f && smoothToneT >= 0.0f && smoothToneDoor == a_portalKey) {
-				const float alpha = 1.0f - std::exp(-std::clamp(a_delta, 0.0f, 0.1f) * 6.5f);
-				smoothToneT += (t - smoothToneT) * alpha;
-				if (smoothToneT < 0.002f) {
-					smoothToneT = 0.0f;
-				} else if (smoothToneT > 0.998f) {
-					smoothToneT = 1.0f;
-				}
-				t = smoothToneT;
-			} else {
-				smoothToneT = t;
-				smoothToneDoor = a_portalKey;
+		if (a_delta > 0.0f && smoothToneT >= 0.0f && smoothToneDoor == a_portalKey) {
+			const float alpha = 1.0f - std::exp(-std::clamp(a_delta, 0.0f, 0.1f) * 6.5f);
+			smoothToneT += (t - smoothToneT) * alpha;
+			if (smoothToneT < 0.002f) {
+				smoothToneT = 0.0f;
+			} else if (smoothToneT > 0.998f) {
+				smoothToneT = 1.0f;
 			}
+			t = smoothToneT;
 		} else {
 			smoothToneT = t;
 			smoothToneDoor = a_portalKey;
 		}
 		// The eye adaptation walked out with was the room's: the street came in far too bright and
 		// took seconds to settle. A load door starts it afresh behind its loading screen; here it is
-		// let catch up with the street in the first frames outdoors: at once (1000 times the frame
-		// time: past 1, the shader's step is the whole way), or within ~0.5 s with the smooth transition.
-		const int   adaptFrames = smoothLightTransition ? 35 : 15;
-		const bool  snapAdapt = !inside && framesOutdoors <= adaptFrames;
-		const float snapSpeed = smoothLightTransition ? 6.5f : 1000.0f;
+		// let catch up with the street in the first frames outdoors, within ~0.5 s.
+		constexpr int   kAdaptFrames = 35;
+		constexpr float kAdaptSpeed = 6.5f;
+		const bool      snapAdapt = !inside && framesOutdoors <= kAdaptFrames;
 		if (!indoors || !outdoorsData || (inside ? t >= 1.0f : t <= 0.0f)) {
 			if (snapAdapt && (outdoorsData || ours || runtime.currentBaseData)) {
 				if (outdoorsData) {
@@ -2589,7 +2582,7 @@ namespace
 				} else if (!ours) {
 					toneBlend = *runtime.currentBaseData;
 				}
-				toneBlend.hdr.eyeAdaptSpeed = smoothLightTransition ? std::max(toneBlend.hdr.eyeAdaptSpeed, snapSpeed) : snapSpeed;
+				toneBlend.hdr.eyeAdaptSpeed = std::max(toneBlend.hdr.eyeAdaptSpeed, kAdaptSpeed);
 				toneOn = true;
 				return;
 			}
@@ -2613,7 +2606,7 @@ namespace
 			blend[i] = mix(outdoors[i], in[i]);
 		}
 		if (snapAdapt) {
-			toneBlend.hdr.eyeAdaptSpeed = smoothLightTransition ? std::max(toneBlend.hdr.eyeAdaptSpeed, snapSpeed) : snapSpeed;
+			toneBlend.hdr.eyeAdaptSpeed = std::max(toneBlend.hdr.eyeAdaptSpeed, kAdaptSpeed);
 		}
 		toneOn = true;
 	}
@@ -3748,7 +3741,6 @@ namespace Portal::Manager
 		Portal::DoorUse::SetForce(static_cast<Portal::DoorUse::Force>(std::clamp(static_cast<int>(::GetPrivateProfileIntW(L"Portals", L"iForceDoors", 0, ini.c_str())), 0, 2)));
 		Portal::Snapshot::SetPictureHeight(static_cast<int>(::GetPrivateProfileIntW(L"Portals", L"iDoorwayPictureHeight", 128, ini.c_str())));
 		walkIntoRooms = ::GetPrivateProfileIntW(L"Portals", L"bWalkIntoRooms", 0, ini.c_str()) != 0;
-		smoothLightTransition = ::GetPrivateProfileIntW(L"Portals", L"bSmoothLightTransition", 1, ini.c_str()) != 0;
 		smoothCaveAudio = ::GetPrivateProfileIntW(L"Portals", L"bSmoothCaveAudio", 1, ini.c_str()) != 0;
 		mergeOutdoors = ::GetPrivateProfileIntW(L"Portals", L"bMergeOutdoors", 1, ini.c_str()) != 0;
 		mergeInteriors = ::GetPrivateProfileIntW(L"Portals", L"bMergeInteriors", 1, ini.c_str()) != 0;
@@ -5353,17 +5345,6 @@ namespace Portal::Manager
 		logger::info("portal: walk into rooms (smart deferred switch) {}", a_enabled ? "on" : "off");
 	}
 	bool WalkIntoRooms() { return walkIntoRooms; }
-
-	void SetSmoothLightTransition(bool a_enabled)
-	{
-		smoothLightTransition = a_enabled;
-		if (!a_enabled) {
-			smoothToneT = -1.0f;
-			smoothToneDoor = 0;
-		}
-		logger::info("portal: smooth light transition {}", a_enabled ? "on" : "off");
-	}
-	bool SmoothLightTransition() { return smoothLightTransition; }
 
 	void SetSmoothCaveAudio(bool a_enabled)
 	{

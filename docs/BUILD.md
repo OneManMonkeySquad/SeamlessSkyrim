@@ -446,8 +446,10 @@ Diagnostics:
   interior is detached and attached again at each crossing. `{moveBodies: true}`: the move of a
   street or room updates its people's bone bodies as before. `{skipAttached: false}`: on the first
   walk out after a load the grid attaches the street's cells a second time, as before.
-  `{smoothLight: false}`, `{caves: true}`, `{exteriorGrid: 2}`: `bSmoothLightTransition`,
-  `bSeamlessCaves`, `iExteriorGridRadius` for the session.
+  `{caves: true}`, `{exteriorGrid: 2}`: `bSeamlessCaves`, `iExteriorGridRadius` for the session.
+- Read from the ini but not listed in the shipped one, for finding bugs: `[Portals] bMergeOutdoors`,
+  `bMergeInteriors`, `bMergeGates` (1; 0 = by the portal pass) and `iMergedCull` (2 = shape by shape,
+  1 = the whole room or nothing, 0 = no culling).
 - The first walk out after a load: alternate a switch between reloads of the save in one session
   (load, wait 14 s for the street and its prewarm, walk out). A fresh launch reads more from disk
   and varies by tens of ms from run to run.
