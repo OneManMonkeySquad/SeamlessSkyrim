@@ -122,7 +122,8 @@ namespace Render::Doorway
 	}
 
 	// X's planes (1 door plane + 4..7 edge planes), seen from a_eye. Returns plane count, or 0
-	// when X is empty: the camera isn't on its own space's side of the door plane.
+	// when X is empty: the camera isn't on its own space's side of the door plane, so no line of sight
+	// passes the doorway into the other space.
 	inline int Planes(const Door& a_door, const RE::NiPoint3& a_eye, Plane (&a_out)[kMaxPortalPlanes], float a_extraDepth = 0.0f)
 	{
 		const auto away = a_door.cameraMerged ? a_door.normal * -1.0f : a_door.normal;

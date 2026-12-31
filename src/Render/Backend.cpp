@@ -431,6 +431,11 @@ namespace Render::Backend
 		}
 	}
 
+	bool ShapesDoorways()
+	{
+		return kind == Kind::kNative;
+	}
+
 	void SetMergedDoorShape(int a_room, const Render::Doorway::Door* a_door)
 	{
 		if (a_room < 0 || a_room >= MergedRooms()) {

@@ -24,6 +24,8 @@ goes into `issues/<name>.md`, linked from the line.
 
 ## Picture and light
 
+- A shut door with a window in it shows an empty blue background through the glass (Redoran's Retreat, told by a contributor): the doorway is masked from behind the panel while shut. Not masked, the room was drawn through the house's walls once the door opened
+- Doorway shapes other than a rectangle, tilt and the cut behind the doorway do nothing with Community Shaders: its shaders know an upright rectangle only (RENDER-BACKENDS.md)
 - Whiterun's jail, its door (0005815F) opened from inside with Whiterun not yet visited since the game started, coming from Dragon Bridge: a slab of coarse ground lies across the view and into the doorway (3 of 3, also with the build of 2026-12-27). Gone at the next visit (3 of 3)
 - Pinewatch's doorway showed the sky and distant trees instead of the front room (merged, healthy), the game launched with `SeamlessTestPinewatchDoor`; the mage spawned inside was drawn on the sky. Loaded again in the same game, the room was there. Seen once
 - Fort Greymoor's back entrance (00051452): from outside, sky shows between the wooden slats round the hole
@@ -118,6 +120,9 @@ goes into `issues/<name>.md`, linked from the line.
 
 ## Built or read off, not run
 
+- Open cave mouths (`bSeamlessCaves`, off), 5 x 5 and 7 x 7 cells behind a door (`iExteriorGridRadius`, 1), the mouse editor, protected and hidden objects, walking into rooms with one switch (`bWalkIntoRooms`, off): from a contributor (2026-12-31), not run here
+- The smooth light at a doorway (`bSmoothLightTransition`, on) lets the eyes adapt over ~0.5 s where they did at once, against a street far too bright on walking out: not compared
+- The street behind a player walking on is attached a few frames after the crossing (`bSplitCrossingLoad`, on), not in its frame: turning round at once not looked at
 - Rooms read ahead: the longer buffer (`GrowBuffer`) and the frame's jobs not waiting for a room being read (`HangHook`, `FinishHook`) run on AE 1.7.104 only; the other versions' call sites checked in their dumped images
 - Enemies through doorways (`Sight`, `Ranged`, the beam's pick): on SE 1.5.97, AE 1.6.353 and 1.6.1170 hook sites and entries read off (`sepair.py`), of which run: a bandit through Pinewatch's door both ways on 1.6.1170; the beam's pick is hooked by its vtable slot 0xB7, taken as the same there
 - Followers through doorways, and the street's people walking on while the player is indoors (`Havok::Active`): run on AE 1.7.104, 1.6.1170 and SE 1.5.97; 1.6.353 read off

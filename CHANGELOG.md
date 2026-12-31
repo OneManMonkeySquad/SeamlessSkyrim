@@ -2,6 +2,16 @@
 
 ## Latest
 
+- **Edit a doorway with the mouse**: press F8 in front of a door to move, resize and turn it on the
+  screen, separately for inside and outside, with undo. Needs SKSE Menu Framework.
+- Without Community Shaders a doorway can also be an arch, an oval or a shape of seven points, tilted.
+- Rocks that block a doorway can be hidden for that door, and others left whole in front of it.
+- Cave mouths without a door can be walked through without the fade to mist (experimental, off; switch
+  it on in the in-game menu).
+- More of the outdoors can be loaded behind a door, up to 7 x 7 cells instead of 3 x 3 (in-game menu).
+- Shorter hitch at the step through a doorway, and brightness changes gradually there (both can be
+  switched off in the in-game menu).
+- The language of the in-game menu can be set on its own (`sLanguage` in SeamlessSkyrim.ini).
 - No crash in the Ragged Flagon as the quest "Loud and Clear" begins.
 
 ## 0.21.0

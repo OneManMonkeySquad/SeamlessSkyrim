@@ -80,8 +80,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 	// shutdown) lost the end of the log, which was where the test's findings were. In play a write
 	// per line cost the frame; warnings and worse still reach the disk at once.
 	const auto iniPath = Paths::PluginDirectory() / "SeamlessSkyrim.ini";
-	const bool verboseLog = ::GetPrivateProfileIntW(L"Portals", L"bVerboseLog", 1, iniPath.c_str()) != 0;
-	spdlog::default_logger()->flush_on((AgentMode::Enabled() || verboseLog) ? spdlog::level::info : spdlog::level::warn);
+	const bool verboseLog = ::GetPrivateProfileIntW(L"Portals", L"bVerboseLog", 0, iniPath.c_str()) != 0;
+	spdlog::default_logger()->flush_on(AgentMode::Enabled() ? spdlog::level::trace : verboseLog ? spdlog::level::info : spdlog::level::warn);
 	// From a thread of spdlog's own: a player's crash report still has the lines before the crash,
 	// all but the last second's.
 	spdlog::flush_every(std::chrono::seconds(1));

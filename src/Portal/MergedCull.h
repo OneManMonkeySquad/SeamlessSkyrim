@@ -44,7 +44,6 @@ namespace Portal::MergedCull
 	// none when nothing is.
 	void Set(std::vector<Room> a_rooms);
 	// Main thread, before BeforeView: a room's doorway as it is by now (Room::door).
-	void SetDoor(RE::FormID a_sourceDoor, const std::array<float, 12>& a_door);
 	void SetDoorShape(RE::FormID a_sourceDoor, const ::Render::Doorway::Door& a_shape);
 	// Main thread, before BeforeView: the cells of the merged city gate's other side, if this view
 	// sees any of it.

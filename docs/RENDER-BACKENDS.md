@@ -26,7 +26,7 @@ counters). The in-game menu shows the backend's name.
 ## Native: the doorway mask
 
 No shader is changed. For a draw that must be cut, a geometry shader is bound behind the engine's
-vertex shader. It passes every vertex on unchanged and adds five clip distances
+vertex shader. It passes every vertex on unchanged and adds eight clip distances
 (`SV_ClipDistance0/1`); the rasterizer cuts at them per pixel. A plane's distance is linear in
 world space and clip distances interpolate perspective-correctly, so the cut is exact.
 
@@ -34,12 +34,15 @@ world space and clip distances interpolate perspective-correctly, so the cut is 
   doorway's X, multiplied; not solved. `[Portals] iShownRooms` above 1 keeps the other rooms loaded
   out of sight here.
 - The rule is the fork's `SeamlessDoorClips`: X = beyond the door plane (5-unit margin) and seen
-  through the doorway's rectangle. X is convex (the plane, plus four planes through the camera and
-  the doorway's edges). The other space's shapes are kept in X (one draw); the camera's space's
-  shapes outside X, drawn as up to five disjoint convex pieces. Through a city gate X ends where
-  the portal pass's cells end (`SetGatePassage`): a sixth plane and piece. Shapes whose bounding sphere is
+  through the doorway. X is convex (the plane, plus one plane through the camera and each of the
+  doorway's edges: four, or up to seven for a shape set in the menu, `Doors::BuildDoorwayShape`). The other space's shapes are kept in X (one draw); the camera's space's
+  shapes outside X, drawn as up to eight disjoint convex pieces. Through a city gate X ends where
+  the portal pass's cells end (`SetGatePassage`): one plane and piece more (left out with seven edges, there being eight clip distances). Shapes whose bounding sphere is
   50 units clear of a plane are drawn unchanged, or not at all, without a geometry shader. The
   player's shapes and the doorway's door's leaves are never cut (`IsUnmaskedShape`).
+- Shapes, tilt and the cut behind the doorway (`WindowTune`) are this backend's only: the fork's
+  shaders know an upright rectangle. With the fork `BuildDoorwayShape` leaves them out
+  (`Backend::ShapesDoorways`), as the merged space is culled by the same shape.
 - Planes are turned into clip space with the renderer's current view-projection (row vectors,
   camera-relative, as `DrawDoorQuad` uses it), so the portal pass's camera works the same way.
 - Which draw: hooks on `SetupGeometry` / `RestoreGeometry` (vfuncs 6 and 7) of the Lighting,

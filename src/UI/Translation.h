@@ -1,7 +1,9 @@
 #pragma once
 
-// The in-game menu's text, from SeamlessSkyrim_Translations\<language>.json next to the DLL.
-// Supports instant RU <-> EN switching without restarting the game.
+// The in-game menu's text, from SeamlessSkyrim_Translations\<language>.json next to the DLL. The
+// language is [UI] sLanguage of SeamlessSkyrim.ini, or the game's where that is empty (sLanguage in
+// Skyrim.ini, lower case: german.json); english.json holds every key and fills in what the language's
+// file lacks.
 namespace UI::Translation
 {
 	// Once, before the menu is first drawn. False without english.json: no menu then.

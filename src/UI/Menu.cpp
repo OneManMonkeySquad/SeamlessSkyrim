@@ -25,11 +25,14 @@ namespace
 		return (a << 24) | (b << 16) | (g << 8) | r;
 	}
 
+	// Not TextWrapped(text): a translation with a % in it would be read as a format.
 	void Wrapped(std::string_view a_key)
 	{
 		ImGui::TextWrapped("%s", T::Text(a_key));
 	}
 
+	// The explanation of a control, a little darker so that the controls stand out. Not the theme's
+	// ImGuiCol_TextDisabled: unreadable in the framework's default one, over the game's picture.
 	void Help(std::string_view a_key)
 	{
 		auto color = *ImGui::GetStyleColorVec4(ImGuiCol_Text);
@@ -47,6 +50,7 @@ namespace
 		ImGui::SeparatorText(T::Text(a_key));
 	}
 
+	// For the controls with their label above them: beside them, the longer translations were cut off.
 	float ControlWidth()
 	{
 		ImVec2 avail{};
@@ -85,12 +89,16 @@ namespace
 		return ImGui::SliderFloat2(a_id, a_pair, a_min, a_max, a_fmt);
 	}
 
+	// What is set here is written to SeamlessSkyrim.ini, as the ini's comments say of these keys
+	// ("Also in the in-game menu"): kept for the session only, every setting was back at the next
+	// start of the game.
 	void Save(const wchar_t* a_key, int a_value)
 	{
 		const auto ini = Paths::PluginDirectory() / "SeamlessSkyrim.ini";
 		::WritePrivateProfileStringW(L"Portals", a_key, std::to_wstring(a_value).c_str(), ini.c_str());
 	}
 
+	// A slider is written once, when it is let go: dragged, it changes every frame.
 	void SaveWhenReleased(const wchar_t* a_key, int a_value)
 	{
 		if (ImGui::IsItemDeactivatedAfterEdit()) {
@@ -104,9 +112,11 @@ namespace
 	std::int64_t                               hudOverlayId = 0;
 	std::optional<RE::FormID>                  lockedPortalSource;
 	std::chrono::steady_clock::time_point      lastOverlayDrawTime{};
-	std::vector<RE::FormID>                    unsavedDoors;
-	int                                        hoveredPointIdx = -1;
-	bool                                       drawingPreview = false;
+	// Doors changed in the menu since they were last saved: a change shows at once, so nothing else
+	// tells the player it is gone at the next start of the game.
+	std::vector<RE::FormID> unsavedDoors;
+	int                     hoveredPointIdx = -1;
+	bool                    drawingPreview = false;  // the pages are being drawn by ShowPreview
 
 	enum class MouseTool : int
 	{
@@ -220,6 +230,14 @@ namespace
 	}
 
 	void MarkUnsaved(RE::FormID a_key);
+
+	// The menu's texts take {} only (Translation's Placeholders), so numbers are written out here.
+	std::string OneDecimal(double a_value) { return std::format("{:.1f}", a_value); }
+
+	std::string Angles(const Portal::Doors::WindowTune& a_window)
+	{
+		return T::Format("mouse_ed.angles", OneDecimal(a_window.frameYaw), OneDecimal(a_window.framePitch));
+	}
 
 	void ApplyUndo()
 	{
@@ -426,6 +444,7 @@ namespace
 		}
 		auto*       cell = a_door->GetParentCell();
 		auto*       world = a_door->GetWorldspace();
+		// Most outdoor cells have no name, a city's worldspace has.
 		const char* name = cell ? cell->GetFullName() : nullptr;
 		if ((!name || !*name) && world) {
 			name = world->GetFullName();
@@ -702,6 +721,7 @@ namespace
 		const bool validPortal = target && target->hasShape && source && linked && keyRef;
 		const RE::FormID key = validPortal ? keyRef->GetFormID() : 0;
 		const RE::FormID sourceId = validPortal ? source->GetFormID() : 0;
+		const RE::FormID otherId = !validPortal ? 0 : key == sourceId ? linked->GetFormID() : sourceId;
 
 		if (validPortal && key != undoPortalKey) {
 			undoStack.clear();
@@ -820,6 +840,7 @@ namespace
 					ImGui::PopStyleColor();
 				}
 			};
+			ImGui::BeginDisabled(!Render::Backend::ShapesDoorways());
 			shapeBtn(Portal::Doors::PortalShape::kRectangle, "mouse_ed.shape_rect");
 			ImGui::SameLine();
 			shapeBtn(Portal::Doors::PortalShape::kArch, "mouse_ed.shape_arch");
@@ -827,6 +848,7 @@ namespace
 			shapeBtn(Portal::Doors::PortalShape::kOval, "mouse_ed.shape_oval");
 			ImGui::SameLine();
 			shapeBtn(Portal::Doors::PortalShape::kFreeform, "mouse_ed.shape_freeform");
+			ImGui::EndDisabled();
 
 			ImGui::Separator();
 
@@ -857,7 +879,7 @@ namespace
 				tbChanged = true;
 			}
 
-			ImGui::TextUnformatted(T::Format("mouse_ed.angles", w.frameYaw, w.framePitch).c_str());
+			ImGui::TextUnformatted(Angles(w).c_str());
 			ImGui::SameLine();
 			if (ImGui::Button(T::Label("mouse_ed.reset_angles"))) {
 				PushWindowUndo(key, sourceId, w);
@@ -867,6 +889,7 @@ namespace
 			}
 
 			const auto beforeSlice = w;
+			ImGui::BeginDisabled(!Render::Backend::ShapesDoorways());
 			ImGui::SetNextItemWidth(190.0f);
 			if (ImGui::SliderFloat(T::Label("mouse_ed.slice_rocks"), &w.farClipExtra, 0.0f, 400.0f, "%.0f")) {
 				if (!sliceSliderTracking) {
@@ -878,6 +901,7 @@ namespace
 			if (!ImGui::IsItemActive()) {
 				sliceSliderTracking = false;
 			}
+			ImGui::EndDisabled();
 
 			if (tbChanged) {
 				Portal::Doors::SetSideWindow(sourceId, key, w);
@@ -895,7 +919,7 @@ namespace
 			ImGui::SameLine();
 			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.52f, 0.26f, 1.0f));
 			if (ImGui::Button(T::Label("mouse_ed.save"))) {
-				Portal::Doors::SaveCorrection(key, sourceId);
+				Portal::Doors::SaveCorrection(key, otherId);
 				std::erase(unsavedDoors, key);
 				SetToast(T::Text("mouse_ed.toast_saved"));
 			}
@@ -1164,10 +1188,12 @@ namespace
 						}
 						auto w = mouseDrag.startWindow;
 						w.frameYaw = std::clamp(mouseDrag.startWindow.frameYaw + dx * 0.25f, -60.0f, 60.0f);
-						w.framePitch = std::clamp(mouseDrag.startWindow.framePitch - dy * 0.25f, -60.0f, 60.0f);
+						if (Render::Backend::ShapesDoorways()) {
+							w.framePitch = std::clamp(mouseDrag.startWindow.framePitch - dy * 0.25f, -60.0f, 60.0f);
+						}
 						Portal::Doors::SetSideWindow(mouseDrag.source, mouseDrag.key, w);
 						MarkUnsaved(mouseDrag.key);
-						dragReadout = T::Format("mouse_ed.angles", w.frameYaw, w.framePitch);
+						dragReadout = Angles(w);
 					}
 				} else {
 					mouseDrag = {};
@@ -1364,6 +1390,7 @@ namespace
 		bool       enabled = Portal::Manager::Enabled();
 		const bool available = Portal::Manager::HooksInstalled();
 
+		// On top: with one of these, nothing below makes the doorways look right.
 		if (Render::Backend::PatchMismatch()) {
 			Wrapped("settings.patch_mismatch");
 			ImGui::NewLine();
@@ -1377,6 +1404,8 @@ namespace
 			Portal::Manager::SetEnabled(enabled);
 		}
 		ImGui::EndDisabled();
+		// Not written to the ini: off there, the game starts without the mod's hooks, and this box
+		// can't switch it on again.
 		Help(available ? "settings.enabled_session" : "settings.enabled_unavailable");
 
 		Section("settings.caves_section");
@@ -1543,7 +1572,12 @@ namespace
 		Section("settings.pictures_section");
 		Help("settings.pictures_help");
 		{
+			// Presets rather than a slider: each size is a texture and a file per door, so a few
+			// steps that double are all that's worth offering.
 			constexpr int         heights[]{ 64, 128, 192, 256, 384, 512 };
+			// The sizes on disk are a door into a room's: its picture reaches past the doorway (3.5
+			// times as wide, 1.75 times as high) at twice the density (Snapshot's kCameraExtent and
+			// kCameraDensity).
 			constexpr int         widths[]{ 48, 96, 144, 192, 288, 384 };
 			constexpr const char* megabytes[]{ "0.6", "2.4", "5.4", "9.6", "22", "39" };
 			constexpr std::size_t defaultIndex = 1;
@@ -1559,7 +1593,8 @@ namespace
 			const char* labels[std::size(heights)];
 			std::ranges::transform(texts, labels, &std::string::c_str);
 			const int current = Portal::Snapshot::PictureHeight();
-			int       index = 0;
+			// An ini value between the presets shows as the nearest one.
+			int index = 0;
 			for (int i = 0; i < static_cast<int>(std::size(heights)); ++i) {
 				if (std::abs(heights[i] - current) < std::abs(heights[index] - current)) {
 					index = i;
@@ -1573,6 +1608,7 @@ namespace
 
 			ImGui::NewLine();
 
+			// Until another click: the result of this one, so the click visibly did something.
 			static std::optional<int> deleted;
 			if (ImGui::Button(T::Label("settings.delete_pictures"))) {
 				deleted = Portal::Snapshot::DeleteAll();
@@ -1632,6 +1668,8 @@ namespace
 			T::Text("door.shape_custom"),
 			T::Text("door.shape_freeform")
 		};
+		const bool shapes = Render::Backend::ShapesDoorways();
+		ImGui::BeginDisabled(!shapes);
 		if (ComboLabeled("door.shape", &shapeIdx, shapeLabels, static_cast<int>(std::size(shapeLabels)))) {
 			w.shape = static_cast<Portal::Doors::PortalShape>(shapeIdx);
 			if (w.shape == Portal::Doors::PortalShape::kArch && tlCut == 0.0f && trCut == 0.0f) {
@@ -1707,13 +1745,17 @@ namespace
 			}
 		}
 
+		ImGui::EndDisabled();
+
 		ImGui::NewLine();
 		ImGui::TextUnformatted(T::Text("door.window_pos_title"));
 		changed |= SliderFloatLabeled("door.frame_x", &fx, -500.0f, 500.0f, "%.1f");
 		changed |= SliderFloatLabeled("door.frame_y", &fy, -800.0f, 800.0f, "%.1f");
 		changed |= SliderFloatLabeled("door.frame_z", &fz, -400.0f, 400.0f, "%.1f");
 		changed |= SliderFloatLabeled("door.frame_yaw", &fyaw, -60.0f, 60.0f, "%.1f");
+		ImGui::BeginDisabled(!shapes);
 		changed |= SliderFloatLabeled("door.frame_pitch", &fpitch, -60.0f, 60.0f, "%.1f");
+		ImGui::EndDisabled();
 
 		ImGui::NewLine();
 		ImGui::TextUnformatted(T::Text("door.window_edges_title"));
@@ -1736,6 +1778,7 @@ namespace
 		changed |= SliderFloatLabeled("door.edge_top", &topD, -250.0f, 400.0f, "%.1f");
 		changed |= SliderFloatLabeled("door.edge_bottom", &botD, -250.0f, 400.0f, "%.1f");
 
+		ImGui::BeginDisabled(!shapes);
 		if (w.shape == Portal::Doors::PortalShape::kArch || w.shape == Portal::Doors::PortalShape::kCustom) {
 			ImGui::NewLine();
 			ImGui::TextUnformatted(T::Text("door.corners_title"));
@@ -1751,6 +1794,7 @@ namespace
 		ImGui::NewLine();
 		changed |= SliderFloatLabeled("door.far_clip", &w.farClipExtra, 0.0f, 400.0f, "%.0f");
 		Help("door.far_clip_help");
+		ImGui::EndDisabled();
 
 		if (ImGui::Button(T::Label("door.window_reset"))) {
 			Portal::Doors::SetSideWindow(a_source, a_key, {});
@@ -1957,6 +2001,8 @@ namespace
 		RenderLanguageBar();
 		ImGui::NewLine();
 
+		// Any door that could be a portal, not only one that is: a door switched off here never opens a
+		// portal again, so this is the only way back to its settings.
 		const auto target = Portal::Manager::TargetedPortal(1400.0f, lockedPortalSource);
 		if (!target) {
 			if (lockedPortalSource) {
@@ -1980,6 +2026,7 @@ namespace
 			return;
 		}
 		const auto key = keyRef->GetFormID();
+		const auto other = (keyRef == source ? linked : source)->GetFormID();
 		const bool isCave = Portal::Doors::IsAutoCave(source) || Portal::Doors::IsAutoCave(linked);
 
 		if (target->lookingAt || lockedPortalSource) {
@@ -1997,6 +2044,7 @@ namespace
 
 		ImGui::NewLine();
 
+		// Nothing below applies to it: none of it makes such a door a portal.
 		if (Portal::Doors::IsClimbed(source) || Portal::Doors::IsClimbed(linked)) {
 			Wrapped("door.flat");
 			return;
@@ -2025,7 +2073,7 @@ namespace
 		}
 		ImGui::SameLine();
 		if (ImGui::Button(T::Label("door.save"))) {
-			Portal::Doors::SaveCorrection(key, source->GetFormID());
+			Portal::Doors::SaveCorrection(key, other);
 			std::erase(unsavedDoors, key);
 		}
 		ImGui::SameLine();
@@ -2033,7 +2081,7 @@ namespace
 			for (const auto refId : Portal::Doors::HiddenObjects(key)) {
 				Portal::Manager::RestoreHiddenObjectNow(refId);
 			}
-			Portal::Doors::ResetAllForDoor(key, linked->GetFormID());
+			Portal::Doors::ResetAllForDoor(key, other);
 			Portal::Manager::ClearProtectedObjectsNow();
 			MarkUnsaved(key);
 		}
@@ -2064,6 +2112,7 @@ namespace
 			MarkUnsaved(key);
 		}
 
+		// The rest is about a seamless door only.
 		ImGui::BeginDisabled(!portal);
 		if (!isCave) {
 			bool always = Portal::Doors::AlwaysOpen(key);
@@ -2113,6 +2162,7 @@ namespace
 
 		ImGui::NewLine();
 
+		// For a screenshot in a bug report.
 		const auto version = std::format("{}.{}.{}", PLUGIN_VERSION_MAJOR, PLUGIN_VERSION_MINOR, PLUGIN_VERSION_PATCH);
 		ImGui::TextUnformatted(T::Format("debug.version", version).c_str());
 		ImGui::TextUnformatted(T::Format("debug.rendering", Render::Backend::Name()).c_str());
@@ -2151,7 +2201,7 @@ namespace
 		ImGui::TextUnformatted(T::Format("debug.telemetry_cells", Portal::Manager::RemoteCells().size(), Portal::Manager::MergedCells().size()).c_str());
 		const auto m = Portal::Travel::LastMetrics();
 		if (m.valid) {
-			ImGui::TextUnformatted(T::Format("debug.telemetry_last_crossing", m.arrivedMs, m.worstFrameMs).c_str());
+			ImGui::TextUnformatted(T::Format("debug.telemetry_last_crossing", OneDecimal(m.arrivedMs), OneDecimal(m.worstFrameMs)).c_str());
 		} else {
 			ImGui::TextUnformatted(T::Text("debug.telemetry_none"));
 		}
@@ -2180,6 +2230,8 @@ namespace UI::Menu
 {
 	void Register()
 	{
+		// The framework's header looks the DLL up while ours loads, which can be before it (plugins
+		// load in name order): looked up again now that every plugin is loaded.
 		menuFramework = ::GetModuleHandleW(L"SKSEMenuFramework");
 		if (!menuFramework) {
 			logger::info("menu: SKSE Menu Framework not installed; no in-game settings");
@@ -2188,6 +2240,7 @@ namespace UI::Menu
 		if (!T::Load()) {
 			return;
 		}
+		// The mod's name stays as it is in every language.
 		SKSEMenuFramework::SetSection("Seamless Skyrim");
 		SKSEMenuFramework::AddSectionItem(T::Text("settings.section"), RenderSettings);
 		SKSEMenuFramework::AddSectionItem(T::Text("door.section"), RenderDoor);

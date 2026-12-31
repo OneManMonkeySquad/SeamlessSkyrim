@@ -735,7 +735,7 @@ namespace
 			return true;
 		}
 		if (queued.world) {
-			constexpr float kWithoutLoadingScreen = 1500.0f;
+			constexpr float kWithoutLoadingScreen = 4096.0f;
 			const auto      way = queued.location - a_player->GetPosition();
 			return here->IsInteriorCell() || here->GetRuntimeData().worldSpace != queued.world || std::hypot(way.x, way.y) > kWithoutLoadingScreen;
 		}

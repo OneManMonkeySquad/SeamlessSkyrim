@@ -23,7 +23,7 @@ set(COMMONLIBSSE_NG_DIR "${CMAKE_SOURCE_DIR}/extern/CommonLibSSE-NG" CACHE PATH 
 add_subdirectory("${COMMONLIBSSE_NG_DIR}" CommonLibSSE-NG EXCLUDE_FROM_ALL)
 
 set(SKYRIM_PLUGINS_DIR
-	""
+	"E:/SteamLibrary/steamapps/common/Skyrim Special Edition/Data/SKSE/Plugins"
 	CACHE PATH "Where the post-build step copies the DLL and PDB. Empty disables the copy.")
 
 file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS src/*.cpp src/*.h)

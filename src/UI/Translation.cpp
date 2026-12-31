@@ -40,6 +40,9 @@ namespace
 		return Paths::PluginDirectory() / "SeamlessSkyrim_Translations" / (ToLower(a_language) + ".json");
 	}
 
+	// How many {} the text has; none when std::vformat would throw on it while the menu is drawn: a
+	// lone { or }, or a {0} or {:x} the code's arguments may not fit. Only {} and the escapes {{ and
+	// }} pass.
 	std::optional<std::size_t> Placeholders(std::string_view a_text)
 	{
 		std::size_t count = 0;
@@ -59,6 +62,8 @@ namespace
 
 	bool LoadLanguageImpl(std::string_view a_language)
 	{
+		// Ships with the DLL; without it the menu has no text at all. A file lost or broken in an
+		// install costs the player the menu, not the game.
 		std::ifstream english(FileOf("english"));
 		const json    texts = english ? json::parse(english, nullptr, false) : json(json::value_t::discarded);
 		if (texts.is_discarded() || !texts.is_object()) {
@@ -77,6 +82,8 @@ namespace
 
 		const std::string lang = ToLower(a_language.empty() ? "english" : a_language);
 		const auto        path = FileOf(lang);
+		// A translation is someone else's file, possibly older than this version: what is wrong in
+		// it is logged and left in English, rather than costing the player their game.
 		if (lang != "english" && std::filesystem::exists(path)) {
 			std::ifstream file(path);
 			const json    translated = json::parse(file, nullptr, false);

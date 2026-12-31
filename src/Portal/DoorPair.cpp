@@ -4,6 +4,7 @@
 #include "Paths.h"
 #include "Portal/MirroredMesh.h"
 #include "Portal/Pristine.h"
+#include "Render/Backend.h"
 
 namespace Portal::Doors
 {
@@ -1691,7 +1692,7 @@ namespace Portal::Doors
 	float Correction(RE::FormID a_door) { return Get(a_door, &DoorData::turn); }
 	void  SetCorrection(RE::FormID a_door, float a_degrees) { Set(a_door, &DoorData::turn, a_degrees); }
 
-	void SaveCorrection(RE::FormID a_door, RE::FormID a_sourceSide)
+	void SaveCorrection(RE::FormID a_door, RE::FormID a_other)
 	{
 		const auto door = [&] { std::scoped_lock lock(correctionsLock); return DataOf(a_door); }();
 		const auto key = CorrectionKey(a_door);
@@ -1740,9 +1741,6 @@ namespace Portal::Doors
 		writeWindow(wkey, L"DoorWindowPos", L"DoorWindowEdges", L"DoorWindowShape", L"DoorWindowPoints", door.window, false);
 
 		const auto saveSide = [&](RE::FormID a_sideId) {
-			if (a_sideId == 0) {
-				return;
-			}
 			const auto swkey = Paths::Widen(CorrectionKey(a_sideId));
 			WindowTune sw{};
 			bool       hasSide = false;
@@ -1757,9 +1755,7 @@ namespace Portal::Doors
 			writeWindow(swkey, L"DoorSideWindowPos", L"DoorSideWindowEdges", L"DoorSideWindowShape", L"DoorSideWindowPoints", sw, !hasSide);
 		};
 		saveSide(a_door);
-		if (a_sourceSide != 0 && a_sourceSide != a_door) {
-			saveSide(a_sourceSide);
-		}
+		saveSide(a_other);
 
 		std::wstring hiddenVal;
 		for (std::size_t i = 0; i < door.hidden.size(); ++i) {
@@ -1785,15 +1781,13 @@ namespace Portal::Doors
 			door.farPicture ? ", picture from afar" : "", door.hingeSwapped ? ", hinged on the other side" : "");
 	}
 
-	void ResetAllForDoor(RE::FormID a_door, RE::FormID a_otherSide)
+	void ResetAllForDoor(RE::FormID a_door, RE::FormID a_other)
 	{
 		std::scoped_lock lock(correctionsLock);
 		LoadCorrections();
 		doorData.erase(a_door);
 		sideWindowTunes.erase(a_door);
-		if (a_otherSide != 0) {
-			sideWindowTunes.erase(a_otherSide);
-		}
+		sideWindowTunes.erase(a_other);
 		logger::info("portal: door {:08X} reset to built-in defaults (unsaved)", a_door);
 	}
 
@@ -1967,6 +1961,13 @@ namespace Portal::Doors
 	::Render::Doorway::Door BuildDoorwayShape(const Mapping& a_mapping, RE::FormID a_source, RE::FormID a_key, bool a_shut, bool a_cameraInside)
 	{
 		WindowTune w = SideWindow(a_source, a_key);
+		// The merged space is culled by this shape too: cut smaller than the renderer masks, it was
+		// missing from the doorway's corners.
+		if (!::Render::Backend::ShapesDoorways()) {
+			w.shape = PortalShape::kRectangle;
+			w.framePitch = 0.0f;
+			w.farClipExtra = 0.0f;
+		}
 
 		const float fx = w.frameX;
 		const float fy = w.frameY;
@@ -1982,6 +1983,12 @@ namespace Portal::Doors
 		baseInward.Unitize();
 		RE::NiPoint3 baseRight{ baseInward.y, -baseInward.x, 0.0f };
 
+		// The mask's plane lies a little beyond the door's middle (Render::Doorway::kMargin): a panel
+		// shut on it was drawn neither as the player's space nor as the merged one. Shut, the doorway
+		// is masked from just behind the panel (the player's door stands in it), or the shut panel was
+		// cut away with the space behind it, the sky showing. Not while open: the camera, walking
+		// through, came to stand beyond the plane before the crossing, and the room wasn't masked at
+		// all.
 		const float  clear = a_mapping.halfDepth + static_cast<float>(::Render::Doorway::kMargin) + 1.0f;
 		RE::NiPoint3 center = a_mapping.sourceCenter + baseInward * (a_shut ? clear : 0.0f);
 		center += baseRight * fx + baseInward * fy + RE::NiPoint3{ 0.0f, 0.0f, fz };

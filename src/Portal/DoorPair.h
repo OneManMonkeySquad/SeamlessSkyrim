@@ -79,9 +79,10 @@ namespace Portal::Doors
 	// Everything the menu sets for the pair (turn, shift, hinge, window, hidden objects and the switches)
 	// at once: the menu applies each live and keeps it only on "Save for this door", so trying a setting out
 	// doesn't change the file.
-	void                             SaveCorrection(RE::FormID a_door, RE::FormID a_sourceSide = 0);
-	// Removes all saved/live tuning for a door pair (restores built-in defaults).
-	void                             ResetAllForDoor(RE::FormID a_door, RE::FormID a_otherSide = 0);
+	// a_other: the pair's other door. Each side can have a window of its own, stored under its door.
+	void                             SaveCorrection(RE::FormID a_door, RE::FormID a_other);
+	// Back to the built-in settings, both sides; kept only by SaveCorrection, like any change.
+	void                             ResetAllForDoor(RE::FormID a_door, RE::FormID a_other);
 	// The inside moved against the outside, in the outdoor door's frame: x to the right (seen
 	// walking in), y further in, z up; in game units. Stored with the turn. Up, without a height of the
 	// pair's own (0), as far as makes the floors meet (MeetFloors).

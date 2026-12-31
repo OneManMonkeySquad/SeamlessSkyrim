@@ -146,21 +146,22 @@ namespace Portal::WeatherSounds
 		auto*      sky = RE::Sky::GetSingleton();
 		const auto doorway = Manager::DoorwayToOutdoors();
 		heard = Heard(doorway);
-		const bool smoothWind = Manager::SmoothCaveAudio();
+		// A house's door lets the rain in only, as before there were caves.
+		const bool atCave = Manager::SmoothCaveAudio() && doorway && doorway->isCave;
 		struct Wanted
 		{
 			RE::BGSSoundDescriptorForm* sound;
 			float                       volume;
 		};
 		std::vector<Wanted> wanted;
-		if (heard > 0.0f && sky) {
+		if (heard > 0.0f) {
 			for (auto* weather : { sky->currentWeather, sky->lastWeather != sky->currentWeather ? sky->lastWeather : nullptr }) {
 				if (!weather) {
 					continue;
 				}
 				const float rainAmt = RainAmount(sky, weather);
-				const float windAmt = smoothWind ? WindAmount(sky, weather) : 0.0f;
-				// The street's rain (and wind with smooth cave audio), also where a mod puts a weather indoors.
+				const float windAmt = atCave ? WindAmount(sky, weather) : 0.0f;
+				// The street's rain, also where a mod has put a weather of its own in the sky indoors.
 				for (const auto* entry : StreetWeather::Outdoor(weather)->sounds) {
 					auto* sound = RE::TESForm::LookupByID<RE::BGSSoundDescriptorForm>(entry->soundFormID);
 					if (!sound || !HeardOutside(sound, doorway->outside)) {
@@ -169,7 +170,7 @@ namespace Portal::WeatherSounds
 					float amount = 0.0f;
 					if (entry->type == RE::TESWeather::SoundType::kPrecip) {
 						amount = rainAmt;
-					} else if (smoothWind && entry->type == RE::TESWeather::SoundType::kWind) {
+					} else if (atCave && entry->type == RE::TESWeather::SoundType::kWind) {
 						amount = windAmt;
 					} else {
 						continue;
@@ -203,7 +204,7 @@ namespace Portal::WeatherSounds
 				}
 				it = loops.insert(loops.end(), Loop{ sound->GetFormID(), handle, -1.0f });
 			}
-			if (smoothWind && it->volume >= 0.0f && dt > 0.0f) {
+			if (atCave && it->volume >= 0.0f && dt > 0.0f) {
 				const float alpha = 1.0f - std::exp(-dt * 5.0f);
 				float       smoothed = it->volume + (volume - it->volume) * alpha;
 				if (std::abs(smoothed - volume) < 0.005f) {

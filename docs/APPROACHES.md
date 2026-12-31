@@ -13,6 +13,7 @@ Read this before proposing a new approach. The engine facts behind it are in ENG
 | City gates with the other forks; other exterior ↔ exterior doors | The portal pass (1); through a city gate the world's own shapes are masked as far as the portal pass draws (`UpdateGateMask`) |
 | A room's doorway before its merge | A picture taken with the portal pass, kept per door. From inside a building, none of the street: its door stays shut until the street is shown live (`StreetShownLive`) |
 | A loose thing through a merged doorway (thrown, rolling, held) | Taken out of its world short of the door plane, flown through by hand, put into the other cell and world past it (`ItemTravel`, below) |
+| An open cave mouth (automatic load door) | Nothing: the game's fade to mist. With `[Portals] bSeamlessCaves` (off, little tested) like any door, in a doorway measured with rays and always open; the menu moves and shapes it per side |
 | A pair with a door lying in a floor or ceiling (trapdoor, hatch), a ladder at either end, or a door hanging out of reach above where people come out | Nothing: an ordinary door with its loading screen (`Doors::IsClimbed`). It is climbed, not walked through |
 
 Crossing is the engine's own door teleport without its loading screen (2). A doorway standing
@@ -390,10 +391,11 @@ Across the doorway:
 The game keeps the player outdoors while they walk into the merged room:
 - the room's collision is copied into the outdoor physics world;
 - the view out is the game's own outdoors, at full quality;
-- the game switches into the interior only once the doorway has been out of view for 3 s, and
-  back out when the player heads for the door.
+- the game switches into the interior once: 420 units in, or from 220 units with the doorway out of
+  view for 1.8 s, or near somebody. (Until 0.21.0 only out of view for 3 s, and back out when the
+  player headed for the door.)
 
-Why it is off (also noted in `PortalManager.cpp`):
+Why it is off (also noted in `PortalManager.cpp`; seen before the single switch, not measured since):
 - **Every switch showed:** a long frame, the light stepping, the player's own head for a frame.
 - **Far too many switches:** 58 in seven minutes of play, once a second on the stairs of the Hall
   of the Dead.

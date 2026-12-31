@@ -66,7 +66,11 @@ namespace Render::Backend
 	// a_room: 0 the room the player can walk into (the only one with the camera inside), 1..3
 	// rooms only seen from the street (below MergedRooms()).
 	void SetMergedDoor(int a_room, const float* a_door);
-	// Full doorway shape (polygon + far-side clip extra) for the native backend.
+	// The doorway's whole shape: the native backend cuts to it, the fork gets SetMergedDoor's array.
+	// The doorway can be cut to any convex shape, tilted, and the other space further back than the
+	// doorway (Doorway::Door's polygon, up and farClipExtra). The fork's shaders know an upright
+	// rectangle only.
+	[[nodiscard]] bool ShapesDoorways();
 	void SetMergedDoorShape(int a_room, const Render::Doorway::Door* a_door);
 	// The merged space's own light: directional colour (3), direction towards the light (3),
 	// directional ambient as three rows of a 3x4 matrix (12), scale for its lights and ambient.

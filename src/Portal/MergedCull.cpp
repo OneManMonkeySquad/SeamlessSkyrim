@@ -1182,16 +1182,6 @@ namespace Portal::MergedCull
 		mergedRooms = std::move(found);
 	}
 
-	void SetDoor(RE::FormID a_sourceDoor, const std::array<float, 12>& a_door)
-	{
-		for (auto& room : rooms) {
-			if (room.sourceDoor == a_sourceDoor) {
-				std::ranges::copy(a_door, room.door);
-				room.doorShape.reset();
-			}
-		}
-	}
-
 	void SetDoorShape(RE::FormID a_sourceDoor, const Render::Doorway::Door& a_shape)
 	{
 		for (auto& room : rooms) {

@@ -119,7 +119,7 @@
   "debug.version": "Mod version: {}",
   "debug.rendering": "Renderer: {}",
   "debug.verbose_log": "Flush detailed logs immediately to disk",
-  "debug.verbose_log_help": "Enabled by default for testing so every line is written to SeamlessSkyrim.log right away.",
+  "debug.verbose_log_help": "Off by default: writing every line to SeamlessSkyrim.log right away costs frame time. Turn it on to track down a crash.",
   "debug.merge": "Draw real 3D world behind doorways",
   "debug.merge_help": "Keep this on. Turning it off falls back to flat pictures in doorways.",
   "debug.pause_unseen": "Pause rooms that are out of sight",
@@ -179,7 +179,7 @@
   "mouse_ed.shape_oval": "Oval",
   "mouse_ed.shape_freeform": "7 Points",
   "mouse_ed.depth": "Depth",
-  "mouse_ed.angles": "Yaw: {:.1f} deg | Pitch: {:.1f} deg",
+  "mouse_ed.angles": "Yaw: {} deg | Pitch: {} deg",
   "mouse_ed.reset_angles": "Zero angles",
   "mouse_ed.slice_rocks": "Rock slice",
   "mouse_ed.undo": "Undo (Ctrl+Z)",
@@ -216,6 +216,6 @@
   "debug.telemetry_section": "Live diagnostics (menu only)",
   "debug.telemetry_grid": "Exterior world grid: {}x{} ({} cells)",
   "debug.telemetry_cells": "Remote cells loaded: {} | Merged now: {}",
-  "debug.telemetry_last_crossing": "Last crossing: arrived {:.1f} ms | worst frame {:.1f} ms",
+  "debug.telemetry_last_crossing": "Last crossing: arrived {} ms | worst frame {} ms",
   "debug.telemetry_none": "Last crossing: none recorded yet."
 }

@@ -352,6 +352,8 @@ the end. These were expensive to find. Add new ones in the same change that need
   - The distance is to the 3D where it stands: the door of a space merged behind a doorway fires
     from the player's side of it.
   - Moved into range (`move_to`) the player isn't sent through; walking in from outside is.
+  - With `[Portals] bSeamlessCaves` the callback itself is left out for them (the hook on ID 17933,
+    `Near`), so the Mist menu never opens; the doorway is measured with rays (`AutoCaveFrame`).
 - **A worldspace built like a dungeon** (LabyrinthianWorld04) hangs its references, load doors too, in
   `BSMultiBoundRoom`s under a 'MultiBoundNode Node' directly in the scene, not under a cell's 3D.
   Moved into an interior, such a door's placement comes from `Manager::StreetNodePlacement`.
