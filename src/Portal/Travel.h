@@ -51,6 +51,15 @@ namespace Portal::Travel
 	// 0 once they have walked away from it.
 	[[nodiscard]] RE::FormID ArrivalDoor();
 
+	struct LastCrossingMetrics
+	{
+		bool       valid = false;
+		RE::FormID door = 0;
+		double     arrivedMs = 0.0;
+		double     worstFrameMs = 0.0;
+	};
+	[[nodiscard]] LastCrossingMetrics LastMetrics();
+
 	[[nodiscard]] json Status();
 
 	// Diagnostics: sample the main thread's stacks for 1.5 s from the next crossing on (Sampler).

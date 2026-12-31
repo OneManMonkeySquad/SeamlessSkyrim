@@ -24,6 +24,11 @@ namespace Render::Native
 	struct MergedSun;
 }
 
+namespace Render::Doorway
+{
+	struct Door;
+}
+
 namespace Render::Backend
 {
 	enum class Kind
@@ -61,6 +66,8 @@ namespace Render::Backend
 	// a_room: 0 the room the player can walk into (the only one with the camera inside), 1..3
 	// rooms only seen from the street (below MergedRooms()).
 	void SetMergedDoor(int a_room, const float* a_door);
+	// Full doorway shape (polygon + far-side clip extra) for the native backend.
+	void SetMergedDoorShape(int a_room, const Render::Doorway::Door* a_door);
 	// The merged space's own light: directional colour (3), direction towards the light (3),
 	// directional ambient as three rows of a 3x4 matrix (12), scale for its lights and ambient.
 	// nullptr: lit like the world. a_sunScale: the image space's sunlight scale the engine would

@@ -38,6 +38,7 @@ namespace
 		std::vector<std::string> events;
 	};
 	Trace                                  trace;
+	Portal::Travel::LastCrossingMetrics    lastMetrics{};
 	json                                   lastResult;
 	std::filesystem::path                  profileFile;       // diagnostics: the next transition is sampled (Sampler) into this file
 	bool                                   profileAllThreads = false;  // ... the job threads too
@@ -734,7 +735,7 @@ namespace
 			return true;
 		}
 		if (queued.world) {
-			constexpr float kWithoutLoadingScreen = 4096.0f;
+			constexpr float kWithoutLoadingScreen = 1500.0f;
 			const auto      way = queued.location - a_player->GetPosition();
 			return here->IsInteriorCell() || here->GetRuntimeData().worldSpace != queued.world || std::hypot(way.x, way.y) > kWithoutLoadingScreen;
 		}
@@ -913,6 +914,10 @@ namespace
 				Portal::CameraLimit::ClearPlane();
 				Portal::CameraLimit::ClearFirstPersonStop();
 				Portal::CameraLimit::ClearMergedRoom();
+				const float yaw = a_player->GetAngleZ();
+				const RE::NiPoint3 playerFwd{ std::sin(yaw), std::cos(yaw), 0.0f };
+				const bool facingForward = arrival && (playerFwd.x * arrival->inward.x + playerFwd.y * arrival->inward.y) > 0.15f;
+				const bool splitOutdoors = Portal::Manager::SplitCrossingLoad() && !exactArrival && facingForward && camera && camera->IsInFirstPerson();
 				if (auto* cell = a_player->GetParentCell(); cell && !cell->IsInteriorCell()) {
 					if (gateMerges && gateKept) {
 						Portal::Manager::Update(0.0f);
@@ -931,6 +936,9 @@ namespace
 						// was held in the gate for ~4 s walking back.
 						purgeDeadline = Clock::now() + kPurgeWaitMax;
 						Portal::Manager::EndHoldoff(std::chrono::duration<float>(kPurgeWaitMax).count() + 1.0f);
+					} else if (splitOutdoors) {
+						// Split view-back re-attach out of the crossing frame when facing away from the door.
+						Note("deferring view-back attach a few frames for smooth crossing");
 					} else {
 						Portal::Manager::Update(0.0f);
 						if (exactArrival) {
@@ -1058,7 +1066,13 @@ namespace
 					Portal::Manager::EndHoldoff(3.0f);  // until they are done (EndOfFrameHook)
 				} else if (!purgeDeadline) {
 					auto* cell = a_player->GetParentCell();
-					Portal::Manager::EndHoldoff(cell && cell->IsInteriorCell() && !Portal::Manager::MergeEnabled() ? 0.15f : 0.0f);
+					if (Portal::Manager::SplitCrossingLoad() && facingForward) {
+						// Spread view-back re-attach a few frames after crossing so the threshold stays smooth.
+						const float delay = (cell && cell->IsInteriorCell()) ? 0.08f : 0.06f;
+						Portal::Manager::EndHoldoff(delay);
+					} else {
+						Portal::Manager::EndHoldoff(cell && cell->IsInteriorCell() && !Portal::Manager::MergeEnabled() ? 0.15f : 0.0f);
+					}
 				}
 				ResetClothPhysics();
 				Portal::ParticleTravel::Crossed(crossedBy);
@@ -1339,6 +1353,9 @@ namespace Portal::Travel
 		trace.lastFrame = now;
 		++trace.frames;
 		trace.worstFrameMs = std::max(trace.worstFrameMs, frameMs);
+		if (lastMetrics.valid && lastMetrics.door == trace.door) {
+			lastMetrics.worstFrameMs = std::max(lastMetrics.worstFrameMs, trace.worstFrameMs);
+		}
 		auto*      player = RE::PlayerCharacter::GetSingleton();
 		auto*      cell = player->GetParentCell();
 		const auto menus = OpenMenus();
@@ -1347,11 +1364,15 @@ namespace Portal::Travel
 		}
 		if (trace.arrivedMs < 0.0 && cell && cell->GetFormID() != trace.fromCell) {
 			trace.arrivedMs = Ms(now - trace.start);
+			lastMetrics = { true, trace.door, trace.arrivedMs, trace.worstFrameMs };
 			const auto pos = player->GetPosition();
 			Note(std::format("arrived in {} at ({:.0f},{:.0f},{:.0f}) yaw {:.1f}", Probe::DescribeCell(cell), pos.x, pos.y, pos.z, RE::rad_to_deg(player->GetAngleZ())));
 		}
 		if (Ms(now - trace.start) > 3000.0) {
 			trace.running = false;
+			if (trace.arrivedMs >= 0.0) {
+				lastMetrics = { true, trace.door, trace.arrivedMs, trace.worstFrameMs };
+			}
 			lastResult = {
 				{ "door", std::format("{:08X}", trace.door) },
 				{ "arrivedMs", trace.arrivedMs },
@@ -1440,6 +1461,12 @@ namespace Portal::Travel
 		std::scoped_lock guard(lock);
 		profileFile = a_file;
 		profileAllThreads = a_allThreads;
+	}
+
+	LastCrossingMetrics LastMetrics()
+	{
+		std::scoped_lock guard(lock);
+		return lastMetrics;
 	}
 
 	json Status()

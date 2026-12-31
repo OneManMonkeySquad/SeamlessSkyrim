@@ -7,11 +7,14 @@
 // away whole: everything when no line of sight passes the doorway, otherwise the parts lying
 // wholly outside the space seen through it (Render/DoorwayPlanes.h). An interior built of rooms is
 // also culled through its portals, as the engine culls the current cell.
+#include "Render/DoorwayPlanes.h"
+
 namespace Portal::MergedCull
 {
 	struct Room
 	{
-		float                                       door[12]{};  // as sent to Render::Backend::SetMergedDoor
+		float                                  door[12]{};  // as sent to Render::Backend::SetMergedDoor
+		std::optional<::Render::Doorway::Door> doorShape;   // full polygon + far-side clip extra (optional)
 		RE::FormID                                  sourceDoor = 0;  // the door in the player's space it is merged behind
 		std::vector<RE::TESObjectCELL*>             cells;       // merged; their 3D is culled
 		bool                                       doorShut = false;
@@ -42,6 +45,7 @@ namespace Portal::MergedCull
 	void Set(std::vector<Room> a_rooms);
 	// Main thread, before BeforeView: a room's doorway as it is by now (Room::door).
 	void SetDoor(RE::FormID a_sourceDoor, const std::array<float, 12>& a_door);
+	void SetDoorShape(RE::FormID a_sourceDoor, const ::Render::Doorway::Door& a_shape);
 	// Main thread, before BeforeView: the cells of the merged city gate's other side, if this view
 	// sees any of it.
 	[[nodiscard]] std::vector<RE::TESObjectCELL*> SeenBehindGate();

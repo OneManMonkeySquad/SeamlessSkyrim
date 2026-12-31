@@ -21,6 +21,10 @@ namespace Portal::WeatherSounds
 		// Full in the doorway, gone this far into the room.
 		constexpr float kNear = 64.0f;
 		constexpr float kFar = 1200.0f;
+		// Open caves carry rain and wind further down the entrance tunnel.
+		constexpr float kCaveNear = 80.0f;
+		constexpr float kCaveFar = 1650.0f;
+		std::chrono::steady_clock::time_point lastUpdate{};
 		// Walking out, the sky starts the outdoors' weather sounds fading in over a second (Sky::SetMode,
 		// then its sound update: SkySound's fade-in play); the doorway's fade out as long, so the rain
 		// carries on.
@@ -96,13 +100,28 @@ namespace Portal::WeatherSounds
 			return built;
 		}
 
+		float WindAmount(const RE::Sky* a_sky, const RE::TESWeather* a_weather)
+		{
+			if (!a_sky || !a_weather) {
+				return 0.0f;
+			}
+			if (!a_sky->lastWeather || a_sky->lastWeather == a_sky->currentWeather) {
+				return a_weather == a_sky->currentWeather ? 0.85f : 0.0f;
+			}
+			const float pct = std::clamp(a_sky->currentWeatherPct, 0.0f, 1.0f);
+			return (a_weather == a_sky->currentWeather ? pct : (1.0f - pct)) * 0.85f;
+		}
+
 		float Heard(const std::optional<Manager::OutdoorsDoorway>& a_doorway)
 		{
 			if (!a_doorway) {
 				return 0.0f;
 			}
+			const bool  cave = Manager::SmoothCaveAudio() && a_doorway->isCave;
+			const float nearDist = cave ? kCaveNear : kNear;
+			const float farDist = cave ? kCaveFar : kFar;
 			const float distance = RE::PlayerCharacter::GetSingleton()->GetPosition().GetDistance(a_doorway->center);
-			const float closeness = 1.0f - std::clamp((distance - kNear) / (kFar - kNear), 0.0f, 1.0f);
+			const float closeness = 1.0f - std::clamp((distance - nearDist) / (farDist - nearDist), 0.0f, 1.0f);
 			// Squared: loud at the opening, falling quickly away from it and lingering faintly further in.
 			return a_doorway->open * closeness * closeness;
 		}
@@ -117,25 +136,42 @@ namespace Portal::WeatherSounds
 
 	void Update()
 	{
+		const auto now = std::chrono::steady_clock::now();
+		float      dt = 0.0f;
+		if (lastUpdate.time_since_epoch().count() != 0) {
+			dt = std::clamp(std::chrono::duration<float>(now - lastUpdate).count(), 0.0f, 0.1f);
+		}
+		lastUpdate = now;
+
 		auto*      sky = RE::Sky::GetSingleton();
 		const auto doorway = Manager::DoorwayToOutdoors();
 		heard = Heard(doorway);
+		const bool smoothWind = Manager::SmoothCaveAudio();
 		struct Wanted
 		{
 			RE::BGSSoundDescriptorForm* sound;
 			float                       volume;
 		};
 		std::vector<Wanted> wanted;
-		if (heard > 0.0f) {
+		if (heard > 0.0f && sky) {
 			for (auto* weather : { sky->currentWeather, sky->lastWeather != sky->currentWeather ? sky->lastWeather : nullptr }) {
 				if (!weather) {
 					continue;
 				}
-				const float amount = RainAmount(sky, weather);
-				// The street's rain, also where a mod has put a weather of its own in the sky indoors.
+				const float rainAmt = RainAmount(sky, weather);
+				const float windAmt = smoothWind ? WindAmount(sky, weather) : 0.0f;
+				// The street's rain (and wind with smooth cave audio), also where a mod puts a weather indoors.
 				for (const auto* entry : StreetWeather::Outdoor(weather)->sounds) {
 					auto* sound = RE::TESForm::LookupByID<RE::BGSSoundDescriptorForm>(entry->soundFormID);
-					if (entry->type != RE::TESWeather::SoundType::kPrecip || !sound || !HeardOutside(sound, doorway->outside)) {
+					if (!sound || !HeardOutside(sound, doorway->outside)) {
+						continue;
+					}
+					float amount = 0.0f;
+					if (entry->type == RE::TESWeather::SoundType::kPrecip) {
+						amount = rainAmt;
+					} else if (smoothWind && entry->type == RE::TESWeather::SoundType::kWind) {
+						amount = windAmt;
+					} else {
 						continue;
 					}
 					// The same loop in both weathers plays once, as loud as the louder (the sky's way).
@@ -167,7 +203,17 @@ namespace Portal::WeatherSounds
 				}
 				it = loops.insert(loops.end(), Loop{ sound->GetFormID(), handle, -1.0f });
 			}
-			if (it->volume != volume) {
+			if (smoothWind && it->volume >= 0.0f && dt > 0.0f) {
+				const float alpha = 1.0f - std::exp(-dt * 5.0f);
+				float       smoothed = it->volume + (volume - it->volume) * alpha;
+				if (std::abs(smoothed - volume) < 0.005f) {
+					smoothed = volume;
+				}
+				if (std::abs(smoothed - it->volume) > 0.002f) {
+					it->handle.SetVolume(smoothed);
+					it->volume = smoothed;
+				}
+			} else if (it->volume != volume) {
 				it->handle.SetVolume(volume);
 				it->volume = volume;
 			}

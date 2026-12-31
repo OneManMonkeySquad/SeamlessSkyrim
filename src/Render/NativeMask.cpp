@@ -55,9 +55,9 @@ namespace
 
 	// ---- one draw's cut, worked out at the shader's per-draw setup -------------------------
 
-	// X's five planes, and a city gate's passage end.
-	constexpr int kPlanesPerPiece = 6;
-	constexpr int kMaxPieces = 6;
+	// X's planes (1 door + up to 7 edges, or 1 door + 4 edges + city gate passage end).
+	constexpr int kPlanesPerPiece = Render::Doorway::kMaxPortalPlanes;
+	constexpr int kMaxPieces = Render::Doorway::kMaxPortalPlanes;
 
 	struct Piece
 	{
@@ -299,8 +299,10 @@ namespace
 		const auto* groups = job.inGroups = InGroups(a_pass->geometry);
 		const bool  mergedSpace = Portal::Manager::IsMergedShape(a_pass->geometry) || (groups && Portal::StreetGrass::IsMerged(a_pass->geometry));
 		const bool  cameraSpace = mergedSpace == door->cameraMerged;
-		Plane doorway[5];
-		if (!Render::Doorway::Planes(*door, Eye(), doorway)) {
+		Plane doorway[kPlanesPerPiece];
+		const float extraDepth = cameraSpace ? 0.0f : door->farClipExtra;
+		const int   doorCount = Render::Doorway::Planes(*door, Eye(), doorway, extraDepth);
+		if (doorCount == 0) {
 			if (!cameraSpace) {
 				job.active = job.skip = true;
 				++stats.passesLeftOut;
@@ -309,9 +311,11 @@ namespace
 		}
 
 		Plane planes[kPlanesPerPiece];
-		std::ranges::copy(doorway, planes);
-		int count = 5;
-		if (gatePassage > 0.0f) {
+		for (int i = 0; i < doorCount; ++i) {
+			planes[i] = doorway[i];
+		}
+		int count = doorCount;
+		if (gatePassage > 0.0f && count < kPlanesPerPiece) {
 			// A city gate: X ends where the far gate stands in the world (the fork's SeamlessDoorClips).
 			planes[count++] = Render::Doorway::Through(door->center + door->normal * gatePassage, door->normal * -1.0f);
 		}
@@ -508,18 +512,18 @@ namespace
 		return std::format(
 			"cbuffer SeamlessClip : register(b0) {{ float4 SeamlessPlanes[{3}]; uint4 SeamlessPieces; }};\n"
 			"struct V {{\n{0}}};\n"
-			"struct G {{\n{0}\tfloat4 seamlessClip0 : SV_ClipDistance0;\n\tfloat2 seamlessClip1 : SV_ClipDistance1;\n}};\n"
+			"struct G {{\n{0}\tfloat4 seamlessClip0 : SV_ClipDistance0;\n\tfloat4 seamlessClip1 : SV_ClipDistance1;\n}};\n"
 			"[instance({4})]\n"
 			"[maxvertexcount(3)]\n"
 			"void main(triangle V input[3], uint k : SV_GSInstanceID, inout TriangleStream<G> stream) {{\n"
 			"\tif (k >= SeamlessPieces.x) return;\n"
 			"\tuint b = k * {5};\n"
 			"\tfloat4 clip0[3];\n"
-			"\tfloat2 clip1[3];\n"
+			"\tfloat4 clip1[3];\n"
 			"\t[unroll] for (uint j = 0; j < 3; ++j) {{\n"
 			"\t\tfloat4 p = input[j].f{2};\n"
 			"\t\tclip0[j] = float4(dot(SeamlessPlanes[b], p), dot(SeamlessPlanes[b + 1], p), dot(SeamlessPlanes[b + 2], p), dot(SeamlessPlanes[b + 3], p));\n"
-			"\t\tclip1[j] = float2(dot(SeamlessPlanes[b + 4], p), dot(SeamlessPlanes[b + 5], p));\n"
+			"\t\tclip1[j] = float4(dot(SeamlessPlanes[b + 4], p), dot(SeamlessPlanes[b + 5], p), dot(SeamlessPlanes[b + 6], p), dot(SeamlessPlanes[b + 7], p));\n"
 			"\t}}\n"
 			"\tif (any(max(max(clip0[0], clip0[1]), clip0[2]) < 0) || any(max(max(clip1[0], clip1[1]), clip1[2]) < 0)) return;\n"
 			"\t[unroll] for (uint i = 0; i < 3; ++i) {{\n"
@@ -1109,6 +1113,45 @@ namespace
 				}
 				const LightingSwap swap(a_shader, a_pass);
 				func(a_shader, a_pass, a_flags);
+			} else if constexpr (Shader == 2) {
+				// Guard against BSEffectShader::SetupGeometry reading NiLight::fade (+0x134) from a null
+				// sunLight->light when drawing sky/cloud effects (e.g. INV_CloudShape02_O) in SeamlessPortalScene.
+				if (!a_pass || !a_pass->geometry || !a_pass->shaderProperty || !a_pass->shaderProperty->material) {
+					job.active = true;
+					job.skip = true;
+					return;
+				}
+				auto*        accumulator = RE::BSShaderAccumulator::GetCurrentAccumulator();
+				auto*        scene = accumulator ? accumulator->GetRuntimeData().activeShadowSceneNode : nullptr;
+				RE::BSLight* savedSun = nullptr;
+				bool         swappedSun = false;
+				if (scene) {
+					auto& sdata = scene->GetRuntimeData();
+					if (!sdata.sunLight || !sdata.sunLight->light) {
+						auto* world = RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0];
+						if (world && world != scene && world->GetRuntimeData().sunLight && world->GetRuntimeData().sunLight->light) {
+							savedSun = sdata.sunLight;
+							sdata.sunLight = world->GetRuntimeData().sunLight;
+							swappedSun = true;
+							static bool logged = false;
+							if (!std::exchange(logged, true)) {
+								logger::info("native mask: prevented null sunLight crash in BSEffectShader (borrowed world sunLight)");
+							}
+						} else {
+							static bool loggedSkip = false;
+							if (!std::exchange(loggedSkip, true)) {
+								logger::info("native mask: skipped BSEffectShader pass with null sunLight");
+							}
+							job.active = true;
+							job.skip = true;
+							return;
+						}
+					}
+				}
+				func(a_shader, a_pass, a_flags);
+				if (swappedSun && scene) {
+					scene->GetRuntimeData().sunLight = savedSun;
+				}
 			} else if constexpr (Shader == 5) {
 				const StreetSunSwap swap;
 				func(a_shader, a_pass, a_flags);
@@ -1219,6 +1262,15 @@ namespace Render::Native
 			return;
 		}
 		door = Door::From(a_door);
+	}
+
+	void SetDoorShape(const Render::Doorway::Door* a_door)
+	{
+		if (!a_door) {
+			door.reset();
+			return;
+		}
+		door = *a_door;
 	}
 
 	void SetGatePassage(float a_depth)

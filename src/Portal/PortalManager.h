@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Render/DoorwayPlanes.h"
+
 struct IDXGISwapChain;
 
 // Runs the door portals: picks the load door the player is approaching, keeps the cell behind it
@@ -45,7 +47,7 @@ namespace Portal::Manager
 	// The image space blended across the doorway, for where the camera is now. Update does it too;
 	// a crossing calls it again once it has placed the camera in the new space, where the engine's
 	// own image space is still the space's just left (a_engineHasSpace false).
-	void UpdateImageSpace(bool a_engineHasSpace = false);
+	void UpdateImageSpace(bool a_engineHasSpace = false, float a_delta = 0.0f);
 
 	// Release before anything that must not see a foreign attached cell (save, load).
 	// a_holdoff: seconds before a portal may attach again (e.g. while a save is being written).
@@ -107,6 +109,7 @@ namespace Portal::Manager
 		RE::NiPoint3       center;
 		float              open;
 		RE::TESObjectREFR* outside;
+		bool               isCave = false;
 	};
 	[[nodiscard]] std::optional<OutdoorsDoorway> DoorwayToOutdoors();
 	// Main thread: the interior the player is in shows the sky's dome only for the street merged
@@ -142,6 +145,57 @@ namespace Portal::Manager
 	// a_radius. The portal's alone, the menu showed a shop's other door (holding the portal from up
 	// to ReleaseRadius away) at a door switched off, which then couldn't be switched back on.
 	[[nodiscard]] std::optional<DoorPair> DoorPairAt(float a_radius);
+
+	// Targeted portal (crosshair ray first, fallback nearest within 600) for editor + green overlay.
+	struct PortalTarget
+	{
+		RE::FormID              sourceDoor = 0;
+		RE::FormID              linkedDoor = 0;
+		bool                    lookingAt = false;
+		::Render::Doorway::Door shape{};
+		bool                    hasShape = false;
+	};
+	[[nodiscard]] std::optional<PortalTarget> TargetedPortal(float a_maxDist = 1400.0f, std::optional<RE::FormID> a_lockedSource = std::nullopt);
+	// Static/world object currently under the crosshair or along an arbitrary ray (skips player, actors, doors).
+	[[nodiscard]] RE::TESObjectREFR*          PickBlockingObjectAlongRay(const RE::NiPoint3& a_from, const RE::NiPoint3& a_dir, float a_maxDist = 1800.0f);
+	[[nodiscard]] RE::TESObjectREFR*          PickBlockingObjectUnderCrosshair(float a_maxDist = 1200.0f);
+	// Immediately apply/restore hidden blocking objects for a portal key.
+	void                                      SyncHiddenObjects(RE::FormID a_key);
+	void                                      RestoreHiddenObjectNow(RE::FormID a_ref);
+	// Immediately sync/clear protected occluding rock shapes for a portal key.
+	void                                      SyncProtectedObjects(RE::FormID a_key);
+	void                                      ClearProtectedObjectsNow();
+	// Scans foreground entrance rocks/arches framing a_shape and marks them protected (skipping unlit plugs, doors, actors, clutter, and floor).
+	// Returns newly added FormIDs for single-step Undo.
+	std::vector<RE::FormID>                   AutoProtectEntranceRocks(RE::FormID a_key, RE::FormID a_source, const ::Render::Doorway::Door& a_shape);
+
+	// Open cave support (AutoLoadDoor) and green portal highlight overlay settings.
+	void               SetSeamlessCaves(bool a_enabled);
+	[[nodiscard]] bool SeamlessCaves();
+	void               SetPortalHighlightOverlay(bool a_enabled);
+	[[nodiscard]] bool PortalHighlightOverlay();
+	void               SetMenuOverlayActive(bool a_active);
+	[[nodiscard]] bool MenuOverlayActive();
+	void               SetMouseEditorKey(int a_vk);
+	[[nodiscard]] int  MouseEditorKey();
+	void               SetVerboseLog(bool a_enabled);
+	[[nodiscard]] bool VerboseLog();
+	// Real exterior world grid radius behind interior/cave doors: 1=3x3 (9), 2=5x5 (25), 3=7x7 (49).
+	void               SetExteriorGridRadius(int a_radius);
+	[[nodiscard]] int  ExteriorGridRadius();
+	// Skip flat blurred fallback doorway pictures (always wait for the real 3D space).
+	void               SetSkipFallbackPictures(bool a_skip);
+	[[nodiscard]] bool SkipFallbackPictures();
+	// Experimental: walk into rooms without switching cell on the threshold.
+	void               SetWalkIntoRooms(bool a_enabled);
+	[[nodiscard]] bool WalkIntoRooms();
+	// Stage 4: smooth crossing pacing, cave/door lighting & eye adaptation, cave ambient/wind audio.
+	void               SetSplitCrossingLoad(bool a_enabled);
+	[[nodiscard]] bool SplitCrossingLoad();
+	void               SetSmoothLightTransition(bool a_enabled);
+	[[nodiscard]] bool SmoothLightTransition();
+	void               SetSmoothCaveAudio(bool a_enabled);
+	[[nodiscard]] bool SmoothCaveAudio();
 	// The remote cells are merged into the world scene right now.
 	[[nodiscard]] bool Merged();
 	// Main thread: the street is merged into the interior the player is in.
@@ -234,6 +288,7 @@ namespace Portal::Manager
 		std::vector<RE::TESObjectCELL*> cells;
 		float                           open;
 		float                           away;
+		bool                            isCave = false;
 	};
 	[[nodiscard]] std::vector<MergedSpace> MergedSpaces();
 	// Any thread: which merged room a shape is in, by its slot with the render backend (0 the shown

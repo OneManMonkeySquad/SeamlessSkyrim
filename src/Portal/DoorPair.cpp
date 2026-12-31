@@ -33,6 +33,173 @@ namespace Portal::Doors
 		// Recursive: Swing measures and reads under the same lock.
 		std::recursive_mutex geometryLock;
 
+		// ---- Open cave (AutoLoadDoor) ray-fitted doorway frame --------------------------------
+		float caveInsetPercent = 62.0f;  // 15..95% of marker->door distance (deeper by default behind entrance rocks)
+		float caveWidthScale = 1.0f;     // 0.6..1.5
+		float caveHeightScale = 1.0f;    // 0.6..1.5
+
+		struct AutoCaveBox
+		{
+			RE::NiPoint3 center;
+			RE::NiPoint3 right;
+			RE::NiPoint3 inDir;
+			float        outYaw = 0.0f;
+			float        floorZ = 0.0f;
+			float        halfWidth = 115.0f;
+			float        halfDepth = 16.0f;
+			float        halfHeight = 115.0f;
+			bool         rayMeasured = false;
+		};
+
+		std::unordered_map<RE::FormID, AutoCaveBox> autoCaveCache;  // under geometryLock
+
+		bool IsAutoCaveImpl(RE::TESObjectREFR* a_door)
+		{
+			auto* base = a_door ? a_door->GetBaseObject() : nullptr;
+			return base && base->Is(RE::FormType::Door) &&
+			       base->As<RE::TESObjectDOOR>()->flags.any(RE::TESObjectDOOR::Flag::kAutomatic);
+		}
+
+		std::optional<float> CaveRayDistance(RE::bhkWorld* a_world, const RE::NiPoint3& a_from, const RE::NiPoint3& a_dir, float a_maxDist)
+		{
+			if (!a_world || a_maxDist <= 1.0f) {
+				return std::nullopt;
+			}
+			const float     scale = RE::bhkWorld::GetWorldScale();
+			const auto      to = a_from + a_dir * a_maxDist;
+			RE::bhkPickData pick;
+			pick.rayInput.from = RE::hkVector4(a_from.x * scale, a_from.y * scale, a_from.z * scale, 0.0f);
+			pick.rayInput.to = RE::hkVector4(to.x * scale, to.y * scale, to.z * scale, 0.0f);
+			pick.rayInput.filterInfo.SetCollisionLayer(RE::COL_LAYER::kCharController);
+			if (!a_world->PickObject(pick) || !pick.rayOutput.HasHit()) {
+				return std::nullopt;
+			}
+			return std::clamp(pick.rayOutput.hitFraction * a_maxDist, 0.0f, a_maxDist);
+		}
+
+		std::optional<AutoCaveBox> AutoCaveFrame(RE::TESObjectREFR* a_door)
+		{
+			if (!IsAutoCaveImpl(a_door)) {
+				return std::nullopt;
+			}
+			auto* tp = a_door->extraList.GetByType<RE::ExtraTeleport>();
+			auto  linked = tp && tp->teleportData ? tp->teleportData->linkedDoor.get() : nullptr;
+			auto* back = linked ? linked->extraList.GetByType<RE::ExtraTeleport>() : nullptr;
+			if (!back || !back->teleportData) {
+				return std::nullopt;
+			}
+			auto* cell = a_door->GetParentCell();
+			auto* world = (cell && cell->cellState.get() == RE::TESObjectCELL::CellState::kAttached) ? cell->GetbhkWorld() : nullptr;
+			const auto id = a_door->GetFormID();
+			if (world) {
+				std::scoped_lock lock(geometryLock);
+				if (const auto it = autoCaveCache.find(id); it != autoCaveCache.end() && it->second.rayMeasured) {
+					return it->second;
+				}
+			}
+			const auto&        markerPos = back->teleportData->position;
+			const float        outYaw = back->teleportData->rotation.z;
+			const RE::NiPoint3 inDir{ -std::sin(outYaw), -std::cos(outYaw), 0.0f };
+			const RE::NiPoint3 right{ -inDir.y, inDir.x, 0.0f };
+			const auto         doorPos = a_door->GetPosition();
+			const float        horizDist = std::hypot(doorPos.x - markerPos.x, doorPos.y - markerPos.y);
+			float              inset = std::clamp(horizDist * (caveInsetPercent / 100.0f), 120.0f, 520.0f);
+
+			AutoCaveBox box;
+			box.inDir = inDir;
+			box.right = right;
+			box.outYaw = outYaw;
+			box.halfDepth = 16.0f;
+
+			if (!world) {
+				box.floorZ = markerPos.z;
+				box.halfWidth = 115.0f * caveWidthScale;
+				box.halfHeight = 115.0f * caveHeightScale;
+				box.center = { markerPos.x + inDir.x * inset, markerPos.y + inDir.y * inset, box.floorZ + box.halfHeight - 2.0f };
+				box.rayMeasured = false;
+				return box;
+			}
+
+			// 3-ray wall probe so a single protruding side boulder does not push the portal out into the foreground.
+			{
+				bool  allBlocked = true;
+				float furthestHit = 0.0f;
+				for (const float sideOffset : { -35.0f, 0.0f, 35.0f }) {
+					const RE::NiPoint3 origin{ markerPos.x + right.x * sideOffset, markerPos.y + right.y * sideOffset, markerPos.z + 90.0f };
+					if (const auto hit = CaveRayDistance(world, origin, inDir, inset + 30.0f)) {
+						if (*hit < inset + 10.0f) {
+							furthestHit = std::max(furthestHit, *hit);
+						} else {
+							allBlocked = false;
+						}
+					} else {
+						allBlocked = false;
+					}
+				}
+				if (allBlocked && furthestHit > 0.0f) {
+					inset = std::max(70.0f, furthestHit - 14.0f);
+				}
+			}
+			float cx = markerPos.x + inDir.x * inset;
+			float cy = markerPos.y + inDir.y * inset;
+
+			const float floorZ = [&]() {
+				if (const auto hit = CaveRayDistance(world, { cx, cy, markerPos.z + 180.0f }, { 0.0f, 0.0f, -1.0f }, 380.0f)) {
+					return (markerPos.z + 180.0f) - *hit;
+				}
+				return markerPos.z;
+			}();
+
+			const float ceilZ = [&]() {
+				if (const auto hit = CaveRayDistance(world, { cx, cy, floorZ + 55.0f }, { 0.0f, 0.0f, 1.0f }, 280.0f)) {
+					return std::clamp(floorZ + 55.0f + *hit, floorZ + 145.0f, floorZ + 260.0f);
+				}
+				return floorZ + 220.0f;
+			}();
+
+			const auto measureSide = [&](const RE::NiPoint3& a_sideDir) {
+				float best = 0.0f;
+				bool  any = false;
+				for (const float h : { 70.0f, 125.0f }) {
+					if (const auto hit = CaveRayDistance(world, { cx, cy, floorZ + h }, a_sideDir, 220.0f)) {
+						best = any ? std::max(best, *hit) : *hit;
+						any = true;
+					}
+				}
+				return std::clamp(any ? best : 110.0f, 55.0f, 185.0f);
+			};
+			const float leftDist = measureSide(right * -1.0f);
+			const float rightDist = measureSide(right);
+			const float lateralShift = std::clamp(0.5f * (rightDist - leftDist), -75.0f, 75.0f);
+			cx += right.x * lateralShift;
+			cy += right.y * lateralShift;
+
+			const float halfWidth = std::clamp((0.5f * (leftDist + rightDist) + 12.0f) * caveWidthScale, 65.0f, 175.0f);
+			const float bottom = floorZ - 2.0f;
+			const float top = floorZ + std::clamp((ceilZ - floorZ + 8.0f) * caveHeightScale, 130.0f, 270.0f);
+
+			box.floorZ = floorZ;
+			box.halfWidth = halfWidth;
+			box.halfHeight = 0.5f * (top - bottom);
+			box.center = { cx, cy, 0.5f * (bottom + top) };
+			box.rayMeasured = true;
+
+			{
+				std::scoped_lock lock(geometryLock);
+				const auto       prev = autoCaveCache.find(id);
+				const bool       changed = prev == autoCaveCache.end() ||
+				                           prev->second.center.GetDistance(box.center) > 0.5f ||
+				                           std::abs(prev->second.halfWidth - box.halfWidth) > 0.5f ||
+				                           std::abs(prev->second.halfHeight - box.halfHeight) > 0.5f;
+				autoCaveCache[id] = box;
+				if (changed) {
+					logger::info("portal: auto-cave {:08X} fitted at ({:.0f},{:.0f},{:.0f}) inset={:.0f} floorZ={:.0f} w={:.0f} h={:.0f} (L={:.0f} R={:.0f})",
+						id, box.center.x, box.center.y, box.center.z, inset, floorZ, box.halfWidth * 2.0f, box.halfHeight * 2.0f, leftDist, rightDist);
+				}
+			}
+			return box;
+		}
+
 		// A door swung open (Swing).
 		struct SwungDoor
 		{
@@ -763,6 +930,9 @@ namespace Portal::Doors
 
 	void Swing(RE::TESObjectREFR* a_door, const RE::NiPoint3& a_room, float a_amount, RE::FormID a_settings)
 	{
+		if (IsAutoCaveImpl(a_door)) {
+			return;
+		}
 		const float degrees = SwingDegrees(a_settings);
 		const auto  leafShift = LeavesShifted(a_settings);
 		auto* door3D = a_door ? a_door->Get3D() : nullptr;
@@ -970,6 +1140,16 @@ namespace Portal::Doors
 
 	std::array<RE::NiPoint3, 8> Corners(RE::TESObjectREFR* a_door)
 	{
+		if (const auto cave = AutoCaveFrame(a_door)) {
+			std::array<RE::NiPoint3, 8> corners;
+			for (int i = 0; i < 8; ++i) {
+				const float sR = (i & 1) ? cave->halfWidth : -cave->halfWidth;
+				const float sD = (i & 2) ? cave->halfDepth : -cave->halfDepth;
+				const float sH = (i & 4) ? cave->halfHeight : -cave->halfHeight;
+				corners[i] = cave->center + cave->right * sR + cave->inDir * sD + RE::NiPoint3{ 0.0f, 0.0f, sH };
+			}
+			return corners;
+		}
 		Box box;
 		{
 			std::scoped_lock lock(geometryLock);
@@ -980,6 +1160,9 @@ namespace Portal::Doors
 
 	RE::NiPoint3 Center(RE::TESObjectREFR* a_door)
 	{
+		if (const auto cave = AutoCaveFrame(a_door)) {
+			return cave->center;
+		}
 		RE::NiPoint3 sum;
 		for (const auto& c : Corners(a_door)) {
 			sum += c;
@@ -989,6 +1172,15 @@ namespace Portal::Doors
 
 	std::array<RE::NiPoint3, 4> Quad(RE::TESObjectREFR* a_door, const RE::NiPoint3& a_viewer, bool a_behindPanel, bool a_wholeMesh)
 	{
+		if (const auto cave = AutoCaveFrame(a_door)) {
+			const auto         c = Corners(a_door);
+			const RE::NiPoint3 outward = cave->inDir;
+			const bool         maxSide = (a_viewer - cave->center).Dot(outward) > 0.0f;
+			const bool         maxFace = maxSide != a_behindPanel;
+			const int          face = maxFace ? 2 : 0;
+			const auto         shift = outward * (maxFace ? 2.0f : -2.0f);
+			return { c[face] + shift, c[face | 1] + shift, c[face | 4] + shift, c[face | 5] + shift };
+		}
 		bool thinX;
 		Box  box;
 		{
@@ -1037,6 +1229,9 @@ namespace Portal::Doors
 
 	PanelSize Size(RE::TESObjectREFR* a_door)
 	{
+		if (const auto cave = AutoCaveFrame(a_door)) {
+			return { cave->halfWidth, cave->halfDepth, cave->halfHeight };
+		}
 		Box   box;
 		bool  thinX;
 		{
@@ -1058,6 +1253,9 @@ namespace Portal::Doors
 		// marker puts whoever comes through): the box that hides the void behind a closed door.
 		std::vector<RE::NiPointer<RE::BSGeometry>> BehindPanel(RE::TESObjectREFR* a_door)
 		{
+			if (IsAutoCaveImpl(a_door)) {
+				return {};
+			}
 			auto* teleport = a_door->extraList.GetByType<RE::ExtraTeleport>();
 			auto  partner = teleport && teleport->teleportData ? teleport->teleportData->linkedDoor.get() : nullptr;
 			auto* partnerTeleport = partner ? partner->extraList.GetByType<RE::ExtraTeleport>() : nullptr;
@@ -1115,11 +1313,15 @@ namespace Portal::Doors
 			bool                        alwaysOpen = false;
 			bool                        farPicture = false;
 			bool                        hingeSwapped = false;
-			std::optional<Floors>       floors;  // measured, not a setting; none before
+			std::optional<Floors>   floors;  // measured, not a setting; none before
+			WindowTune              window;
+			std::vector<RE::FormID> hidden;
+			std::vector<RE::FormID> protectedObjs;
 		};
-		std::mutex                               correctionsLock;
-		std::unordered_map<RE::FormID, DoorData> doorData;  // under correctionsLock
-		bool                                     correctionsLoaded = false;
+		std::mutex                                  correctionsLock;
+		std::unordered_map<RE::FormID, DoorData>    doorData;         // under correctionsLock
+		std::unordered_map<RE::FormID, WindowTune>  sideWindowTunes;  // under correctionsLock (per-side override on source door)
+		bool                                        correctionsLoaded = false;
 
 		// The doors the mod ships with. Never written: an update replaces it, which would take the
 		// player's own tunings with it if they were kept here too.
@@ -1240,6 +1442,98 @@ namespace Portal::Doors
 					 std::pair{ L"DoorFarPicture", &DoorData::farPicture }, std::pair{ L"DoorHingeSwapped", &DoorData::hingeSwapped } }) {
 				each(section, [setting](DoorData& a_door, const wchar_t* a_value) { a_door.*setting = std::wcstol(a_value, nullptr, 10) != 0; });
 			}
+			const auto parseWindowPos = [](WindowTune& a_w, const wchar_t* a_value) {
+				std::swscanf(a_value, L"%f,%f,%f,%f,%f", &a_w.frameX, &a_w.frameY, &a_w.frameZ, &a_w.frameYaw, &a_w.framePitch);
+				a_w.framePitch = std::clamp(a_w.framePitch, -60.0f, 60.0f);
+			};
+			const auto parseWindowEdges = [](WindowTune& a_w, const wchar_t* a_value) {
+				std::swscanf(a_value, L"%f,%f,%f,%f", &a_w.leftDelta, &a_w.rightDelta, &a_w.topDelta, &a_w.bottomDelta);
+			};
+			const auto parseWindowShape = [](WindowTune& a_w, const wchar_t* a_value) {
+				int shapeInt = 0;
+				if (std::swscanf(a_value, L"%d,%f,%f,%f,%f,%f", &shapeInt, &a_w.topLeftCut, &a_w.topRightCut, &a_w.bottomLeftCut, &a_w.bottomRightCut, &a_w.farClipExtra) >= 1) {
+					a_w.shape = static_cast<PortalShape>(std::clamp(shapeInt, 0, 4));
+					a_w.topLeftCut = std::clamp(a_w.topLeftCut, 0.0f, 0.95f);
+					a_w.topRightCut = std::clamp(a_w.topRightCut, 0.0f, 0.95f);
+					a_w.bottomLeftCut = std::clamp(a_w.bottomLeftCut, 0.0f, 0.95f);
+					a_w.bottomRightCut = std::clamp(a_w.bottomRightCut, 0.0f, 0.95f);
+					a_w.farClipExtra = std::clamp(a_w.farClipExtra, 0.0f, 400.0f);
+				}
+			};
+			const auto parsePoints = [](WindowTune& a_w, const wchar_t* a_value) {
+				if (std::swscanf(a_value, L"%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f",
+					&a_w.ptU[0], &a_w.ptV[0], &a_w.ptU[1], &a_w.ptV[1], &a_w.ptU[2], &a_w.ptV[2],
+					&a_w.ptU[3], &a_w.ptV[3], &a_w.ptU[4], &a_w.ptV[4], &a_w.ptU[5], &a_w.ptV[5],
+					&a_w.ptU[6], &a_w.ptV[6]) == 14) {
+					for (int i = 0; i < 7; ++i) {
+						a_w.ptU[i] = std::clamp(a_w.ptU[i], -1.8f, 1.8f);
+						a_w.ptV[i] = std::clamp(a_w.ptV[i], -1.8f, 1.8f);
+					}
+					a_w.freeformInit = true;
+				}
+			};
+			each(L"DoorWindowPos", [&](DoorData& a_door, const wchar_t* a_value) { parseWindowPos(a_door.window, a_value); });
+			each(L"DoorWindowEdges", [&](DoorData& a_door, const wchar_t* a_value) { parseWindowEdges(a_door.window, a_value); });
+			each(L"DoorWindowShape", [&](DoorData& a_door, const wchar_t* a_value) { parseWindowShape(a_door.window, a_value); });
+			each(L"DoorWindowPoints", [&](DoorData& a_door, const wchar_t* a_value) { parsePoints(a_door.window, a_value); });
+			ForEachEntry(a_sections, L"DoorSideWindowPos", [&](RE::FormID a_door, const wchar_t* a_value) { parseWindowPos(sideWindowTunes[a_door], a_value); });
+			ForEachEntry(a_sections, L"DoorSideWindowEdges", [&](RE::FormID a_door, const wchar_t* a_value) { parseWindowEdges(sideWindowTunes[a_door], a_value); });
+			ForEachEntry(a_sections, L"DoorSideWindowShape", [&](RE::FormID a_door, const wchar_t* a_value) { parseWindowShape(sideWindowTunes[a_door], a_value); });
+			ForEachEntry(a_sections, L"DoorSideWindowPoints", [&](RE::FormID a_door, const wchar_t* a_value) { parsePoints(sideWindowTunes[a_door], a_value); });
+			each(L"DoorHidden", [](DoorData& a_door, const wchar_t* a_value) {
+				auto*             handler = RE::TESDataHandler::GetSingleton();
+				std::wstring_view rest(a_value);
+				while (!rest.empty()) {
+					const auto comma = rest.find(L',');
+					const auto token = comma == std::wstring_view::npos ? rest : rest.substr(0, comma);
+					rest = comma == std::wstring_view::npos ? std::wstring_view{} : rest.substr(comma + 1);
+					const auto bar = token.find(L'|');
+					if (bar == std::wstring_view::npos) {
+						continue;
+					}
+					const std::string file = Paths::Narrow(token.substr(0, bar));
+					const auto        local = static_cast<RE::FormID>(std::wcstoul(std::wstring(token.substr(bar + 1)).c_str(), nullptr, 16));
+					if (const auto id = handler->LookupFormID(local, file); id != 0 && std::ranges::find(a_door.hidden, id) == a_door.hidden.end()) {
+						a_door.hidden.push_back(id);
+					}
+				}
+			});
+			each(L"DoorProtected", [](DoorData& a_door, const wchar_t* a_value) {
+				auto*             handler = RE::TESDataHandler::GetSingleton();
+				std::wstring_view rest(a_value);
+				while (!rest.empty()) {
+					const auto comma = rest.find(L',');
+					const auto token = comma == std::wstring_view::npos ? rest : rest.substr(0, comma);
+					rest = comma == std::wstring_view::npos ? std::wstring_view{} : rest.substr(comma + 1);
+					const auto bar = token.find(L'|');
+					if (bar == std::wstring_view::npos) {
+						continue;
+					}
+					const std::string file = Paths::Narrow(token.substr(0, bar));
+					const auto        local = static_cast<RE::FormID>(std::wcstoul(std::wstring(token.substr(bar + 1)).c_str(), nullptr, 16));
+					if (const auto id = handler->LookupFormID(local, file); id != 0 && std::ranges::find(a_door.protectedObjs, id) == a_door.protectedObjs.end()) {
+						a_door.protectedObjs.push_back(id);
+					}
+				}
+			});
+		}
+
+		WindowTune MirrorWindowForOtherSide(const WindowTune& a_w)
+		{
+			WindowTune m = a_w;
+			m.frameX = -a_w.frameX;
+			m.frameY = -a_w.frameY;
+			m.framePitch = -a_w.framePitch;
+			m.leftDelta = a_w.rightDelta;
+			m.rightDelta = a_w.leftDelta;
+			m.topLeftCut = a_w.topRightCut;
+			m.topRightCut = a_w.topLeftCut;
+			m.bottomLeftCut = a_w.bottomRightCut;
+			m.bottomRightCut = a_w.bottomLeftCut;
+			for (int i = 0; i < 7; ++i) {
+				m.ptU[i] = -a_w.ptU[i];
+			}
+			return m;
 		}
 
 		void LoadCorrections()
@@ -1253,7 +1547,10 @@ namespace Portal::Doors
 			// not the shipped value. SaveCorrection always writes [DoorPortal], so a tuned door is in
 			// the file even when all its settings are the built-in ones.
 			const auto tunings = ReadSections(TuningsFile());
-			ForEachEntry(tunings, {}, [](RE::FormID a_door, const wchar_t*) { doorData.erase(a_door); });
+			ForEachEntry(tunings, {}, [](RE::FormID a_door, const wchar_t*) {
+				doorData.erase(a_door);
+				sideWindowTunes.erase(a_door);
+			});
 			const auto shipped = doorData.size();
 			Apply(tunings);
 			logger::info("portal: settings loaded for {} door(s) as shipped, {} tuned by the player", shipped, doorData.size() - shipped);
@@ -1394,13 +1691,14 @@ namespace Portal::Doors
 	float Correction(RE::FormID a_door) { return Get(a_door, &DoorData::turn); }
 	void  SetCorrection(RE::FormID a_door, float a_degrees) { Set(a_door, &DoorData::turn, a_degrees); }
 
-	void SaveCorrection(RE::FormID a_door)
+	void SaveCorrection(RE::FormID a_door, RE::FormID a_sourceSide)
 	{
 		const auto door = [&] { std::scoped_lock lock(correctionsLock); return DataOf(a_door); }();
 		const auto key = CorrectionKey(a_door);
 		const auto file = TuningsFile();
+		const auto wkey = Paths::Widen(key);
 		// Not a_kept: the entry is taken out, which leaves the built-in setting.
-		const auto write = [&, wkey = Paths::Widen(key)](const wchar_t* a_section, bool a_kept, const std::wstring& a_value) {
+		const auto write = [&](const wchar_t* a_section, bool a_kept, const std::wstring& a_value) {
 			::WritePrivateProfileStringW(a_section, wkey.c_str(), a_kept ? a_value.c_str() : nullptr, file.c_str());
 		};
 		write(L"DoorTurn", door.turn != 0.0f, std::format(L"{:.2f}", door.turn));
@@ -1415,9 +1713,443 @@ namespace Portal::Doors
 		write(L"DoorAlwaysOpen", door.alwaysOpen, L"1");
 		write(L"DoorFarPicture", door.farPicture, L"1");
 		write(L"DoorHingeSwapped", door.hingeSwapped, L"1");
-		logger::info("portal: door {} saved: turned {:.2f} degrees, opens by {:.0f} degrees{}{}{}{}{}", key, door.turn, door.swing,
+
+		const auto writeWindow = [&](const std::wstring& a_wkey, const wchar_t* a_posSec, const wchar_t* a_edgeSec, const wchar_t* a_shapeSec, const wchar_t* a_ptsSec, const WindowTune& a_w, bool a_forceClear) {
+			const bool hasPos = !a_forceClear && (a_w.frameX != 0.0f || a_w.frameY != 0.0f || a_w.frameZ != 0.0f || a_w.frameYaw != 0.0f || a_w.framePitch != 0.0f);
+			const auto posVal = std::format(L"{:.1f},{:.1f},{:.1f},{:.1f},{:.1f}", a_w.frameX, a_w.frameY, a_w.frameZ, a_w.frameYaw, a_w.framePitch);
+			::WritePrivateProfileStringW(a_posSec, a_wkey.c_str(), hasPos ? posVal.c_str() : nullptr, file.c_str());
+
+			const bool hasEdges = !a_forceClear && (a_w.leftDelta != 0.0f || a_w.rightDelta != 0.0f || a_w.topDelta != 0.0f || a_w.bottomDelta != 0.0f);
+			const auto edgesVal = std::format(L"{:.1f},{:.1f},{:.1f},{:.1f}", a_w.leftDelta, a_w.rightDelta, a_w.topDelta, a_w.bottomDelta);
+			::WritePrivateProfileStringW(a_edgeSec, a_wkey.c_str(), hasEdges ? edgesVal.c_str() : nullptr, file.c_str());
+
+			const bool hasShape = !a_forceClear && (a_w.shape != PortalShape::kRectangle || a_w.topLeftCut != 0.0f || a_w.topRightCut != 0.0f ||
+			                      a_w.bottomLeftCut != 0.0f || a_w.bottomRightCut != 0.0f || a_w.farClipExtra != 0.0f);
+			const auto shapeVal = std::format(L"{},{:.3f},{:.3f},{:.3f},{:.3f},{:.1f}",
+				static_cast<int>(a_w.shape), a_w.topLeftCut, a_w.topRightCut, a_w.bottomLeftCut, a_w.bottomRightCut, a_w.farClipExtra);
+			::WritePrivateProfileStringW(a_shapeSec, a_wkey.c_str(), hasShape ? shapeVal.c_str() : nullptr, file.c_str());
+
+			const bool hasPts = !a_forceClear && a_w.freeformInit && a_w.shape == PortalShape::kFreeform;
+			const auto ptsVal = std::format(L"{:.3f},{:.3f},{:.3f},{:.3f},{:.3f},{:.3f},{:.3f},{:.3f},{:.3f},{:.3f},{:.3f},{:.3f},{:.3f},{:.3f}",
+				a_w.ptU[0], a_w.ptV[0], a_w.ptU[1], a_w.ptV[1], a_w.ptU[2], a_w.ptV[2],
+				a_w.ptU[3], a_w.ptV[3], a_w.ptU[4], a_w.ptV[4], a_w.ptU[5], a_w.ptV[5],
+				a_w.ptU[6], a_w.ptV[6]);
+			::WritePrivateProfileStringW(a_ptsSec, a_wkey.c_str(), hasPts ? ptsVal.c_str() : nullptr, file.c_str());
+		};
+
+		writeWindow(wkey, L"DoorWindowPos", L"DoorWindowEdges", L"DoorWindowShape", L"DoorWindowPoints", door.window, false);
+
+		const auto saveSide = [&](RE::FormID a_sideId) {
+			if (a_sideId == 0) {
+				return;
+			}
+			const auto swkey = Paths::Widen(CorrectionKey(a_sideId));
+			WindowTune sw{};
+			bool       hasSide = false;
+			{
+				std::scoped_lock lock(correctionsLock);
+				LoadCorrections();
+				if (const auto it = sideWindowTunes.find(a_sideId); it != sideWindowTunes.end()) {
+					sw = it->second;
+					hasSide = true;
+				}
+			}
+			writeWindow(swkey, L"DoorSideWindowPos", L"DoorSideWindowEdges", L"DoorSideWindowShape", L"DoorSideWindowPoints", sw, !hasSide);
+		};
+		saveSide(a_door);
+		if (a_sourceSide != 0 && a_sourceSide != a_door) {
+			saveSide(a_sourceSide);
+		}
+
+		std::wstring hiddenVal;
+		for (std::size_t i = 0; i < door.hidden.size(); ++i) {
+			if (i > 0) {
+				hiddenVal += L',';
+			}
+			hiddenVal += Paths::Widen(CorrectionKey(door.hidden[i]));
+		}
+		write(L"DoorHidden", !door.hidden.empty(), hiddenVal);
+
+		std::wstring protectedVal;
+		for (std::size_t i = 0; i < door.protectedObjs.size(); ++i) {
+			if (i > 0) {
+				protectedVal += L',';
+			}
+			protectedVal += Paths::Widen(CorrectionKey(door.protectedObjs[i]));
+		}
+		write(L"DoorProtected", !door.protectedObjs.empty(), protectedVal);
+
+		logger::info("portal: door {} saved: turned {:.2f} degrees, shift ({:.1f},{:.1f},{:.1f}), window shape={} pitch={:.1f} farClip={:.1f} hidden={} protected={}, opens by {:.0f} degrees{}{}{}{}{}",
+			key, door.turn, shift.x, shift.y, shift.z, static_cast<int>(door.window.shape), door.window.framePitch, door.window.farClipExtra, door.hidden.size(), door.protectedObjs.size(), door.swing,
 			door.portalOff ? ", portal off" : ", portal on", door.opensInward ? ", opens inward" : "", door.alwaysOpen ? ", always open" : "",
 			door.farPicture ? ", picture from afar" : "", door.hingeSwapped ? ", hinged on the other side" : "");
+	}
+
+	void ResetAllForDoor(RE::FormID a_door, RE::FormID a_otherSide)
+	{
+		std::scoped_lock lock(correctionsLock);
+		LoadCorrections();
+		doorData.erase(a_door);
+		sideWindowTunes.erase(a_door);
+		if (a_otherSide != 0) {
+			sideWindowTunes.erase(a_otherSide);
+		}
+		logger::info("portal: door {:08X} reset to built-in defaults (unsaved)", a_door);
+	}
+
+	void SeedFreeformPoints(WindowTune& a_tune, int a_preset)
+	{
+		a_tune.freeformInit = true;
+		if (a_preset == 1) {
+			constexpr float u[7]{ -1.0f, 1.0f, 1.0f, 0.58f, 0.0f, -0.58f, -1.0f };
+			constexpr float v[7]{ -1.0f, -1.0f, 0.25f, 0.85f, 1.0f, 0.85f, 0.25f };
+			for (int i = 0; i < 7; ++i) {
+				a_tune.ptU[i] = u[i];
+				a_tune.ptV[i] = v[i];
+			}
+		} else if (a_preset == 2) {
+			constexpr float u[7]{ -1.0f, 1.0f, 1.0f, 0.35f, -0.35f, -1.0f, -1.0f };
+			constexpr float v[7]{ -1.0f, -1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f };
+			for (int i = 0; i < 7; ++i) {
+				a_tune.ptU[i] = u[i];
+				a_tune.ptV[i] = v[i];
+			}
+		} else {
+			constexpr float kStep = (2.0f * RE::NI_PI) / 7.0f;
+			for (int i = 0; i < 7; ++i) {
+				const float theta = -0.5f * RE::NI_PI + (static_cast<float>(i) + 0.5f) * kStep;
+				a_tune.ptU[i] = std::cos(theta);
+				a_tune.ptV[i] = std::sin(theta);
+			}
+		}
+	}
+
+	WindowTune Window(RE::FormID a_door) { return Get(a_door, &DoorData::window); }
+	void       SetWindow(RE::FormID a_door, const WindowTune& a_tune) { Set(a_door, &DoorData::window, a_tune); }
+
+	bool HasSeparateSideWindow(RE::FormID a_source)
+	{
+		std::scoped_lock lock(correctionsLock);
+		LoadCorrections();
+		return sideWindowTunes.contains(a_source);
+	}
+
+	WindowTune SideWindow(RE::FormID a_source, RE::FormID a_key)
+	{
+		std::scoped_lock lock(correctionsLock);
+		LoadCorrections();
+		if (const auto it = sideWindowTunes.find(a_source); it != sideWindowTunes.end()) {
+			return it->second;
+		}
+		const WindowTune shared = DataOf(a_key).window;
+		return (a_source == a_key) ? shared : MirrorWindowForOtherSide(shared);
+	}
+
+	void SetSeparateSideWindow(RE::FormID a_source, RE::FormID a_key, bool a_separate)
+	{
+		std::scoped_lock lock(correctionsLock);
+		LoadCorrections();
+		if (a_separate) {
+			if (!sideWindowTunes.contains(a_source)) {
+				const WindowTune shared = DataOf(a_key).window;
+				sideWindowTunes[a_source] = (a_source == a_key) ? shared : MirrorWindowForOtherSide(shared);
+			}
+		} else {
+			sideWindowTunes.erase(a_source);
+		}
+	}
+
+	void SetSideWindow(RE::FormID a_source, RE::FormID a_key, const WindowTune& a_tune)
+	{
+		std::scoped_lock lock(correctionsLock);
+		LoadCorrections();
+		if (sideWindowTunes.contains(a_source)) {
+			sideWindowTunes[a_source] = a_tune;
+			return;
+		}
+		doorData[a_key].window = (a_source == a_key) ? a_tune : MirrorWindowForOtherSide(a_tune);
+	}
+
+	WindowTune MirroredOtherSideWindow(RE::FormID a_otherSource, RE::FormID a_key)
+	{
+		return MirrorWindowForOtherSide(SideWindow(a_otherSource, a_key));
+	}
+
+	std::vector<RE::FormID> HiddenObjects(RE::FormID a_door) { return Get(a_door, &DoorData::hidden); }
+
+	void AddHiddenObject(RE::FormID a_door, RE::FormID a_ref)
+	{
+		if (a_ref == 0) {
+			return;
+		}
+		std::scoped_lock lock(correctionsLock);
+		LoadCorrections();
+		auto& data = doorData[a_door];
+		std::erase(data.protectedObjs, a_ref);
+		if (std::ranges::find(data.hidden, a_ref) == data.hidden.end()) {
+			data.hidden.push_back(a_ref);
+			logger::info("portal: door {:08X} marked object {:08X} hidden", a_door, a_ref);
+		}
+	}
+
+	void RemoveHiddenObject(RE::FormID a_door, RE::FormID a_ref)
+	{
+		std::scoped_lock lock(correctionsLock);
+		LoadCorrections();
+		if (const auto it = doorData.find(a_door); it != doorData.end()) {
+			std::erase(it->second.hidden, a_ref);
+			logger::info("portal: door {:08X} restored object {:08X}", a_door, a_ref);
+		}
+	}
+
+	void ClearHiddenObjects(RE::FormID a_door)
+	{
+		std::scoped_lock lock(correctionsLock);
+		LoadCorrections();
+		if (const auto it = doorData.find(a_door); it != doorData.end()) {
+			it->second.hidden.clear();
+		}
+		logger::info("portal: door {:08X} cleared all hidden objects", a_door);
+	}
+
+	std::vector<RE::FormID> ProtectedObjects(RE::FormID a_door) { return Get(a_door, &DoorData::protectedObjs); }
+
+	void AddProtectedObject(RE::FormID a_door, RE::FormID a_ref)
+	{
+		if (a_ref == 0) {
+			return;
+		}
+		std::scoped_lock lock(correctionsLock);
+		LoadCorrections();
+		auto& data = doorData[a_door];
+		std::erase(data.hidden, a_ref);
+		if (std::ranges::find(data.protectedObjs, a_ref) == data.protectedObjs.end()) {
+			data.protectedObjs.push_back(a_ref);
+			logger::info("portal: door {:08X} marked object {:08X} protected (occludes portal)", a_door, a_ref);
+		}
+	}
+
+	void RemoveProtectedObject(RE::FormID a_door, RE::FormID a_ref)
+	{
+		std::scoped_lock lock(correctionsLock);
+		LoadCorrections();
+		if (const auto it = doorData.find(a_door); it != doorData.end()) {
+			std::erase(it->second.protectedObjs, a_ref);
+			logger::info("portal: door {:08X} unprotected object {:08X}", a_door, a_ref);
+		}
+	}
+
+	void ClearProtectedObjects(RE::FormID a_door)
+	{
+		std::scoped_lock lock(correctionsLock);
+		LoadCorrections();
+		if (const auto it = doorData.find(a_door); it != doorData.end()) {
+			it->second.protectedObjs.clear();
+		}
+		logger::info("portal: door {:08X} cleared all protected objects", a_door);
+	}
+
+	bool IsAutoCave(RE::TESObjectREFR* a_door) { return IsAutoCaveImpl(a_door); }
+
+	void  SetCaveInsetPercent(float a_percent) { caveInsetPercent = std::clamp(a_percent, 15.0f, 95.0f); }
+	float CaveInsetPercent() { return caveInsetPercent; }
+	void  SetCaveWidthScale(float a_scale) { caveWidthScale = std::clamp(a_scale, 0.6f, 1.5f); }
+	float CaveWidthScale() { return caveWidthScale; }
+	void  SetCaveHeightScale(float a_scale) { caveHeightScale = std::clamp(a_scale, 0.6f, 1.5f); }
+	float CaveHeightScale() { return caveHeightScale; }
+
+	void InvalidateAutoCaves()
+	{
+		std::scoped_lock lock(geometryLock);
+		autoCaveCache.clear();
+	}
+
+	::Render::Doorway::Door BuildDoorwayShape(const Mapping& a_mapping, RE::FormID a_source, RE::FormID a_key, bool a_shut, bool a_cameraInside)
+	{
+		WindowTune w = SideWindow(a_source, a_key);
+
+		const float fx = w.frameX;
+		const float fy = w.frameY;
+		const float fz = w.frameZ;
+		const float lDelta = w.leftDelta;
+		const float rDelta = w.rightDelta;
+		const float tlCut = std::clamp(w.topLeftCut, 0.0f, 0.95f);
+		const float trCut = std::clamp(w.topRightCut, 0.0f, 0.95f);
+		const float blCut = std::clamp(w.bottomLeftCut, 0.0f, 0.95f);
+		const float brCut = std::clamp(w.bottomRightCut, 0.0f, 0.95f);
+
+		RE::NiPoint3 baseInward{ a_mapping.inward.x, a_mapping.inward.y, 0.0f };
+		baseInward.Unitize();
+		RE::NiPoint3 baseRight{ baseInward.y, -baseInward.x, 0.0f };
+
+		const float  clear = a_mapping.halfDepth + static_cast<float>(::Render::Doorway::kMargin) + 1.0f;
+		RE::NiPoint3 center = a_mapping.sourceCenter + baseInward * (a_shut ? clear : 0.0f);
+		center += baseRight * fx + baseInward * fy + RE::NiPoint3{ 0.0f, 0.0f, fz };
+
+		RE::NiPoint3 inward = baseInward;
+		if (w.frameYaw != 0.0f) {
+			const float rad = RE::deg_to_rad(w.frameYaw);
+			const float c = std::cos(rad), s = std::sin(rad);
+			inward = { baseInward.x * c + baseInward.y * s, -baseInward.x * s + baseInward.y * c, 0.0f };
+			inward.Unitize();
+		}
+		const RE::NiPoint3 right{ inward.y, -inward.x, 0.0f };
+		RE::NiPoint3       up{ 0.0f, 0.0f, 1.0f };
+		if (w.framePitch != 0.0f) {
+			const float pr = RE::deg_to_rad(std::clamp(w.framePitch, -60.0f, 60.0f));
+			const float pc = std::cos(pr), ps = std::sin(pr);
+			const auto  n0 = inward;
+			const auto  u0 = up;
+			inward = n0 * pc - u0 * ps;
+			inward.Unitize();
+			up = n0 * ps + u0 * pc;
+			up.Unitize();
+		}
+
+		const float L = std::max(10.0f, a_mapping.halfWidth + lDelta);
+		const float R = std::max(10.0f, a_mapping.halfWidth + rDelta);
+		const float B = std::max(10.0f, a_mapping.halfHeight + w.bottomDelta);
+		const float T = std::max(10.0f, a_mapping.halfHeight + w.topDelta);
+
+		center += right * (0.5f * (R - L)) + up * (0.5f * (T - B));
+		const float halfW = 0.5f * (L + R);
+		const float halfH = 0.5f * (T + B);
+
+		::Render::Doorway::Door d;
+		d.center = center;
+		d.normal = inward;
+		d.right = right;
+		d.up = up;
+		d.halfWidth = halfW;
+		d.halfHeight = halfH;
+		d.cameraMerged = a_cameraInside;
+		d.farClipExtra = std::clamp(w.farClipExtra, 0.0f, 400.0f);
+		d.vertexCount = 0;
+
+		const auto addUnique = [&](std::vector<std::pair<float, float>>& a_pts, float u, float v) {
+			if (!a_pts.empty()) {
+				const auto& last = a_pts.back();
+				if (std::hypot(u - last.first, v - last.second) < 1.0f) {
+					return;
+				}
+			}
+			a_pts.emplace_back(u, v);
+		};
+
+		if (w.shape == PortalShape::kArch) {
+			const float aTL = std::clamp(tlCut > 0.0f ? tlCut : 0.42f, 0.05f, 0.95f);
+			const float aTR = std::clamp(trCut > 0.0f ? trCut : 0.42f, 0.05f, 0.95f);
+			d.vertexCount = 6;
+			d.polyU[0] = -halfW;                d.polyV[0] = -halfH;
+			d.polyU[1] = halfW;                 d.polyV[1] = -halfH;
+			d.polyU[2] = halfW;                 d.polyV[2] = halfH * (1.0f - aTR);
+			d.polyU[3] = halfW * (1.0f - aTR);  d.polyV[3] = halfH;
+			d.polyU[4] = -halfW * (1.0f - aTL); d.polyV[4] = halfH;
+			d.polyU[5] = -halfW;                d.polyV[5] = halfH * (1.0f - aTL);
+		} else if (w.shape == PortalShape::kOval) {
+			constexpr int   kSides = 7;
+			d.vertexCount = kSides;
+			constexpr float kStep = (2.0f * RE::NI_PI) / static_cast<float>(kSides);
+			for (int i = 0; i < kSides; ++i) {
+				const float theta = -0.5f * RE::NI_PI + (static_cast<float>(i) + 0.5f) * kStep;
+				d.polyU[i] = halfW * std::cos(theta);
+				d.polyV[i] = halfH * std::sin(theta);
+			}
+		} else if (w.shape == PortalShape::kCustom) {
+			const float cBL = std::clamp(blCut, 0.0f, 0.92f);
+			const float cBR = std::clamp(brCut, 0.0f, 0.92f);
+			const float cTR = std::clamp(trCut, 0.0f, 0.92f);
+			const float cTL = std::clamp(tlCut, 0.0f, 0.92f);
+			std::vector<std::pair<float, float>> pts;
+			pts.reserve(8);
+			if (cBL > 0.02f) {
+				addUnique(pts, -halfW, -halfH * (1.0f - cBL));
+				addUnique(pts, -halfW * (1.0f - cBL), -halfH);
+			} else {
+				addUnique(pts, -halfW, -halfH);
+			}
+			if (cBR > 0.02f) {
+				addUnique(pts, halfW * (1.0f - cBR), -halfH);
+				addUnique(pts, halfW, -halfH * (1.0f - cBR));
+			} else {
+				addUnique(pts, halfW, -halfH);
+			}
+			if (cTR > 0.02f) {
+				addUnique(pts, halfW, halfH * (1.0f - cTR));
+				addUnique(pts, halfW * (1.0f - cTR), halfH);
+			} else {
+				addUnique(pts, halfW, halfH);
+			}
+			if (cTL > 0.02f) {
+				addUnique(pts, -halfW * (1.0f - cTL), halfH);
+				addUnique(pts, -halfW, halfH * (1.0f - cTL));
+			} else {
+				addUnique(pts, -halfW, halfH);
+			}
+			while (pts.size() > 3 && std::hypot(pts.back().first - pts.front().first, pts.back().second - pts.front().second) < 1.0f) {
+				pts.pop_back();
+			}
+			if (pts.size() > static_cast<std::size_t>(::Render::Doorway::kMaxEdgePlanes)) {
+				const auto        topMidU = 0.5f * (cTL - cTR) * halfW;
+				const std::size_t trIdx = pts.size() - 3;
+				pts[trIdx] = { topMidU, halfH };
+				pts.erase(pts.begin() + static_cast<std::ptrdiff_t>(trIdx + 1));
+			}
+			if (pts.size() >= 3 && pts.size() <= static_cast<std::size_t>(::Render::Doorway::kMaxEdgePlanes)) {
+				d.vertexCount = static_cast<int>(pts.size());
+				for (int i = 0; i < d.vertexCount; ++i) {
+					d.polyU[i] = pts[static_cast<std::size_t>(i)].first;
+					d.polyV[i] = pts[static_cast<std::size_t>(i)].second;
+				}
+			}
+		} else if (w.shape == PortalShape::kFreeform) {
+			if (!w.freeformInit) {
+				SeedFreeformPoints(w, 0);
+			}
+			d.hasControlPoints = true;
+			std::vector<std::pair<float, float>> pts;
+			pts.reserve(7);
+			for (int i = 0; i < 7; ++i) {
+				const float u = std::clamp(w.ptU[i], -1.8f, 1.8f) * halfW;
+				const float v = std::clamp(w.ptV[i], -1.8f, 1.8f) * halfH;
+				d.ctrlU[i] = u;
+				d.ctrlV[i] = v;
+				pts.emplace_back(u, v);
+			}
+			std::ranges::sort(pts, [](const auto& a, const auto& b) {
+				return a.first != b.first ? a.first < b.first : a.second < b.second;
+			});
+			const auto cross = [](const std::pair<float, float>& o, const std::pair<float, float>& a, const std::pair<float, float>& b) {
+				return (a.first - o.first) * (b.second - o.second) - (a.second - o.second) * (b.first - o.first);
+			};
+			std::vector<std::pair<float, float>> hull;
+			hull.reserve(14);
+			for (const auto& p : pts) {
+				while (hull.size() >= 2 && cross(hull[hull.size() - 2], hull.back(), p) <= 1e-3f) {
+					hull.pop_back();
+				}
+				hull.push_back(p);
+			}
+			const std::size_t lowerSize = hull.size() + 1;
+			for (auto it = pts.rbegin(); it != pts.rend(); ++it) {
+				while (hull.size() >= lowerSize && cross(hull[hull.size() - 2], hull.back(), *it) <= 1e-3f) {
+					hull.pop_back();
+				}
+				hull.push_back(*it);
+			}
+			if (hull.size() > 1) {
+				hull.pop_back();
+			}
+			if (hull.size() >= 3 && hull.size() <= static_cast<std::size_t>(::Render::Doorway::kMaxEdgePlanes)) {
+				d.vertexCount = static_cast<int>(hull.size());
+				for (int i = 0; i < d.vertexCount; ++i) {
+					d.polyU[i] = hull[static_cast<std::size_t>(i)].first;
+					d.polyV[i] = hull[static_cast<std::size_t>(i)].second;
+				}
+			}
+		}
+
+		return d;
 	}
 
 	namespace
@@ -1452,20 +2184,27 @@ namespace Portal::Doors
 		// the side one stands on in front of it.
 		std::optional<float> FloorAtDoor(RE::TESObjectREFR* a_door, const RE::NiPoint3& a_outward)
 		{
+			auto* cell = a_door ? a_door->GetParentCell() : nullptr;
+			auto* world = (cell && cell->cellState.get() == RE::TESObjectCELL::CellState::kAttached) ? cell->GetbhkWorld() : nullptr;
+			if (!world) {
+				return std::nullopt;
+			}
 			const auto  center = Center(a_door);
 			const auto  size = Size(a_door);
 			const float scale = RE::bhkWorld::GetWorldScale();
-			auto*       world = a_door->GetParentCell()->GetbhkWorld();
-			const float reach = size.halfHeight + 100.0f;
+			const bool  isCave = IsAutoCaveImpl(a_door);
+			const float reach = size.halfHeight + (isCave ? 140.0f : 100.0f);
 			// Where one walks: beside the way through a wide portal (the Soul Cairn's) lie other floors.
-			const float aside = std::min(0.4f * size.halfWidth, 30.0f);
+			const float aside = isCave ? std::min(0.35f * size.halfWidth, 45.0f) : std::min(0.4f * size.halfWidth, 30.0f);
+			const float startUp = isCave ? std::min(size.halfHeight * 0.5f, 60.0f) : 0.0f;
+			const float depths[3] = { isCave ? 12.0f : 10.0f, isCave ? 24.0f : 16.0f, isCave ? 36.0f : 22.0f };
 
 			std::vector<float> heights;
-			for (const float depth : { 10.0f, 16.0f, 22.0f }) {
+			for (const float depth : depths) {
 				for (const float side : { -aside, 0.0f, aside }) {
 					const auto at = center + a_outward * (size.halfDepth + depth) + RE::NiPoint3{ a_outward.y, -a_outward.x, 0.0f } * side;
 					// Down through what isn't floor: somebody, a loose thing, a door's leaf standing open.
-					float from = 0.0f;
+					float from = startUp;
 					for (int hits = 0; hits < 4; ++hits) {
 						RE::bhkPickData pick;
 						pick.rayInput.from = RE::hkVector4(at.x * scale, at.y * scale, (at.z + from) * scale, 0.0f);
@@ -1505,17 +2244,29 @@ namespace Portal::Doors
 			return false;
 		}
 		Floors measured;
-		if (source->GetParentCell()->IsInteriorCell() || linked->GetParentCell()->IsInteriorCell()) {
+		const bool anyCave = IsAutoCaveImpl(source) || IsAutoCaveImpl(linked);
+		if (anyCave) {
+			// Auto-caves anchor both frames directly at their ray-measured floorZ inside Compute(),
+			// so only mark floors measured without adding a second vertical offset.
+			(void)AutoCaveFrame(source);
+			(void)AutoCaveFrame(linked);
+		} else if (source->GetParentCell()->IsInteriorCell() || linked->GetParentCell()->IsInteriorCell()) {
 			const auto mapping = Compute(a_portal);
 			const auto onward = mapping.toLinked.rotate * mapping.inward;
 			const auto here = FloorAtDoor(source, -mapping.inward);
 			const auto there = FloorAtDoor(linked, onward);
 			if (here && there) {
-				// Less is the measurement's noise and a threshold's height.
+				// Less is the measurement's noise and a threshold's height; >220 is an anomalous cliff drop.
 				constexpr float kApart = 5.0f;
-				measured = { key == source ? *here : *there, key == source ? *there : *here, std::abs(*here - *there) > kApart };
-				if (measured.apart) {
-					logger::info("portal: doors {:08X} and {:08X} stand in their floors differently ({:.1f} and {:.1f} from the middle); the floors made to meet", a_portal.sourceDoor, a_portal.linkedDoor, *here, *there);
+				constexpr float kMaxDiff = 220.0f;
+				const float     diff = std::abs(*here - *there);
+				if (diff <= kMaxDiff) {
+					measured = { key == source ? *here : *there, key == source ? *there : *here, diff > kApart };
+					if (measured.apart) {
+						logger::info("portal: doors {:08X} and {:08X} stand in their floors differently ({:.1f} and {:.1f} from the middle); the floors made to meet", a_portal.sourceDoor, a_portal.linkedDoor, *here, *there);
+					}
+				} else {
+					logger::warn("portal: doors {:08X} and {:08X} floor difference too large ({:.1f} units); keeping middle on middle", a_portal.sourceDoor, a_portal.linkedDoor, diff);
 				}
 			} else {
 				logger::info("portal: no floor found in front of door {:08X}; the pair stays middle on middle", (here ? linked : source)->GetFormID());
@@ -1589,6 +2340,9 @@ namespace Portal::Doors
 		// it is deep.
 		if (door.high < 0.5f * door.narrow) {
 			return true;
+		}
+		if (IsAutoCaveImpl(a_door)) {
+			return false;
 		}
 		// A ladder. Its hatch may stand too steep to be told (Septimus Signus's outpost: 58 degrees) or
 		// be no hatch at all (the well of Fort Greenwall). Over the 1,695 paired doors of a load order
@@ -1692,11 +2446,22 @@ namespace Portal::Doors
 		};
 		auto*       source = Door(a_portal.sourceDoor);
 		auto*       linked = Door(a_portal.linkedDoor);
+		const auto  caveSrc = AutoCaveFrame(source);
+		const auto  caveLnk = AutoCaveFrame(linked);
 		// Outside: walking into the source door = facing opposite to how you come out of it.
-		const float inYaw = facing(source, yawOf(linked) + RE::NI_PI);
-		const float outYaw = facing(linked, yawOf(source));
-		const auto  outside = frame(inYaw, Center(source));
-		const auto  inside = frame(outYaw, Center(linked));
+		const float inYaw = caveSrc ? caveSrc->outYaw + RE::NI_PI : facing(source, yawOf(linked) + RE::NI_PI);
+		const float outYaw = caveLnk ? caveLnk->outYaw : facing(linked, yawOf(source));
+		// For auto-caves, anchor both frames at exact floor height so differing rock arch heights
+		// never produce a vertical step or sky-blue gap under the floor.
+		const auto floorAnchor = [](RE::TESObjectREFR* a_door, const std::optional<AutoCaveBox>& a_cave) {
+			if (a_cave) {
+				return RE::NiPoint3{ a_cave->center.x, a_cave->center.y, a_cave->floorZ };
+			}
+			const auto c = Center(a_door);
+			return RE::NiPoint3{ c.x, c.y, c.z - Size(a_door).halfHeight };
+		};
+		const auto  outside = (caveSrc || caveLnk) ? frame(inYaw, floorAnchor(source, caveSrc)) : frame(inYaw, Center(source));
+		const auto  inside = (caveSrc || caveLnk) ? frame(outYaw, floorAnchor(linked, caveLnk)) : frame(outYaw, Center(linked));
 
 		// A gate's two doors can be one mesh placed at different sizes: Whiterun's is 10% larger on
 		// the city side. Seen through either, the other side's gateway didn't fill the one it was seen
@@ -1709,7 +2474,7 @@ namespace Portal::Doors
 		// and the people walking through come out. Within 1% it is the measurement's noise.
 		RE::NiTransform grow;
 		const auto modelOf = [](RE::TESObjectREFR* a_door) { return a_door->GetBaseObject()->As<RE::TESModel>()->GetModel(); };
-		if (!source->GetParentCell()->IsInteriorCell() && !linked->GetParentCell()->IsInteriorCell() && _stricmp(modelOf(source), modelOf(linked)) == 0) {
+		if (!caveSrc && !caveLnk && !source->GetParentCell()->IsInteriorCell() && !linked->GetParentCell()->IsInteriorCell() && _stricmp(modelOf(source), modelOf(linked)) == 0) {
 			const float ratio = Size(linked).halfHeight / Size(source).halfHeight;
 			if (std::abs(ratio - 1.0f) > 0.01f) {
 				grow.scale = ratio;
@@ -1809,7 +2574,7 @@ namespace Portal::Doors
 		// through from a distance (ENGINE.md, Doors). Taken for a seamless door, its activation
 		// was swallowed as a use, and the Mist menu the engine had opened for the trip stayed open
 		// over the HUD and every other menu.
-		if (base->flags.any(RE::TESObjectDOOR::Flag::kAutomatic)) {
+		if (base->flags.any(RE::TESObjectDOOR::Flag::kAutomatic) && !Manager::SeamlessCaves()) {
 			return nullptr;
 		}
 		auto* teleport = a_door->extraList.GetByType<RE::ExtraTeleport>();

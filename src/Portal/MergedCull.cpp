@@ -28,8 +28,9 @@ namespace Portal::MergedCull
 		std::unordered_set<const RE::NiAVObject*> keep;
 		std::unordered_set<const RE::NiAVObject*> aboveKept;
 
-		Plane                  planes[5];
-		std::span<const Plane> current = planes;  // what Classify tests: the doorway's, or a room's seen through portals
+		Plane                  planes[Render::Doorway::kMaxPortalPlanes];
+		int                    planeCount = 0;
+		std::span<const Plane> current;  // what Classify tests: the doorway's, or a room's seen through portals
 
 		// An interior built of rooms joined by portals (Understone Keep) is culled through them, as
 		// the engine does when it is the current cell: the rooms seen through the doorway (or from
@@ -209,7 +210,8 @@ namespace Portal::MergedCull
 			bool                                 merged = false;
 			const RE::NiCamera*                  camera = nullptr;  // null: this view doesn't see it
 			bool                                 beyond = false;    // the camera is through it
-			Plane                                planes[5];
+			Plane                                planes[Render::Doorway::kMaxPortalPlanes];
+			int                                  planeCount = 0;
 			std::array<const RE::NiAVObject*, 2> shared{};
 		} gateway;
 		// Asked at every level: below an object culled here, the mode is this cull's own.
@@ -228,7 +230,12 @@ namespace Portal::MergedCull
 
 		bool ShowsInGateway(const RE::NiAVObject* a_object)
 		{
-			return std::ranges::none_of(gateway.planes, [&](const Plane& a_plane) { return SideOf(a_plane, a_object->worldBound) == Side::kOutside; });
+			for (int i = 0; i < gateway.planeCount; ++i) {
+				if (SideOf(gateway.planes[i], a_object->worldBound) == Side::kOutside) {
+					return false;
+				}
+			}
+			return true;
 		}
 
 		// The occlusion planes and boxes of the player's space (the cliffs and walls around a door)
@@ -374,8 +381,14 @@ namespace Portal::MergedCull
 				return true;
 			}
 			const auto sideOf = [&](const Plane& a_plane) { return SideOf(a_plane, a_box.center, a_box.size.Length()); };
-			return groupsWanted == Groups::kInGateway ? std::ranges::none_of(gateway.planes, [](Side a_side) { return a_side == Side::kOutside; }, sideOf) :
-			                                            !std::ranges::all_of(gateway.planes, [](Side a_side) { return a_side == Side::kInside; }, sideOf);
+			bool       anyOutside = false;
+			bool       allInside = true;
+			for (int i = 0; i < gateway.planeCount; ++i) {
+				const auto s = sideOf(gateway.planes[i]);
+				anyOutside |= s == Side::kOutside;
+				allInside &= s == Side::kInside;
+			}
+			return groupsWanted == Groups::kInGateway ? !anyOutside : !allInside;
 		}
 
 		struct GroupBoxHook
@@ -639,22 +652,21 @@ namespace Portal::MergedCull
 			// Widened, so a doorway at the edge of the screen never pops.
 			constexpr float kWiden = 1.15f;
 			constexpr float kSlack = 30.0f;
-			const RE::NiPoint3 up{ 0.0f, 0.0f, 1.0f };
-			unsigned           outside = ~0u;  // bit per frustum side that every corner is beyond
-			for (const float sx : { -1.0f, 1.0f }) {
-				for (const float sy : { -1.0f, 1.0f }) {
-					const auto  offset = a_door.center + a_door.right * (sx * a_door.halfWidth) + up * (sy * a_door.halfHeight) - camera->world.translate;
-					const float f = offset.Dot(forward);
-					const float u = offset.Dot(upward);
-					const float r = offset.Dot(rightward);
-					unsigned    beyond = 0;
-					beyond |= f < -kSlack ? 1u : 0u;
-					beyond |= r < frustum.fLeft * kWiden * f - kSlack ? 2u : 0u;
-					beyond |= r > frustum.fRight * kWiden * f + kSlack ? 4u : 0u;
-					beyond |= u < frustum.fBottom * kWiden * f - kSlack ? 8u : 0u;
-					beyond |= u > frustum.fTop * kWiden * f + kSlack ? 16u : 0u;
-					outside &= beyond;
-				}
+			unsigned        outside = ~0u;  // bit per frustum side that every corner is beyond
+			std::vector<RE::NiPoint3> corners;
+			Render::Doorway::WorldPolygon(a_door, corners);
+			for (const auto& corner : corners) {
+				const auto  offset = corner - camera->world.translate;
+				const float f = offset.Dot(forward);
+				const float u = offset.Dot(upward);
+				const float r = offset.Dot(rightward);
+				unsigned    beyond = 0;
+				beyond |= f < -kSlack ? 1u : 0u;
+				beyond |= r < frustum.fLeft * kWiden * f - kSlack ? 2u : 0u;
+				beyond |= r > frustum.fRight * kWiden * f + kSlack ? 4u : 0u;
+				beyond |= u < frustum.fBottom * kWiden * f - kSlack ? 8u : 0u;
+				beyond |= u > frustum.fTop * kWiden * f + kSlack ? 16u : 0u;
+				outside &= beyond;
 			}
 			return outside == 0;
 		}
@@ -864,10 +876,18 @@ namespace Portal::MergedCull
 		// Why this view sees nothing of a_room through its doorway; nullptr: it does (planes is what it sees).
 		const char* Unseen(const Room& a_room, const Render::Doorway::Door& a_door, const RE::NiCamera& a_camera)
 		{
-			return a_room.doorShut                                                   ? "door shut" :
-			       !Render::Doorway::Planes(a_door, a_camera.world.translate, planes) ? "camera behind the door plane" :
-			       !DoorwayInView(a_door)                                            ? "doorway off screen" :
-			                                                                           nullptr;
+			if (a_room.doorShut) {
+				planeCount = 0;
+				current = {};
+				return "door shut";
+			}
+			planeCount = Render::Doorway::Planes(a_door, a_camera.world.translate, planes, a_door.farClipExtra);
+			if (planeCount == 0) {
+				current = {};
+				return "camera behind the door plane";
+			}
+			current = std::span<const Plane>(planes, static_cast<std::size_t>(planeCount));
+			return !DoorwayInView(a_door) ? "doorway off screen" : nullptr;
 		}
 
 		// Drawn whatever is seen of it, the street's far part cost 4 ms a frame anywhere in the house.
@@ -901,7 +921,7 @@ namespace Portal::MergedCull
 		void CullRoom(const Room& a_room, bool a_unseen)
 		{
 			const auto* room = &a_room;
-			const auto door = Render::Doorway::Door::From(room->door);
+			const auto  door = room->doorShape.value_or(Render::Doorway::Door::From(room->door));
 			// The camera stands in the room: it is the space seen everywhere, but for its rooms the
 			// camera can't see into.
 			const bool inside = door.cameraMerged && mode != Mode::kHideAll;
@@ -960,7 +980,7 @@ namespace Portal::MergedCull
 				auto* loaded = cell->GetRuntimeData().loadedData;
 				if (auto* root = loaded ? loaded->cell3D.get() : nullptr) {
 					if (!room->street) {
-						CullFlames(cell, root, planes, none != nullptr, inside);
+						CullFlames(cell, root, std::span<const Plane>(planes, static_cast<std::size_t>(planeCount)), none != nullptr, inside);
 					}
 					if (none || (room->gate && !InPlayersGrid(cell))) {
 						HideAll(root);
@@ -1005,14 +1025,23 @@ namespace Portal::MergedCull
 			if (!gateway.merged) {
 				return;
 			}
-			const auto  door = Render::Doorway::Door::From(behind->door);
+			const auto  door = behind->doorShape.value_or(Render::Doorway::Door::From(behind->door));
 			gateway.beyond = door.cameraMerged;
 			const auto* camera = RE::Main::WorldRootCamera();
-			if (door.cameraMerged ? !Render::Doorway::Planes(door, camera->world.translate, planes) : Unseen(*behind, door, *camera) != nullptr) {
+			if (door.cameraMerged) {
+				planeCount = Render::Doorway::Planes(door, camera->world.translate, planes, 0.0f);
+				if (planeCount == 0) {
+					return;
+				}
+				current = std::span<const Plane>(planes, static_cast<std::size_t>(planeCount));
+			} else if (Unseen(*behind, door, *camera) != nullptr) {
 				return;
 			}
 			gateway.camera = camera;
-			std::ranges::copy(planes, gateway.planes);
+			gateway.planeCount = planeCount;
+			for (int i = 0; i < planeCount; ++i) {
+				gateway.planes[i] = planes[i];
+			}
 			gateway.shared = { Manager::DistantLand(), RE::TES::GetSingleton()->GetRuntimeData2().worldSpace->GetSkyCell()->GetRuntimeData().loadedData->cell3D.get() };
 		}
 
@@ -1158,6 +1187,19 @@ namespace Portal::MergedCull
 		for (auto& room : rooms) {
 			if (room.sourceDoor == a_sourceDoor) {
 				std::ranges::copy(a_door, room.door);
+				room.doorShape.reset();
+			}
+		}
+	}
+
+	void SetDoorShape(RE::FormID a_sourceDoor, const Render::Doorway::Door& a_shape)
+	{
+		for (auto& room : rooms) {
+			if (room.sourceDoor == a_sourceDoor) {
+				float arr[12]{};
+				a_shape.ToArray(arr);
+				std::ranges::copy(arr, room.door);
+				room.doorShape = a_shape;
 			}
 		}
 	}

@@ -53,23 +53,14 @@ namespace
 	// more often than walking through doors does (58 times in seven minutes of play), and the room's
 	// people, in another cell than the player, can't see, greet or fight them meanwhile.
 	bool            walkIntoRooms = false;
-	constexpr float kMinRoomDepth = 120.0f;        // the switch into the room never happens closer to the door
-	constexpr float kRoomSwitchOutDepth = 180.0f;  // walking towards the door, outdoors from here on whatever the view
-	// ... and from this near on with the doorway in view. Not from anywhere it could be seen: every
-	// switch is a visible step (a long frame, the light changing), and switched out from across the
-	// room (the doorway seen 300-550 units away), the player was switched straight back in by the
-	// rules below (upstairs, far from the door, the doorway turned away from): 58 switches in seven
-	// minutes of play, the Hall of the Dead's stairs once a second.
-	constexpr float kRoomSwitchOutViewDepth = 350.0f;
-	constexpr float kApproachSeconds = 0.25f;  // walking towards the door this long counts as heading out
-	float           approachingFor = 0.0f;
+	constexpr float kMinRoomDepth = 220.0f;        // the switch into the room never happens closer to the door
+	constexpr float kDeepCommitDepth = 420.0f;     // commit once clearly deep inside room/cave even if doorway is partly visible
+	constexpr float kNpcCommitRadius = 320.0f;     // commit early when approaching an NPC inside
 	constexpr float kUpstairsHeight = 60.0f;       // feet this far above the doorway's floor: in the room itself (see Approach)
 	// Doorway "in view": its corners within the screen widened by this much (a fraction of it).
-	// Switching out needs it seen with the smaller margin, switching in unseen with the larger one,
-	// so turning at the edge doesn't switch back and forth.
 	constexpr float kSeenMargin = 0.15f;
 	constexpr float kUnseenMargin = 0.35f;
-	constexpr float kUnseenSeconds = 3.0f;    // the doorway unseen this long before the switch into the room
+	constexpr float kUnseenSeconds = 1.8f;    // the doorway unseen this long before the switch into the room
 	float           doorwayUnseenFor = 0.0f;
 	bool            playerInRoom = false;  // last frame: walking in a room walked into (see Approach)
 
@@ -288,7 +279,9 @@ namespace
 		// seen from outside is walked into on its collision, which can't be scaled.
 		// Around the doorway's floor where the pair's floors were made to meet, so they still do.
 		// (Through a gate the mapping has the ratio already, Doors::Compute.)
-		if (!a_portal.cell->IsInteriorCell() && source->GetParentCell()->IsInteriorCell() && source->GetBaseObject() == linked->GetBaseObject()) {
+		if (!a_portal.cell->IsInteriorCell() && source->GetParentCell()->IsInteriorCell() &&
+		    !Portal::Doors::IsAutoCave(source) && !Portal::Doors::IsAutoCave(linked) &&
+		    source->GetBaseObject() == linked->GetBaseObject()) {
 			const float ratio = Portal::Doors::Size(source).halfHeight / Portal::Doors::Size(linked).halfHeight;
 			if (std::abs(ratio - 1.0f) > 0.01f) {
 				const auto      center = Portal::Doors::Pivot(linked, source);
@@ -345,6 +338,134 @@ namespace
 	std::string                            lastEvent = "none";
 	std::optional<float>                   approachLimit;  // camera pull-in this frame, see Approach
 	bool                                   worldDoors = true;  // [Portals] bWorldDoors
+	bool                                   seamlessCaves = true;  // [Portals] bSeamlessCaves (open AutoLoadDoor caves)
+	bool                                   portalHighlightOverlay = false;  // [Portals] bPortalHighlightOverlay (OFF by default)
+	bool                                   menuOverlayActive = true;  // show green frame while editor menu is open
+	int                                    mouseEditorKey = VK_F8;  // [Portals] iMouseEditorKey (default F8 = 119, 0 = off)
+	bool                                   verboseLog = true;  // [Portals] bVerboseLog (ON by default for testing)
+	int                                    exteriorGridRadius = 2;  // [Portals] iExteriorGridRadius (1=3x3, 2=5x5, 3=7x7)
+	bool                                   skipFallbackPictures = false;  // [Portals] bSkipFallbackPictures
+	bool                                   splitCrossingLoad = true;      // [Portals] bSplitCrossingLoad
+	bool                                   smoothLightTransition = true;  // [Portals] bSmoothLightTransition
+	bool                                   smoothCaveAudio = true;        // [Portals] bSmoothCaveAudio
+	float                                  smoothToneT = -1.0f;
+	RE::FormID                             smoothToneDoor = 0;
+	float                                  npcCommitCheckTimer = 0.0f;
+
+	bool IsAutoCaveDoor(const RE::TESObjectREFR* a_door)
+	{
+		if (!a_door) {
+			return false;
+		}
+		auto* base = a_door->GetBaseObject();
+		return base && base->Is(RE::FormType::Door) &&
+		       base->As<RE::TESObjectDOOR>()->flags.any(RE::TESObjectDOOR::Flag::kAutomatic);
+	}
+
+	RE::NiPoint3 DoorAnchorPos(RE::TESObjectREFR* a_door)
+	{
+		return (seamlessCaves && IsAutoCaveDoor(a_door)) ? Portal::Doors::Center(a_door) : a_door->GetPosition();
+	}
+
+	struct HiddenRefState
+	{
+		RE::FormID                                                           refId = 0;
+		RE::NiPointer<RE::NiAVObject>                                        root;
+		std::vector<RE::NiPointer<RE::BSGeometry>>                           hiddenShapes;
+		std::vector<std::pair<RE::NiPointer<RE::NiAVObject>, RE::COL_LAYER>> savedLayers;
+	};
+	std::unordered_map<RE::FormID, HiddenRefState> appliedHiddenRefs;
+
+	void RestoreHiddenRef(HiddenRefState& a_state)
+	{
+		for (auto& shape : a_state.hiddenShapes) {
+			if (shape) {
+				shape->SetAppCulled(false);
+			}
+		}
+		for (auto& [obj, layer] : a_state.savedLayers) {
+			if (obj && obj->collisionObject) {
+				obj->SetCollisionLayer(layer);
+			}
+		}
+		a_state.hiddenShapes.clear();
+		a_state.savedLayers.clear();
+	}
+
+	Portal::ShapeSet                                          protectedRockShapes;
+	RE::FormID                                     protectedActiveKey = 0;
+	std::vector<std::pair<RE::FormID, const RE::NiAVObject*>> protectedTracked;
+
+	void RebuildProtectedShapes(RE::FormID a_key, bool a_force = false)
+	{
+		const auto ids = Portal::Doors::ProtectedObjects(a_key);
+		std::vector<std::pair<RE::FormID, const RE::NiAVObject*>> current;
+		current.reserve(ids.size());
+		for (const auto refId : ids) {
+			auto* ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(refId);
+			current.emplace_back(refId, ref ? ref->Get3D() : nullptr);
+		}
+		if (!a_force && a_key == protectedActiveKey && current == protectedTracked) {
+			return;
+		}
+		protectedActiveKey = a_key;
+		protectedTracked = std::move(current);
+		protectedRockShapes.clear();
+		std::size_t skippedUnlit = 0;
+		for (const auto& [refId, root] : protectedTracked) {
+			if (!root) {
+				continue;
+			}
+			RE::BSVisit::TraverseScenegraphGeometries(const_cast<RE::NiAVObject*>(root), [&](RE::BSGeometry* a_shape) {
+				// Skip unlit effect shader shapes (e.g. DoorToBlack plugs) so protecting a rock never shows a black plane.
+				if (netimmerse_cast<RE::BSEffectShaderProperty*>(a_shape->GetGeometryRuntimeData().shaderProperty.get())) {
+					++skippedUnlit;
+					return RE::BSVisit::BSVisitControl::kContinue;
+				}
+				protectedRockShapes.insert(a_shape);
+				return RE::BSVisit::BSVisitControl::kContinue;
+			});
+		}
+		if (!protectedTracked.empty()) {
+			logger::info("portal: protected {} occluding object(s) for door {:08X} ({} shapes uncut, {} unlit skipped)",
+				protectedTracked.size(), a_key, protectedRockShapes.size(), skippedUnlit);
+		}
+	}
+
+	void ApplyHiddenRef(RE::FormID a_refId)
+	{
+		auto* ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(a_refId);
+		auto* root = ref ? ref->Get3D() : nullptr;
+		if (!root) {
+			return;
+		}
+		if (const auto it = appliedHiddenRefs.find(a_refId); it != appliedHiddenRefs.end() && it->second.root.get() == root) {
+			return;
+		}
+		HiddenRefState state;
+		state.refId = a_refId;
+		state.root.reset(root);
+		RE::BSVisit::TraverseScenegraphGeometries(root, [&](RE::BSGeometry* a_shape) {
+			if (!a_shape->GetAppCulled()) {
+				a_shape->SetAppCulled(true);
+				state.hiddenShapes.emplace_back(a_shape);
+			}
+			return RE::BSVisit::BSVisitControl::kContinue;
+		});
+		RE::BSVisit::TraverseScenegraphObjects(root, [&](RE::NiAVObject* a_obj) {
+			if (a_obj->collisionObject) {
+				const auto layer = a_obj->GetCollisionLayer();
+				if (layer != RE::COL_LAYER::kUnidentified && layer != RE::COL_LAYER::kNonCollidable) {
+					state.savedLayers.emplace_back(RE::NiPointer<RE::NiAVObject>(a_obj), layer);
+					a_obj->SetCollisionLayer(RE::COL_LAYER::kNonCollidable);
+				}
+			}
+			return RE::BSVisit::BSVisitControl::kContinue;
+		});
+		appliedHiddenRefs[a_refId] = std::move(state);
+		logger::info("portal: hid blocking object {:08X} ({} shapes, {} collisions)",
+			a_refId, appliedHiddenRefs[a_refId].hiddenShapes.size(), appliedHiddenRefs[a_refId].savedLayers.size());
+	}
 
 	struct Candidate
 	{
@@ -449,11 +570,10 @@ namespace
 	}
 
 	// Either door out of the world. A quest swaps pairs this way (the Ragged Flagon's door to the Ratway,
-	// "Loud and Clear"), and some thirty doors have a far one that is only there later or never: its
-	// space can't be mapped onto the doorway. Used, such a door goes the engine's way.
+	// "Loud and Clear"), and some thirty doors have a far one that is only there later or never.
 	bool PairDisabled(RE::TESObjectREFR* a_door, RE::TESObjectREFR* a_linked)
 	{
-		return a_door->IsDisabled() || a_linked->IsDisabled();
+		return !a_door || !a_linked || a_door->IsDisabled() || a_linked->IsDisabled();
 	}
 
 	RE::NiPointer<RE::TESObjectREFR> SpaceLink(RE::TESObjectREFR* a_ref, RE::TESObjectCELL* a_here)
@@ -609,7 +729,7 @@ namespace
 					}
 				}
 			}
-			if (door.reach <= ActivateRadius() && (!best || door.rank < best->rank)) {
+			if (door.reach <= std::max(ActivateRadius(), (seamlessCaves && IsAutoCaveDoor(door.door)) ? 850.0f : 0.0f) && (!best || door.rank < best->rank)) {
 				best = &door;
 			}
 		}
@@ -923,6 +1043,7 @@ namespace
 		const bool outdoors = Outdoors(a_door);
 		const auto key = Portal::Doors::CorrectionDoor(a_door->GetFormID(), outdoors, a_linked, a_linkedOutdoors);
 		return (outdoors && a_linkedOutdoors) ||
+		       (seamlessCaves && IsAutoCaveDoor(a_door)) ||
 		       (!doorDriver && !StreetShownLive(a_door, a_linkedOutdoors) && Portal::Doors::AlwaysOpen(key) && !Portal::DoorUse::KeptShut(a_door->GetFormID()));
 	}
 
@@ -1198,11 +1319,12 @@ namespace
 		}
 		// Also from another interior: taken from the merged room's main view instead, a picture had
 		// its people in it.
-		if (!a_mergeable || !a_portal.cell->IsInteriorCell()) {
+		auto* door = Lookup(a_portal.sourceDoor);
+		// Auto-caves and user-disabled fallback pictures never wait for or show a flat picture/black quad.
+		if (skipFallbackPictures || !a_mergeable || !a_portal.cell->IsInteriorCell() || (door && seamlessCaves && IsAutoCaveDoor(door))) {
 			pictureWait.since.reset();
 			return false;
 		}
-		auto* door = Lookup(a_portal.sourceDoor);
 		if (pictureWait.gaveUp ||
 			!Portal::Snapshot::CameraPictureWanted(a_portal.sourceDoor, Portal::Doors::Quad(door, RE::PlayerCharacter::GetSingleton()->GetPosition(), true))) {
 			return false;
@@ -1416,10 +1538,14 @@ namespace
 	void ScanStandInDoors(RE::PlayerCharacter* a_player, RE::TESObjectCELL* a_here)
 	{
 		standInDoors.clear();
+		if (skipFallbackPictures) {
+			return;
+		}
 		const auto add = [&](RE::TESObjectREFR* a_door) {
 			const auto linked = PortalLink(a_door, a_here);
 			// A door out of a building shows the street only live (StreetShownLive).
-			if (!linked || StreetShownLive(a_door, Outdoors(linked.get())) || Portal::Doors::PortalOff(a_door->GetFormID()) || Portal::Doors::PortalOff(linked->GetFormID()) ||
+			// Open cave mouths (AutoLoadDoor) never get a stand-in picture/black square.
+			if (!linked || (seamlessCaves && IsAutoCaveDoor(a_door)) || StreetShownLive(a_door, Outdoors(linked.get())) || Portal::Doors::PortalOff(a_door->GetFormID()) || Portal::Doors::PortalOff(linked->GetFormID()) ||
 				std::ranges::any_of(standInDoors, [&](const StandInDoor& a_known) { return a_known.door == a_door->GetFormID(); })) {
 				return;
 			}
@@ -2222,6 +2348,22 @@ namespace
 	void ClearTone()
 	{
 		toneOn = false;
+		smoothToneT = -1.0f;
+		smoothToneDoor = 0;
+	}
+
+	float PortalMouthDepthOffset(RE::FormID a_source, RE::FormID a_linked)
+	{
+		auto* source = RE::TESForm::LookupByID<RE::TESObjectREFR>(a_source);
+		auto* linked = RE::TESForm::LookupByID<RE::TESObjectREFR>(a_linked);
+		if (!source || !linked) {
+			return 0.0f;
+		}
+		if (!Portal::Doors::IsAutoCave(source) && !Portal::Doors::IsAutoCave(linked)) {
+			return 0.0f;
+		}
+		auto* keyRef = Portal::Doors::CorrectionDoor(source, linked);
+		return keyRef ? Portal::Doors::SideWindow(a_source, keyRef->GetFormID()).frameY : 0.0f;
 	}
 
 	// The world's image space is read once a frame, the override if there is one. Ours is there for
@@ -2290,7 +2432,7 @@ namespace
 	// where the player's own space's image space applies alone.
 	// a_engineHasSpace: the engine has set its image space for the space the player is in (not yet at
 	// the end of the frame of a crossing).
-	void UpdateTone(RE::TESObjectCELL* a_here, RE::TESObjectCELL* a_behindDoor, float a_interiorDepth, float a_inDoorway, bool a_engineHasSpace)
+	void UpdateTone(RE::TESObjectCELL* a_here, RE::TESObjectCELL* a_behindDoor, float a_interiorDepth, float a_inDoorway, bool a_engineHasSpace, bool a_isCave, RE::FormID a_portalKey, float a_delta)
 	{
 		auto* manager = RE::ImageSpaceManager::GetSingleton();
 		if (!manager || !a_here || !a_behindDoor || (!a_here->IsInteriorCell() && !a_behindDoor->IsInteriorCell()) || (Portal::RemoteCell::debugSkip & 64)) {
@@ -2373,16 +2515,33 @@ namespace
 		}
 		const auto* indoors = inside ? hereData : CellImageSpace(a_behindDoor);
 		const auto* outdoorsData = OutdoorImageSpace();
-		constexpr float kFrom = -150.0f, kTo = 120.0f;
-		float           t = std::clamp((a_interiorDepth - kFrom) / (kTo - kFrom), 0.0f, 1.0f);
+		const float kFrom = smoothLightTransition ? (a_isCave ? -260.0f : -180.0f) : -150.0f;
+		const float kTo = smoothLightTransition ? (a_isCave ? 260.0f : 150.0f) : 120.0f;
+		float       t = std::clamp((a_interiorDepth - kFrom) / (kTo - kFrom), 0.0f, 1.0f);
 		t = t * t * (3.0f - 2.0f * t);
 		t = inside ? 1.0f - (1.0f - t) * a_inDoorway : t * a_inDoorway;
-		// The eye adaptation walked out with was the room's: the street came in far too bright and
-		// took seconds to settle. A load door starts it afresh behind its loading screen; here it is
-		// let catch up with the street at once in the first frames outdoors.
-		constexpr int kAdaptSnapFrames = 15;
-		const bool    snapAdapt = !inside && framesOutdoors <= kAdaptSnapFrames;
-		constexpr float kSnapSpeed = 1000.0f;  // times the frame time: past 1, the shader's step is the whole way
+		if (smoothLightTransition) {
+			if (a_delta > 0.0f && smoothToneT >= 0.0f && smoothToneDoor == a_portalKey) {
+				const float alpha = 1.0f - std::exp(-std::clamp(a_delta, 0.0f, 0.1f) * 6.5f);
+				smoothToneT += (t - smoothToneT) * alpha;
+				if (smoothToneT < 0.002f) {
+					smoothToneT = 0.0f;
+				} else if (smoothToneT > 0.998f) {
+					smoothToneT = 1.0f;
+				}
+				t = smoothToneT;
+			} else {
+				smoothToneT = t;
+				smoothToneDoor = a_portalKey;
+			}
+		} else {
+			smoothToneT = t;
+			smoothToneDoor = a_portalKey;
+		}
+		// Eye adaptation when stepping outdoors: smoothly accelerated (~0.5 s) instead of a 1-frame snap.
+		const int   adaptFrames = smoothLightTransition ? 35 : 15;
+		const bool  snapAdapt = !inside && framesOutdoors <= adaptFrames;
+		const float snapSpeed = smoothLightTransition ? 6.5f : 1000.0f;
 		if (!indoors || !outdoorsData || (inside ? t >= 1.0f : t <= 0.0f)) {
 			if (snapAdapt && (outdoorsData || ours || runtime.currentBaseData)) {
 				if (outdoorsData) {
@@ -2390,7 +2549,7 @@ namespace
 				} else if (!ours) {
 					toneBlend = *runtime.currentBaseData;
 				}
-				toneBlend.hdr.eyeAdaptSpeed = kSnapSpeed;
+				toneBlend.hdr.eyeAdaptSpeed = smoothLightTransition ? std::max(toneBlend.hdr.eyeAdaptSpeed, snapSpeed) : snapSpeed;
 				toneOn = true;
 				return;
 			}
@@ -2404,9 +2563,6 @@ namespace
 		float*       blend = reinterpret_cast<float*>(&toneBlend);
 		// HDR, cinematic and tint are plain floats (0x40 bytes).
 		for (std::size_t i = 0; i < offsetof(RE::ImageSpaceBaseData, depthOfField) / sizeof(float); ++i) {
-			// Eye adaptation's speed and strength stay the current space's own. On the first walk outdoors
-			// of a session the engine starts its adaptation afresh (the white frame FrameHooks' flash
-			// guard replaces), and with these blended it then settled near black for a second.
 			const bool adapt = i == offsetof(RE::ImageSpaceBaseData::HDR, eyeAdaptSpeed) / sizeof(float) || i == offsetof(RE::ImageSpaceBaseData::HDR, eyeAdaptStrength) / sizeof(float);
 			if (adapt || i == kSunlightScale) {
 				continue;
@@ -2414,7 +2570,7 @@ namespace
 			blend[i] = mix(outdoors[i], in[i]);
 		}
 		if (snapAdapt) {
-			toneBlend.hdr.eyeAdaptSpeed = kSnapSpeed;
+			toneBlend.hdr.eyeAdaptSpeed = smoothLightTransition ? std::max(toneBlend.hdr.eyeAdaptSpeed, snapSpeed) : snapSpeed;
 		}
 		toneOn = true;
 	}
@@ -2449,6 +2605,39 @@ namespace
 	{
 		const float bottom = a_mapping.sourceCenter.z - a_mapping.halfHeight;
 		return a_feetZ >= bottom - 64.0f && a_feetZ <= bottom + a_mapping.halfHeight;
+	}
+
+	bool RemoteActorNeedsCommit(const Portal::Doors::Mapping& a_mapping, const RE::NiPoint3& a_playerPos, float a_delta)
+	{
+		if ((npcCommitCheckTimer -= a_delta) > 0.0f) {
+			return false;
+		}
+		npcCommitCheckTimer = 0.25f;
+
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		if (!player) {
+			return false;
+		}
+		const auto mappedPlayer = a_mapping.toLinked * a_playerPos;
+		bool       needsCommit = false;
+		for (auto* cell : remote.Cells()) {
+			if (!cell || needsCommit) {
+				continue;
+			}
+			cell->ForEachReference([&](RE::TESObjectREFR* a_ref) {
+				auto* actor = a_ref ? a_ref->As<RE::Actor>() : nullptr;
+				if (!actor || actor == player || actor->IsDead() || actor->IsDisabled()) {
+					return RE::BSContainer::ForEachResult::kContinue;
+				}
+				const float dist = actor->GetPosition().GetDistance(mappedPlayer);
+				if (actor->IsInCombat() || (actor->IsHostileToActor(player) && dist <= 650.0f) || dist <= kNpcCommitRadius) {
+					needsCommit = true;
+					return RE::BSContainer::ForEachResult::kStop;
+				}
+				return RE::BSContainer::ForEachResult::kContinue;
+			});
+		}
+		return needsCommit;
 	}
 
 	std::optional<float> Approach(RE::PlayerCharacter* a_player, const Portal::Manager::Active& a_portal, float a_delta)
@@ -2500,29 +2689,17 @@ namespace
 		// the ground floor (its upper floors, the roof's beams) are bodies the passage through it
 		// (OpenPassage) doesn't reach. Upstairs the player is in the room itself.
 		const bool upstairs = a_player->GetPositionZ() > mapping.sourceCenter.z - mapping.halfHeight + kUpstairsHeight;
-		bool       nearer = false;
+		bool nearer = false;
 		{
 			static RE::FormID lastDoor = 0;
 			static float      lastDepth = 0.0f;
 			nearer = lastDoor == a_portal.sourceDoor && depth > lastDepth + 0.05f;
 			lastDoor = a_portal.sourceDoor;
 			lastDepth = depth;
-			approachingFor = nearer ? approachingFor + a_delta : 0.0f;
-			const bool heading = approachingFor >= kApproachSeconds;
-			// Not while sitting, lying or in a conversation: the switch would carry the player out of it.
-			const bool busy = a_player->AsActorState()->GetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal || RE::MenuTopicManager::GetSingleton()->speaker;
-			if (switching && !merged && !busy && here && here->IsInteriorCell() && !a_portal.cell->IsInteriorCell() && Mergeable(a_portal.cell, here) && depth < 0.0f &&
-				openDoorSwing > 0.0f && !upstairs) {
-				const bool inView = DoorwayInView(mapping, kSeenMargin);
-				if ((inView && heading && -depth <= kRoomSwitchOutViewDepth) || (-depth <= kRoomSwitchOutDepth && heading)) {
-					crossCooldown = 1.0f;
-					logger::info("portal: switching outdoors {:.1f} short of the door, side {:.1f}{}", -depth, side, inView ? " (doorway in view)" : "");
-					Portal::Travel::Request(a_portal, false, 0.0f, true);
-					return std::nullopt;
-				}
-			}
 		}
-		playerInRoom = merged && remote.CollisionMerged() && depth > 0.0f;
+		const float mouthOffset = PortalMouthDepthOffset(a_portal.sourceDoor, a_portal.linkedDoor);
+		const float portalDepth = depth - mouthOffset;
+		playerInRoom = merged && remote.CollisionMerged() && portalDepth > 0.0f;
 		if (playerInRoom) {
 			HoldPassageHeight(a_player, false);
 			// The house around the room is solid (its collision fills its shell): off while the
@@ -2531,25 +2708,38 @@ namespace
 				passageCheck = 1.0f / 6.0f;
 				OpenPassage(a_player, mapping.sourceCenter, mapping.inward, mapping.halfHeight);
 			}
-			// Into the room where the doorway can't be seen, a little way in; and always before the
-			// portal would be let go (far from its door), which takes the copied collision with it.
+			// Smart one-time commit into the room/cave with anti-bounce hysteresis:
+			// zero hitch right at the doorway, then a single quiet switch once deep inside,
+			// turned away from the doorway, upstairs, or approaching an NPC/enemy.
 			const float doorDistance = a_player->GetPosition().GetDistance(mapping.sourceCenter);
 			const bool  tooFar = doorDistance > ReleaseRadius() - 150.0f;
-			// Unseen for a while, not just while turning: looking round a room with two doors (or
-			// glancing away from one) switched in and out every second or two, each time a stutter.
 			doorwayUnseenFor = DoorwayInView(mapping, kUnseenMargin) ? 0.0f : doorwayUnseenFor + a_delta;
-			if (switching && ((depth >= kMinRoomDepth && (tooFar || doorwayUnseenFor >= kUnseenSeconds)) || upstairs)) {
-				crossCooldown = 1.0f;
+			const bool deepEnough = portalDepth >= kDeepCommitDepth;
+			const bool unseenDeep = portalDepth >= kMinRoomDepth && doorwayUnseenFor >= kUnseenSeconds;
+			const bool npcCommit = portalDepth >= 45.0f && RemoteActorNeedsCommit(mapping, a_player->GetPosition(), a_delta);
+			if (switching && (unseenDeep || deepEnough || (portalDepth >= 80.0f && tooFar) || upstairs || npcCommit)) {
+				crossCooldown = 1.5f;
 				attachHoldoff = 3.0f;
-				logger::info("portal: switching into the room at depth {:.1f}, side {:.1f}{}", depth, side, tooFar ? " (far from the door)" : upstairs ? " (upstairs)" : "");
+				doorwayUnseenFor = 0.0f;
+				npcCommitCheckTimer = 0.0f;
+				const char* reason = npcCommit ? " (npc/combat)"
+				                   : deepEnough ? " (deep inside)"
+				                   : tooFar ? " (far from the door)"
+				                   : upstairs ? " (upstairs)"
+				                   : " (doorway unseen)";
+				logger::info("portal: quiet commit into room at depth {:.1f}, side {:.1f}{}", portalDepth, side, reason);
 				Portal::Travel::Request(a_portal, false, 0.0f, true);
 			}
 			return std::nullopt;
 		}
+		doorwayUnseenFor = 0.0f;
+		npcCommitCheckTimer = 0.0f;
 		// Behind the door plane counts too: someone who got past it while a crossing wasn't
 		// possible yet (the cooldown) is standing in the void behind the doorway and must still be
-		// carried through.
-		if (depth < -kPullInDistance || depth > kMergedMaxDepth + 50.0f || side > mapping.halfWidth + 150.0f) {
+		// carried through. Widen bounds for deeply shifted caves so the player is never dropped early.
+		const float minPullDepth = -std::max(kPullInDistance, kPullInDistance - mouthOffset);
+		const float maxMergedDepth = std::max(kMergedMaxDepth + 50.0f, mouthOffset + kMergedMaxDepth + 50.0f);
+		if (depth < minPullDepth || depth > maxMergedDepth || side > mapping.halfWidth + 150.0f) {
 			// Walked off the passage sideways: its building's collision back on under them.
 			LeavePassage();
 			return std::nullopt;
@@ -2564,6 +2754,7 @@ namespace
 			return std::nullopt;
 		}
 		const float cameraDepth = DepthOf(CameraPosition());
+		const float portalCamDepth = cameraDepth - mouthOffset;
 		const bool  pullIn = !merged && !Mergeable(a_portal.cell, a_player->GetParentCell()) && !GateMergeable(a_portal);
 		// Only right at the threshold: the building's collision is also the porch and the steps in
 		// front of the door, and with it gone earlier the player sank into the ground on the way up.
@@ -2669,17 +2860,18 @@ namespace
 		// By the door's face at a merged gate too: by its own lead, 9 units less, the player held in
 		// Whiterun's gateway stood 2 units inside the reach.
 		const float     heldReach = kCrossLead + mapping.halfDepth + 30.0f;
-		heldFor = !merged && walkingIn && inDoorway && depth >= -heldReach && !approaching ? heldFor + a_delta : 0.0f;
-		const bool      cross = merged ? (depth >= 15.0f && cameraDepth >= 2.0f) || depth >= kMergedCrossDepth :
-		                                 (depth >= -lead && inDoorway && (approaching || (depth >= 0.0f && !cameOut))) || cameraAtPicture || heldFor >= 0.2f;
+		const float     triggerDepth = (mouthOffset != 0.0f) ? portalDepth : depth;
+		heldFor = !merged && walkingIn && inDoorway && triggerDepth >= -heldReach && !approaching ? heldFor + a_delta : 0.0f;
+		const bool      cross = merged ? (portalDepth >= 15.0f && portalCamDepth >= 2.0f) || portalDepth >= kMergedCrossDepth :
+		                                 (triggerDepth >= -lead && inDoorway && (approaching || (triggerDepth >= 0.0f && !cameOut))) || cameraAtPicture || heldFor >= 0.2f;
 		if (crossCooldown <= 0.0f && cross && !(Portal::RemoteCell::debugSkip & 2048)) {
 			crossCooldown = 1.0f;
 			attachHoldoff = 3.0f;
-			logger::info("portal: crossing at depth {:.1f}, side {:.1f}, camera depth {:.1f}{}", depth, side, cameraDepth, merged ? " (merged)" : "");
+			logger::info("portal: crossing at depth {:.1f} (mouth {:.1f}), side {:.1f}, camera depth {:.1f}{}", depth, portalDepth, side, cameraDepth, merged ? " (merged)" : "");
 			Portal::Travel::Request(a_portal, pullIn || merged, merged ? kMergedCameraMin : 0.0f);
 		}
 		if (merged) {
-			return inDoorway || depth > 0.0f ? std::optional(kMergedCameraMin + std::max(0.0f, kMergedCrossDepth - depth)) : std::nullopt;
+			return inDoorway || portalDepth > 0.0f ? std::optional(kMergedCameraMin + std::max(0.0f, kMergedCrossDepth - portalDepth)) : std::nullopt;
 		}
 		return pullIn ? std::optional(std::max(0.0f, -depth - lead)) : std::nullopt;
 	}
@@ -2972,7 +3164,7 @@ namespace
 	// Why the space behind a_door can't be shown for the player's use of it to be walked through,
 	// if it can't: nothing opens it then, and the use is carried out the engine's way. The doorway
 	// is mapped by both doors' 3D (Doors::TryCompute) until the space is merged: a far door
-	// without a model, or disabled this moment (PairDisabled), leaves it unmapped and the door shut.
+	// disabled or without a model leaves it unmapped, its space loaded and the door shut for good.
 	// Merged, it was mapped from the doors' measurements, which outlast the far door's 3D for a few
 	// seconds (Doors::ForgetUnloaded): one disabled just before still opened.
 	const char* FarSideUnshowable(RE::TESObjectREFR* a_door, RE::TESObjectREFR* a_linked)
@@ -3102,9 +3294,23 @@ namespace
 
 		static void Near(RE::NiAVObject* a_object, std::uint32_t a_distance, bool a_within)
 		{
-			if (InPlayerSpace(RE::TESObjectREFR::FindReferenceFor3D(a_object), RE::PlayerCharacter::GetSingleton()->GetParentCell())) {
-				engine(a_object, a_distance, a_within);
+			auto* ref = RE::TESObjectREFR::FindReferenceFor3D(a_object);
+			if (!InPlayerSpace(ref, RE::PlayerCharacter::GetSingleton()->GetParentCell())) {
+				return;
 			}
+			if (seamlessCaves && ref && IsAutoCaveDoor(ref)) {
+				const auto* tp = ref->extraList.GetByType<RE::ExtraTeleport>();
+				const auto  linked = tp && tp->teleportData ? tp->teleportData->linkedDoor.get() : nullptr;
+				if (linked && !Portal::Doors::PortalOff(ref->GetFormID()) && !Portal::Doors::PortalOff(linked->GetFormID())) {
+					static RE::FormID lastLogged = 0;
+					if (lastLogged != ref->GetFormID()) {
+						lastLogged = ref->GetFormID();
+						logger::info("portal: suppressed auto-teleport on cave mouth {:08X} -> {:08X}", ref->GetFormID(), linked->GetFormID());
+					}
+					return;
+				}
+			}
+			engine(a_object, a_distance, a_within);
 		}
 
 		static void Thunk(RE::NiTimeController* a_controller, Callback* a_callback)
@@ -3485,10 +3691,22 @@ namespace Portal::Manager
 		enabled = ::GetPrivateProfileIntW(L"Portals", L"bEnabled", 1, ini.c_str()) != 0;
 		mergeEnabled = ::GetPrivateProfileIntW(L"Portals", L"bMerge", 1, ini.c_str()) != 0;
 		worldDoors = ::GetPrivateProfileIntW(L"Portals", L"bWorldDoors", 1, ini.c_str()) != 0;
+		seamlessCaves = ::GetPrivateProfileIntW(L"Portals", L"bSeamlessCaves", 1, ini.c_str()) != 0;
+		portalHighlightOverlay = ::GetPrivateProfileIntW(L"Portals", L"bPortalHighlightOverlay", 0, ini.c_str()) != 0;
+		mouseEditorKey = std::clamp(static_cast<int>(::GetPrivateProfileIntW(L"Portals", L"iMouseEditorKey", VK_F8, ini.c_str())), 0, 255);
+		verboseLog = ::GetPrivateProfileIntW(L"Portals", L"bVerboseLog", 1, ini.c_str()) != 0;
+		exteriorGridRadius = std::clamp(static_cast<int>(::GetPrivateProfileIntW(L"Portals", L"iExteriorGridRadius", 2, ini.c_str())), 1, 3);
+		skipFallbackPictures = ::GetPrivateProfileIntW(L"Portals", L"bSkipFallbackPictures", 0, ini.c_str()) != 0;
+		Portal::Doors::SetCaveInsetPercent(static_cast<float>(::GetPrivateProfileIntW(L"Portals", L"iCaveInsetPercent", 62, ini.c_str())));
+		Portal::Doors::SetCaveWidthScale(static_cast<float>(::GetPrivateProfileIntW(L"Portals", L"iCaveWidthPercent", 100, ini.c_str())) / 100.0f);
+		Portal::Doors::SetCaveHeightScale(static_cast<float>(::GetPrivateProfileIntW(L"Portals", L"iCaveHeightPercent", 100, ini.c_str())) / 100.0f);
 		SetDoorOpenDistance(static_cast<float>(::GetPrivateProfileIntW(L"Portals", L"iDoorOpenDistance", 450, ini.c_str())));
 		Portal::DoorUse::SetForce(static_cast<Portal::DoorUse::Force>(std::clamp(static_cast<int>(::GetPrivateProfileIntW(L"Portals", L"iForceDoors", 0, ini.c_str())), 0, 2)));
 		Portal::Snapshot::SetPictureHeight(static_cast<int>(::GetPrivateProfileIntW(L"Portals", L"iDoorwayPictureHeight", 128, ini.c_str())));
 		walkIntoRooms = ::GetPrivateProfileIntW(L"Portals", L"bWalkIntoRooms", 0, ini.c_str()) != 0;
+		splitCrossingLoad = ::GetPrivateProfileIntW(L"Portals", L"bSplitCrossingLoad", 1, ini.c_str()) != 0;
+		smoothLightTransition = ::GetPrivateProfileIntW(L"Portals", L"bSmoothLightTransition", 1, ini.c_str()) != 0;
+		smoothCaveAudio = ::GetPrivateProfileIntW(L"Portals", L"bSmoothCaveAudio", 1, ini.c_str()) != 0;
 		mergeOutdoors = ::GetPrivateProfileIntW(L"Portals", L"bMergeOutdoors", 1, ini.c_str()) != 0;
 		mergeInteriors = ::GetPrivateProfileIntW(L"Portals", L"bMergeInteriors", 1, ini.c_str()) != 0;
 		mergeGates = ::GetPrivateProfileIntW(L"Portals", L"bMergeGates", 1, ini.c_str()) != 0;
@@ -3915,6 +4133,7 @@ namespace Portal::Manager
 		// A room behind another door is attached a moment after a crossing, not in its frame, long
 		// as that is (the first walk out after loading a game: 3-14 ms of it).
 		warmAttachTimer = kWarmAttachSeconds;
+		ClearProtectedObjectsNow();
 		const Perf::Scope scope("release shown");
 		ReleaseShown(a_reason, a_holdoff, a_handOver);
 	}
@@ -3986,6 +4205,9 @@ namespace Portal::Manager
 		Portal::ItemTravel::Forget();
 		Portal::Sight::Forget();
 		Portal::ShotTravel::Update({});
+		appliedHiddenRefs.clear();
+		ClearProtectedObjectsNow();
+		ClearTone();
 	}
 
 	namespace
@@ -4189,11 +4411,9 @@ namespace Portal::Manager
 			// door): the space is placed by the door pair, so it has to be the nearest door's.
 			const bool  better = candidate && (candidate->cell != portal->cell || candidate->door->GetFormID() != portal->sourceDoor) &&
 			                     candidate->rank + kSwitchMargin < (door && linkedDoor ? Rank(player->GetPosition(), door, linkedDoor) : FLT_MAX);
-			// A shop closing for the night locks its door; a quest's script blocks one.
+			// A shop closing for the night locks its door; a quest's script blocks one or swaps a pair in place.
 			const bool  off = Portal::Doors::PortalOff(portal->sourceDoor) || Portal::Doors::PortalOff(portal->linkedDoor);
 			const bool  locked = door && ShutToPlayer(door);
-			// The door a quest puts in its place is no nearer: without this it stood shut in front of the
-			// space kept for the old one.
 			const bool  gone = door && linkedDoor && PairDisabled(door, linkedDoor);
 			const char* end = gone ? "door disabled" : reach > ReleaseRadius() ? "player walked away" : better ? "a closer door" : locked ? (door->IsActivationBlocked() ? "door blocked by a script" : "door locked") :
 			                  off                         ? "portal switched off for this door" :
@@ -4283,8 +4503,7 @@ namespace Portal::Manager
 			// Through a gate from as far as it is seen: culled at the gateway, and drawn by the portal pass
 			// first the city changed as the player came near.
 			const bool gate = GateMergeable(*portal);
-			// Both doors' 3D: one just enabled in a space loaded long ago gets its own a moment later. Tried
-			// before, the merge failed and the doorway stayed shut for kRetryCooldown.
+			// Both doors' 3D: one just enabled in a space loaded long ago gets its own a moment later.
 			const bool mergeable = !remote.merged && remote.Healthy() && remote.FullyLoaded() && Doors::TryCompute(*portal) && (gate || (closeBy && Mergeable(here, portal->cell))) &&
 			                       !MergeFailedLately(portal->cell);
 			// Not while the player waits for the door they used, or is held at the doorway
@@ -4439,7 +4658,7 @@ namespace Portal::Manager
 			Sight::Update(sides);
 		}
 		// Not from a crossing (Travel's Update(0)): the engine's image space is the old space's still.
-		UpdateImageSpace(a_delta > 0.0f);
+		UpdateImageSpace(a_delta > 0.0f, a_delta);
 		bool planeSet = false;
 		bool stopSet = false;
 		bool roomSet = false;
@@ -4480,34 +4699,44 @@ namespace Portal::Manager
 		PublishOpenDoors();
 	}
 
-	void UpdateImageSpace(bool a_engineHasSpace)
+	void UpdateImageSpace(bool a_engineHasSpace, float a_delta)
 	{
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		auto* here = player ? player->GetParentCell() : nullptr;
 		bool  toned = false;
 		const auto portal = ReadyPortal();
 		if (const auto mapping = portal && here ? Doors::TryCompute(*portal) : std::nullopt) {
+			auto*      source = Lookup(portal->sourceDoor);
+			auto*      linked = Lookup(portal->linkedDoor);
+			const bool isCave = Doors::IsAutoCave(source) || Doors::IsAutoCave(linked);
 			const auto offset = CameraPosition() - mapping->sourceCenter;
-			const float depth = offset.x * mapping->inward.x + offset.y * mapping->inward.y;
+			float      depth = offset.x * mapping->inward.x + offset.y * mapping->inward.y;
+			if (isCave) {
+				depth -= PortalMouthDepthOffset(portal->sourceDoor, portal->linkedDoor);
+			}
 			// Only in front of the doorway: by depth alone, anyone level with the door's plane
 			// (walking along the street past an open door, or teleported along it) had the whole
 			// outdoors drawn with the interior's image space: a white flash.
 			const float side = std::abs(offset.x * mapping->inward.y - offset.y * mapping->inward.x);
 			const float above = std::abs(offset.z) - mapping->halfHeight;
 			const auto  fade = [](float a_beyond) { return 1.0f - std::clamp(a_beyond / 100.0f, 0.0f, 1.0f); };
-			// Walking in a merged room, the camera past the doorway's plane is in the room however far
-			// to the side or upstairs: there the outdoor image space came back, and the room
-			// brightened as soon as one walked along its wall. Only then: the plane runs on along the
-			// street, and from anywhere beyond it the whole street took the room's image space.
 			const float inRoom = playerInRoom ? std::clamp(depth / 50.0f, 0.0f, 1.0f) : 0.0f;
 			const float inDoorway = std::max(fade(side - mapping->halfWidth) * fade(above), inRoom);
 			// The source door's "inward" points away from the player's space: into the interior
 			// from outside, out of it from inside.
-			UpdateTone(here, portal->cell, here->IsInteriorCell() ? -depth : depth, inDoorway, a_engineHasSpace);
+			UpdateTone(here, portal->cell, here->IsInteriorCell() ? -depth : depth, inDoorway, a_engineHasSpace, isCave, portal->sourceDoor, a_delta);
 			toned = true;
 		}
 		if (!toned) {
-			ClearTone();
+			if (smoothLightTransition && toneOn && attachHoldoff > 0.0f && attachHoldoff <= 0.25f && here && !here->IsInteriorCell()) {
+				// Hold gentle eye adaptation during the brief split-crossing re-attach holdoff so brightness never pops.
+				if (const auto* outdoorsData = OutdoorImageSpace()) {
+					toneBlend = *outdoorsData;
+				}
+				toneBlend.hdr.eyeAdaptSpeed = std::max(toneBlend.hdr.eyeAdaptSpeed, 6.5f);
+			} else {
+				ClearTone();
+			}
 		}
 	}
 
@@ -4685,6 +4914,417 @@ namespace Portal::Manager
 		}
 		return DoorPair{ portal->sourceDoor, portal->linkedDoor };
 	}
+
+	namespace
+	{
+		bool BuildCandidateShape(RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_lnk, ::Render::Doorway::Door& a_out)
+		{
+			if (!a_src || !a_lnk) {
+				return false;
+			}
+			auto*      keyRef = Portal::Doors::CorrectionDoor(a_src, a_lnk);
+			const auto key = keyRef->GetFormID();
+			const bool srcLoaded = a_src->Get3D() != nullptr;
+			const bool lnkLoaded = a_lnk->Get3D() != nullptr;
+			if (srcLoaded && lnkLoaded) {
+				const Active temp{ a_src->GetFormID(), a_lnk->GetFormID(), a_lnk->GetParentCell(), 0 };
+				if (const auto mapping = Doors::TryCompute(temp)) {
+					const bool shut = primaryRoom && GetActive() && GetActive()->sourceDoor == a_src->GetFormID() && primaryRoom->swing <= 0.0f;
+					a_out = Doors::BuildDoorwayShape(*mapping, a_src->GetFormID(), key, shut, false);
+					if (remote.merged && GetActive() && GetActive()->sourceDoor == a_src->GetFormID()) {
+						if (auto* cam = RE::Main::WorldRootCamera()) {
+							a_out.cameraMerged = (cam->world.translate - a_out.center).Dot(a_out.normal) > 0.0f;
+						}
+					}
+					return true;
+				}
+			}
+			if (!srcLoaded) {
+				return false;
+			}
+			const auto   center = Doors::Center(a_src);
+			const auto   size = Doors::Size(a_src);
+			RE::NiPoint3 inward{ 0.0f, 1.0f, 0.0f };
+			if (auto* cam = RE::Main::WorldRootCamera()) {
+				inward = center - cam->world.translate;
+				inward.z = 0.0f;
+				if (inward.Length() > 1e-3f) {
+					inward.Unitize();
+				} else {
+					inward = { 0.0f, 1.0f, 0.0f };
+				}
+			}
+			Doors::Mapping approx;
+			approx.sourceCenter = center;
+			approx.inward = inward;
+			approx.halfWidth = size.halfWidth;
+			approx.halfDepth = size.halfDepth;
+			approx.halfHeight = size.halfHeight;
+			a_out = Doors::BuildDoorwayShape(approx, a_src->GetFormID(), key, false, false);
+			return true;
+		}
+	}
+
+	std::optional<PortalTarget> TargetedPortal(float a_maxDist, std::optional<RE::FormID> a_lockedSource)
+	{
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		auto* here = player ? player->GetParentCell() : nullptr;
+		if (!player || !here) {
+			return std::nullopt;
+		}
+		if (a_lockedSource && *a_lockedSource != 0) {
+			auto* src = Lookup(*a_lockedSource);
+			auto  lnk = src ? SpaceLink(src, here) : nullptr;
+			if (src && lnk) {
+				PortalTarget t;
+				t.sourceDoor = src->GetFormID();
+				t.linkedDoor = lnk->GetFormID();
+				t.lookingAt = true;
+				t.hasShape = BuildCandidateShape(src, lnk.get(), t.shape);
+				return t;
+			}
+			if (const auto active = GetActive(); active && active->sourceDoor == *a_lockedSource) {
+				auto* aSrc = Lookup(active->sourceDoor);
+				auto* aLnk = Lookup(active->linkedDoor);
+				if (aSrc && aLnk) {
+					PortalTarget t;
+					t.sourceDoor = active->sourceDoor;
+					t.linkedDoor = active->linkedDoor;
+					t.lookingAt = true;
+					t.hasShape = BuildCandidateShape(aSrc, aLnk, t.shape);
+					return t;
+				}
+			}
+		}
+
+		auto*              cam = RE::Main::WorldRootCamera();
+		const RE::NiPoint3 eye = cam ? cam->world.translate : player->GetPosition();
+		RE::NiPoint3       fwd{ 0.0f, 1.0f, 0.0f };
+		if (cam) {
+			const auto& m = cam->world.rotate;
+			fwd = { m.entry[0][0], m.entry[1][0], m.entry[2][0] };
+			fwd.Unitize();
+		}
+
+		std::optional<PortalTarget> bestLook;
+		float                       bestLookT = FLT_MAX;
+		std::optional<PortalTarget> bestNear;
+		float                       bestNearD = 600.0f;
+
+		const auto consider = [&](RE::TESObjectREFR* a_src, RE::TESObjectREFR* a_lnk) {
+			if (!a_src || !a_lnk) {
+				return;
+			}
+			PortalTarget cand;
+			cand.sourceDoor = a_src->GetFormID();
+			cand.linkedDoor = a_lnk->GetFormID();
+			cand.hasShape = BuildCandidateShape(a_src, a_lnk, cand.shape);
+			const auto  anchor = cand.hasShape ? cand.shape.center : DoorAnchorPos(a_src);
+			const float dist = eye.GetDistance(anchor);
+			if (dist > a_maxDist) {
+				return;
+			}
+			if (cand.hasShape && cam) {
+				const float denom = fwd.Dot(cand.shape.normal);
+				if (std::abs(denom) > 0.05f) {
+					const float t = (cand.shape.center - eye).Dot(cand.shape.normal) / denom;
+					if (t > 10.0f && t < a_maxDist && t < bestLookT) {
+						const auto  hit = eye + fwd * t;
+						const auto  rel = hit - cand.shape.center;
+						const float side = std::abs(rel.Dot(cand.shape.right));
+						const float up = std::abs(rel.Dot(cand.shape.up));
+						if (side <= cand.shape.halfWidth + 45.0f && up <= cand.shape.halfHeight + 45.0f) {
+							cand.lookingAt = true;
+							bestLookT = t;
+							bestLook = cand;
+						}
+					}
+				}
+			}
+			if (dist < bestNearD) {
+				bestNearD = dist;
+				cand.lookingAt = false;
+				bestNear = cand;
+			}
+		};
+
+		RE::TES::GetSingleton()->ForEachReferenceInRange(player, a_maxDist, [&](RE::TESObjectREFR* a_ref) {
+			if (const auto lnk = SpaceLink(a_ref, here)) {
+				consider(a_ref, lnk.get());
+			}
+			return RE::BSContainer::ForEachResult::kContinue;
+		});
+		if (const auto active = GetActive()) {
+			consider(Lookup(active->sourceDoor), Lookup(active->linkedDoor));
+		}
+		if (bestLook) {
+			return bestLook;
+		}
+		return bestNear;
+	}
+
+	RE::TESObjectREFR* PickBlockingObjectAlongRay(const RE::NiPoint3& a_from, const RE::NiPoint3& a_dir, float a_maxDist)
+	{
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		auto* here = player ? player->GetParentCell() : nullptr;
+		auto* world = here ? here->GetbhkWorld() : nullptr;
+		if (!player || !world) {
+			return nullptr;
+		}
+		RE::NiPoint3 dir = a_dir;
+		const float  len = dir.Length();
+		if (len < 1e-5f) {
+			return nullptr;
+		}
+		dir = dir / len;
+
+		const RE::NiPoint3 from = a_from + dir * 25.0f;
+		const RE::NiPoint3 to = a_from + dir * a_maxDist;
+		const float        scale = RE::bhkWorld::GetWorldScale();
+
+		RE::bhkPickData pick;
+		pick.rayInput.from = RE::hkVector4(from.x * scale, from.y * scale, from.z * scale, 0.0f);
+		pick.rayInput.to = RE::hkVector4(to.x * scale, to.y * scale, to.z * scale, 0.0f);
+		pick.rayInput.filterInfo.SetCollisionLayer(RE::COL_LAYER::kCharController);
+		if (!world->PickObject(pick) || !pick.rayOutput.HasHit() || !pick.rayOutput.rootCollidable) {
+			return nullptr;
+		}
+		auto* ref = RE::TESHavokUtilities::FindCollidableRef(*pick.rayOutput.rootCollidable);
+		if (!ref || ref == player) {
+			return nullptr;
+		}
+		auto* base = ref->GetBaseObject();
+		if (!base || base->Is(RE::FormType::Door) || ref->Is(RE::FormType::ActorCharacter)) {
+			return nullptr;
+		}
+		return ref;
+	}
+
+	RE::TESObjectREFR* PickBlockingObjectUnderCrosshair(float a_maxDist)
+	{
+		auto* cam = RE::Main::WorldRootCamera();
+		if (!cam) {
+			return nullptr;
+		}
+		const auto&        m = cam->world.rotate;
+		const RE::NiPoint3 fwd{ m.entry[0][0], m.entry[1][0], m.entry[2][0] };
+		return PickBlockingObjectAlongRay(cam->world.translate, fwd, a_maxDist);
+	}
+
+	void SyncHiddenObjects(RE::FormID a_key)
+	{
+		for (const auto refId : Doors::HiddenObjects(a_key)) {
+			ApplyHiddenRef(refId);
+		}
+	}
+
+	void RestoreHiddenObjectNow(RE::FormID a_ref)
+	{
+		if (const auto it = appliedHiddenRefs.find(a_ref); it != appliedHiddenRefs.end()) {
+			RestoreHiddenRef(it->second);
+			appliedHiddenRefs.erase(it);
+		}
+	}
+
+	void SyncProtectedObjects(RE::FormID a_key)
+	{
+		RebuildProtectedShapes(a_key, false);
+	}
+
+	void ClearProtectedObjectsNow()
+	{
+		protectedActiveKey = 0;
+		protectedTracked.clear();
+		protectedRockShapes.clear();
+	}
+
+	std::vector<RE::FormID> AutoProtectEntranceRocks(RE::FormID a_key, RE::FormID a_source, const ::Render::Doorway::Door& a_shape)
+	{
+		std::vector<RE::FormID> added;
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		auto* here = player ? player->GetParentCell() : nullptr;
+		auto* world = here ? here->GetbhkWorld() : nullptr;
+		if (!player || !world) {
+			return added;
+		}
+		const auto existingProt = Doors::ProtectedObjects(a_key);
+		const auto existingHide = Doors::HiddenObjects(a_key);
+		const float scale = RE::bhkWorld::GetWorldScale();
+
+		std::vector<RE::NiPoint3> origins;
+		origins.push_back(a_shape.center - a_shape.normal * 240.0f);
+		if (auto* cam = RE::Main::WorldRootCamera()) {
+			const float camDist = cam->world.translate.GetDistance(a_shape.center);
+			const float camSide = (a_shape.center - cam->world.translate).Dot(a_shape.normal);
+			if (camSide > 20.0f && camDist < 900.0f) {
+				origins.push_back(cam->world.translate);
+			}
+		}
+
+		const auto tryRay = [&](const RE::NiPoint3& a_from, const RE::NiPoint3& a_to) {
+			RE::bhkPickData pick;
+			pick.rayInput.from = RE::hkVector4(a_from.x * scale, a_from.y * scale, a_from.z * scale, 0.0f);
+			pick.rayInput.to = RE::hkVector4(a_to.x * scale, a_to.y * scale, a_to.z * scale, 0.0f);
+			pick.rayInput.filterInfo.SetCollisionLayer(RE::COL_LAYER::kCharController);
+			if (!world->PickObject(pick) || !pick.rayOutput.HasHit() || !pick.rayOutput.rootCollidable) {
+				return;
+			}
+			auto* ref = RE::TESHavokUtilities::FindCollidableRef(*pick.rayOutput.rootCollidable);
+			if (!ref || ref == player) {
+				return;
+			}
+			const auto refId = ref->GetFormID();
+			if (refId == 0 || refId == a_source ||
+			    std::ranges::contains(added, refId) ||
+			    std::ranges::contains(existingProt, refId) ||
+			    std::ranges::contains(existingHide, refId)) {
+				return;
+			}
+			auto* base = ref->GetBaseObject();
+			if (!base || base->Is(RE::FormType::Door) || ref->Is(RE::FormType::ActorCharacter)) {
+				return;
+			}
+			const auto hitPos = a_from + (a_to - a_from) * pick.rayOutput.hitFraction;
+			if (hitPos.z < a_shape.center.z - a_shape.halfHeight * 0.72f) {
+				return;  // skip ground/floor beneath entrance
+			}
+			auto* root = ref->Get3D();
+			if (!root || root->worldBound.radius < 35.0f) {
+				return;  // skip small clutter, mushrooms, ferns
+			}
+			std::size_t litShapes = 0;
+			RE::BSVisit::TraverseScenegraphGeometries(root, [&](RE::BSGeometry* a_shapeGeom) {
+				if (!netimmerse_cast<RE::BSEffectShaderProperty*>(a_shapeGeom->GetGeometryRuntimeData().shaderProperty.get())) {
+					++litShapes;
+					return RE::BSVisit::BSVisitControl::kStop;
+				}
+				return RE::BSVisit::BSVisitControl::kContinue;
+			});
+			if (litShapes == 0) {
+				return;  // skip pure effect / dark backing plugs
+			}
+			added.push_back(refId);
+		};
+
+		constexpr int kRingSamples = 16;
+		const float   hw = std::max(40.0f, a_shape.halfWidth);
+		const float   hh = std::max(50.0f, a_shape.halfHeight);
+		for (const float ring : { 1.08f, 1.32f }) {
+			for (int i = 0; i < kRingSamples; ++i) {
+				const float theta = (2.0f * RE::NI_PI * static_cast<float>(i)) / static_cast<float>(kRingSamples);
+				const float u = std::cos(theta) * hw * ring;
+				const float v = std::sin(theta) * hh * ring;
+				if (v < -0.58f * hh) {
+					continue;  // skip floor area
+				}
+				const auto target = a_shape.center + a_shape.right * u + a_shape.up * v + a_shape.normal * 40.0f;
+				for (const auto& origin : origins) {
+					tryRay(origin, target);
+				}
+			}
+		}
+
+		for (const auto refId : added) {
+			Doors::AddProtectedObject(a_key, refId);
+			RestoreHiddenObjectNow(refId);
+		}
+		if (!added.empty()) {
+			SyncProtectedObjects(a_key);
+			logger::info("portal: auto-protected {} entrance rock(s) for door {:08X}", added.size(), a_key);
+		}
+		return added;
+	}
+
+	void SetSeamlessCaves(bool a_enabled)
+	{
+		seamlessCaves = a_enabled;
+		logger::info("portal: seamless caves {}", a_enabled ? "on" : "off");
+	}
+	bool SeamlessCaves() { return seamlessCaves; }
+
+	void SetPortalHighlightOverlay(bool a_enabled) { portalHighlightOverlay = a_enabled; }
+	bool PortalHighlightOverlay() { return portalHighlightOverlay; }
+
+	void SetMenuOverlayActive(bool a_active) { menuOverlayActive = a_active; }
+	bool MenuOverlayActive() { return menuOverlayActive; }
+
+	void SetMouseEditorKey(int a_vk) { mouseEditorKey = std::clamp(a_vk, 0, 255); }
+	int  MouseEditorKey() { return mouseEditorKey; }
+
+	void SetVerboseLog(bool a_enabled)
+	{
+		verboseLog = a_enabled;
+		spdlog::default_logger()->flush_on(a_enabled ? spdlog::level::info : spdlog::level::warn);
+	}
+	bool VerboseLog() { return verboseLog; }
+
+	void SetExteriorGridRadius(int a_radius)
+	{
+		exteriorGridRadius = std::clamp(a_radius, 1, 3);
+		logger::info("portal: exterior world grid radius set to {} ({}x{} cells)", exteriorGridRadius, exteriorGridRadius * 2 + 1, exteriorGridRadius * 2 + 1);
+	}
+	int ExteriorGridRadius() { return exteriorGridRadius; }
+
+	void SetSkipFallbackPictures(bool a_skip)
+	{
+		skipFallbackPictures = a_skip;
+		if (a_skip) {
+			standInDoors.clear();
+		}
+		logger::info("portal: skip fallback pictures {}", a_skip ? "on" : "off");
+	}
+	bool SkipFallbackPictures() { return skipFallbackPictures; }
+
+	void SetWalkIntoRooms(bool a_enabled)
+	{
+		walkIntoRooms = a_enabled;
+		if (remote.merged) {
+			if (const auto portal = GetActive(); portal && portal->cell && portal->cell->IsInteriorCell()) {
+				if (a_enabled && !remote.CollisionMerged()) {
+					auto* player = RE::PlayerCharacter::GetSingleton();
+					auto* here = player ? player->GetParentCell() : nullptr;
+					if (here && !here->IsInteriorCell() && here->GetbhkWorld()) {
+						try {
+							MergeRoomCollision(*portal, here->GetbhkWorld());
+						} catch (const std::exception& e) {
+							logger::warn("portal: live MergeRoomCollision failed: {}", e.what());
+						}
+					}
+				} else if (!a_enabled && remote.CollisionMerged()) {
+					remote.UnmergeCollision();
+					playerInRoom = false;
+					doorwayUnseenFor = 0.0f;
+				}
+			}
+		}
+		logger::info("portal: walk into rooms (smart deferred switch) {}", a_enabled ? "on" : "off");
+	}
+	bool WalkIntoRooms() { return walkIntoRooms; }
+
+	void SetSplitCrossingLoad(bool a_enabled)
+	{
+		splitCrossingLoad = a_enabled;
+		logger::info("portal: split crossing load {}", a_enabled ? "on" : "off");
+	}
+	bool SplitCrossingLoad() { return splitCrossingLoad; }
+
+	void SetSmoothLightTransition(bool a_enabled)
+	{
+		smoothLightTransition = a_enabled;
+		if (!a_enabled) {
+			smoothToneT = -1.0f;
+			smoothToneDoor = 0;
+		}
+		logger::info("portal: smooth light transition {}", a_enabled ? "on" : "off");
+	}
+	bool SmoothLightTransition() { return smoothLightTransition; }
+
+	void SetSmoothCaveAudio(bool a_enabled)
+	{
+		smoothCaveAudio = a_enabled;
+		logger::info("portal: smooth cave audio {}", a_enabled ? "on" : "off");
+	}
+	bool SmoothCaveAudio() { return smoothCaveAudio; }
 
 	bool Merged()
 	{
@@ -4932,12 +5572,18 @@ namespace Portal::Manager
 		}
 		const float swing = remote.merged ? primaryRoom->swing : openDoorSwing;
 		const bool  opening = remote.merged ? primaryRoom->opening : openDoorOpening;
+		auto*       source = Lookup(portal->sourceDoor);
 		auto*       outside = Lookup(portal->linkedDoor);
 		const auto  mapping = Doors::TryCompute(*portal);
 		if (swing <= 0.0f || !mapping) {
 			return std::nullopt;
 		}
-		return OutdoorsDoorway{ mapping->sourceCenter, SwingEase(Lookup(portal->sourceDoor), swing, opening), outside };
+		const bool isCave = Doors::IsAutoCave(source) || Doors::IsAutoCave(outside);
+		auto       center = mapping->sourceCenter;
+		if (isCave) {
+			center += mapping->inward * PortalMouthDepthOffset(portal->sourceDoor, portal->linkedDoor);
+		}
+		return OutdoorsDoorway{ center, SwingEase(source, swing, opening), outside, isCave };
 	}
 
 	bool SkyDomeLent()
@@ -5509,13 +6155,13 @@ namespace Portal::Manager
 		// of the door and seen by the camera through the doorway (they just walked out). Both at
 		// the doorway's height: on the guard house's flat roof by Whiterun's gate, horizontally
 		// "in the passage", the room was drawn and the world around it left out.
-		bool CameraInside(const Doors::Mapping& a_mapping, const Portal::RemoteCell& a_space)
+		bool CameraInside(const Doors::Mapping& a_mapping, const Portal::RemoteCell& a_space, const ::Render::Doorway::Door& a_shape)
 		{
 			const auto depthOf = [&](const RE::NiPoint3& a_point) {
-				return (a_point.x - a_mapping.sourceCenter.x) * a_mapping.inward.x + (a_point.y - a_mapping.sourceCenter.y) * a_mapping.inward.y;
+				return (a_point - a_shape.center).Dot(a_shape.normal);
 			};
 			const auto sideOf = [&](const RE::NiPoint3& a_point) {
-				return std::abs((a_point.x - a_mapping.sourceCenter.x) * a_mapping.inward.y - (a_point.y - a_mapping.sourceCenter.y) * a_mapping.inward.x);
+				return std::abs((a_point - a_shape.center).Dot(a_shape.right));
 			};
 			const auto  camera = CameraPosition();
 			const auto  player = RE::PlayerCharacter::GetSingleton()->GetPosition();
@@ -5526,12 +6172,11 @@ namespace Portal::Manager
 			if (playerDepth >= 0.0f) {
 				// Walking in the room on its copied collision: the camera, kept out of the room's walls
 				// by the same collision, is in it.
-				return a_space.CollisionMerged() || (sideOf(player) <= a_mapping.halfWidth + 40.0f && playerDepth <= 320.0f && FeetAtDoorway(player.z, a_mapping));
+				return a_space.CollisionMerged() || (sideOf(player) <= a_shape.halfWidth + 40.0f && playerDepth <= 320.0f && FeetAtDoorway(player.z, a_mapping));
 			}
-			// Where the line from the camera to the player passes the door plane: in the doorway's
-			// opening, not above it.
+			// Where the line from the camera to the player passes the shifted portal plane: in its opening.
 			const auto hit = camera + (player - camera) * (cameraDepth / (cameraDepth - playerDepth));
-			return sideOf(hit) <= a_mapping.halfWidth + 10.0f && std::abs(hit.z - a_mapping.sourceCenter.z) <= a_mapping.halfHeight + 10.0f;
+			return sideOf(hit) <= a_shape.halfWidth + 10.0f && std::abs(hit.z - a_shape.center.z) <= a_shape.halfHeight + 10.0f;
 		}
 
 		// The doorway as the renderer masks it (Render::Backend::SetMergedDoor).
@@ -5656,15 +6301,31 @@ namespace Portal::Manager
 				a_room.markPass.reset();
 			}
 			// Only the shown room is walked into; the camera is never in one merged beside it.
-			const bool cameraInside = primary && CameraInside(mapping, a_space);
-			const auto door = MaskedDoor(mapping, a_room.swing <= 0.0f, cameraInside);
-			SendMergedDoor(a_slot, door.data());
+			const bool isCave = seamlessCaves && (IsAutoCaveDoor(source) || IsAutoCaveDoor(linked));
+			const bool doorShut = a_room.swing <= 0.0f && !isCave;
+			auto       shape = Doors::BuildDoorwayShape(mapping, a_portal.sourceDoor, settings, doorShut, false);
+			const bool cameraInside = primary && CameraInside(mapping, a_space, shape);
+			shape.cameraMerged = cameraInside;
+			float      door[12]{};
+			shape.ToArray(door);
+			// While a regular door is shut (and camera is outside), clear the doorway clip mask so
+			// closed windowed doors (e.g. Redoran's Retreat) never show empty blue void through glass.
+			if (!doorShut || cameraInside) {
+				::Render::Backend::SetMergedDoorShape(a_slot, &shape);
+			} else {
+				::Render::Backend::SetMergedDoorShape(a_slot, nullptr);
+			}
+			if (primary) {
+				SyncHiddenObjects(settings);
+				SyncProtectedObjects(settings);
+			}
 			{
 				MergedCull::Room cull;
 				std::ranges::copy(door, cull.door);
+				cull.doorShape = shape;
 				cull.sourceDoor = a_portal.sourceDoor;
 				cull.cells = a_space.Cells();
-				cull.doorShut = a_room.swing <= 0.0f;
+				cull.doorShut = doorShut;
 				cull.street = street;
 				if (cull.street && mergedLOD) {
 					cull.roots.emplace_back(mergedLOD->root.get());
@@ -5840,12 +6501,21 @@ namespace Portal::Manager
 				FinishMarkPass(a_room, *a_room.markPass, a_portal.sourceDoor, true);
 				a_room.markPass.reset();
 			}
+			auto*      gateSrc = Lookup(a_portal.sourceDoor);
+			auto*      gateLnk = Lookup(a_portal.linkedDoor);
+			const auto gateKey = (gateSrc && gateLnk) ? Doors::CorrectionDoor(gateSrc, gateLnk)->GetFormID() : a_portal.sourceDoor;
 			const bool shut = a_room.swing <= 0.0f;
-			const auto door = MaskedDoor(*mapping, shut, CameraInside(*mapping, remote));
-			SendMergedDoor(0, door.data());
+			auto       shape = Doors::BuildDoorwayShape(*mapping, a_portal.sourceDoor, gateKey, shut, false);
+			shape.cameraMerged = CameraInside(*mapping, remote, shape);
+			float      door[12]{};
+			shape.ToArray(door);
+			::Render::Backend::SetMergedDoorShape(0, &shape);
+			SyncHiddenObjects(gateKey);
+			SyncProtectedObjects(gateKey);
 			::Render::Backend::SetGatePassage(0.0f);  // the portal pass's, before the merge
 			MergedCull::Room cull;
 			std::ranges::copy(door, cull.door);
+			cull.doorShape = shape;
 			cull.sourceDoor = a_portal.sourceDoor;
 			cull.cells = remote.Cells();
 			cull.doorShut = shut;
@@ -6243,15 +6913,28 @@ namespace Portal::Manager
 	std::vector<MergedSpace> MergedSpaces()
 	{
 		std::vector<MergedSpace> spaces;
-		const auto               away = [](RE::FormID a_door) { return CameraPosition().GetDistance(Portal::Doors::ShownCenter(Lookup(a_door))); };
-		// A door disabled while the player is in the room behind it keeps its space (see Update), but
-		// has no 3D to measure.
+		const auto               camPos = CameraPosition();
+		const auto               spaceMetrics = [&](RE::FormID a_src, RE::FormID a_lnk) -> std::pair<float, bool> {
+			auto*      srcRef = Lookup(a_src);
+			auto*      lnkRef = Lookup(a_lnk);
+			const bool isCave = Doors::IsAutoCave(srcRef) || Doors::IsAutoCave(lnkRef);
+			auto       pos = Portal::Doors::ShownCenter(srcRef);
+			if (isCave && srcRef && lnkRef) {
+				if (const auto mapping = Doors::TryCompute(Active{ a_src, a_lnk, lnkRef->GetParentCell() })) {
+					pos = mapping->sourceCenter + mapping->inward * PortalMouthDepthOffset(a_src, a_lnk);
+				}
+			}
+			return { camPos.GetDistance(pos), isCave };
+		};
+		// A door disabled while the player is in the room behind it keeps its space (see Update), but has no 3D to measure.
 		if (const auto portal = GetActive(); portal && remote.merged && Portal::Doors::TryCompute(*portal)) {
-			spaces.push_back({ remote.Cells(), shownSwing.door == portal->sourceDoor ? shownSwing.amount : 0.0f, away(portal->sourceDoor) });
+			const auto [awayDist, isCave] = spaceMetrics(portal->sourceDoor, portal->linkedDoor);
+			spaces.push_back({ remote.Cells(), shownSwing.door == portal->sourceDoor ? shownSwing.amount : 0.0f, awayDist, isCave });
 		}
 		for (const auto& beside : besideRooms) {
 			if (const auto* space = KeptSpace(beside.cell); space && !beside.paused) {
-				spaces.push_back({ space->Cells(), std::clamp(beside.state->swing, 0.0f, 1.0f), away(beside.sourceDoor) });
+				const auto [awayDist, isCave] = spaceMetrics(beside.sourceDoor, beside.linkedDoor);
+				spaces.push_back({ space->Cells(), std::clamp(beside.state->swing, 0.0f, 1.0f), awayDist, isCave });
 			}
 		}
 		return spaces;
@@ -6322,9 +7005,13 @@ namespace Portal::Manager
 		// the gate's plane for one frame, it saw the wrong space all round.
 		if (const auto portal = MergedGate() ? ReadyPortal() : std::nullopt) {
 			if (const auto mapping = Doors::TryCompute(*portal)) {
-				const auto door = MaskedDoor(*mapping, primaryRoom->swing <= 0.0f, CameraInside(*mapping, remote));
-				SendMergedDoor(0, door.data());
-				MergedCull::SetDoor(portal->sourceDoor, door);
+				auto*      src = Lookup(portal->sourceDoor);
+				auto*      lnk = Lookup(portal->linkedDoor);
+				const auto key = (src && lnk) ? Doors::CorrectionDoor(src, lnk)->GetFormID() : portal->sourceDoor;
+				auto       shape = Doors::BuildDoorwayShape(*mapping, portal->sourceDoor, key, primaryRoom->swing <= 0.0f, false);
+				shape.cameraMerged = CameraInside(*mapping, remote, shape);
+				::Render::Backend::SetMergedDoorShape(0, &shape);
+				MergedCull::SetDoorShape(portal->sourceDoor, shape);
 			}
 		}
 		if (MergedGate()) {
@@ -6390,7 +7077,7 @@ namespace Portal::Manager
 
 	bool IsUnmaskedShape(const RE::BSGeometry* a_shape)
 	{
-		return IsSharedFlames(a_shape) || playerShapes.contains(a_shape) || ItemTravel::IsUnmaskedShape(a_shape) || std::ranges::contains(openDoorShapes, a_shape) ||
+		return IsSharedFlames(a_shape) || playerShapes.contains(a_shape) || protectedRockShapes.contains(a_shape) || ItemTravel::IsUnmaskedShape(a_shape) || std::ranges::contains(openDoorShapes, a_shape) ||
 		       std::ranges::any_of(roomsBySlot, [&](const MergedRoom* a_room) { return a_room && std::ranges::contains(a_room->doorShapes, a_shape); });
 	}
 
@@ -6431,7 +7118,13 @@ namespace Portal::Manager
 
 	int GateRadius(const Active& a_portal)
 	{
-		return GateMergeable(a_portal) ? Portal::RemoteCell::GridRadius() : Portal::RemoteCell::kNeighbourRadius;
+		if (GateMergeable(a_portal)) {
+			return Portal::RemoteCell::GridRadius();
+		}
+		if (a_portal.cell && !a_portal.cell->IsInteriorCell()) {
+			return std::clamp(exteriorGridRadius, 1, 3);
+		}
+		return Portal::RemoteCell::kNeighbourRadius;
 	}
 
 	std::optional<Portal::GridPlace> GateCentre(const Active& a_portal)
