@@ -104,6 +104,7 @@ goes into `issues/<name>.md`, linked from the line.
 - A big room read ahead is hung whole in the frame it is attached: 50-70 ms at Dragonsreach, seen with a build that read it at the door. Not measured walking up to it
 - The first walk into a city after starting or arriving outside it: 70-110 ms (SE 1.5.97, Riften; later ones 22-36). The engine makes up the cells the files don't have and drops as many older ones. Next: make them up ahead while the gate is near (IDs in ENGINE.md, "Cells missing from the files")
 - SE 1.5.97: a crash report on nearly every quit to the desktop, also with doorways off (IDs 19323, 12210 from 99705, 69294); seen since November
+- No Grass In Objects NG, its source since 2026-12-18 (7027f2c), with `Use-grass-cache` and `Grass-cliffs-enabled` on and `Only-load-from-cache` off: by the code it adds cliff grass to a cell whose grass is already there by asking for the shape itself (ID 15383), outside the engine's job, so `CityGrassHook::Shape` reads a cell never set on that thread, or the one from the thread's last job, which may be gone: a crash. Not run; no report of it
 
 ## Startup and versions
 
