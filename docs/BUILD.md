@@ -108,6 +108,9 @@ tools\deploy-vortex-mod.ps1 -Build   # -Build: both DLLs first
   options: the GPL text, the GitHub links to this repo and the fork (`-SourceUrl`, `-CsSourceUrl`),
   and the license of every library in both DLLs, gathered from each build tree's
   `vcpkg_installed/<triplet>/share/*/copyright` and the license files under `extern/`.
+- The version in a shader mod's menu is `git describe` as of the fork's last CMake configure, so
+  `-Build` configures each fork first. Commit the fork before: otherwise it says `-dirty`, and after
+  an uncommitted merge the old release.
 - Quit the game first: `-Build` runs the post-build copy into the game, which fails while it runs.
   Without `-Build` a DLL older than its sources stops the script.
 

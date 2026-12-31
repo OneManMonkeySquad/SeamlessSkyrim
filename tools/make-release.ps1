@@ -101,6 +101,10 @@ if ($Build) {
 	& $cmake --build (Join-Path $repo 'build') --config Release
 	if ($LASTEXITCODE) { throw 'SeamlessSkyrim build failed.' }
 	foreach ($fork in $forks) {
+		# The version in the shader mod's menu is `git describe` as of the last configure, which a
+		# build alone doesn't repeat: the 2.29.0 patch called itself 2.23.1 for five releases.
+		& $cmake (Join-Path $fork.Path 'build\ALL')
+		if ($LASTEXITCODE) { throw "$($fork.Name) configure failed." }
 		& $cmake --build (Join-Path $fork.Path 'build\ALL') --config Release --target CommunityShaders
 		if ($LASTEXITCODE) { throw "$($fork.Name) build failed." }
 	}
