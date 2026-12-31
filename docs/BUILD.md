@@ -249,7 +249,8 @@ the game).
 
 SKSE Menu Framework's menu opens on `press_key f1` but takes no other key from the bridge. Bridge
 `menu_preview` (`{"show": false}` closes it) shows our pages side by side in windows of their own,
-folded parts open. Answer the Survival Mode question first (`message_box`).
+folded parts open; `{"language": "german"}` shows them in that language until the game is quit.
+Answer the Survival Mode question first (`message_box`).
 
 A modal box pauses the game: a new game's Survival Mode question, the reload prompt after dying,
 boxes from mods missing their DLL (MCM, OStim), a tutorial's help ("Health Low" in a fight,

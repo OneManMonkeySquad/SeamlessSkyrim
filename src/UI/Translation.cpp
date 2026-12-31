@@ -13,9 +13,10 @@ namespace
 		std::string label;
 	};
 
-	std::vector<Entry> entries;
-	std::string        currentLanguage = "english";
-	std::uint32_t      generation = 0;
+	std::vector<Entry>       entries;
+	std::string              currentLanguage = "english";
+	std::vector<std::string> languages;
+	std::uint32_t            generation = 0;
 
 	Entry& Find(std::string_view a_key)
 	{
@@ -60,7 +61,11 @@ namespace
 		return count;
 	}
 
-	bool LoadLanguageImpl(std::string_view a_language)
+}
+
+namespace UI::Translation
+{
+	bool Use(std::string_view a_language)
 	{
 		// Ships with the DLL; without it the menu has no text at all. A file lost or broken in an
 		// install costs the player the menu, not the game.
@@ -80,15 +85,19 @@ namespace
 			SEAMLESS_ASSERT(Placeholders(loaded.back().text));
 		}
 
-		const std::string lang = ToLower(a_language.empty() ? "english" : a_language);
-		const auto        path = FileOf(lang);
+		std::string lang = ToLower(a_language.empty() ? "english" : a_language);
+		const auto  path = FileOf(lang);
+		if (!std::filesystem::exists(path)) {
+			lang = "english";  // what the menu then shows, and so what its list of languages says
+		}
 		// A translation is someone else's file, possibly older than this version: what is wrong in
 		// it is logged and left in English, rather than costing the player their game.
-		if (lang != "english" && std::filesystem::exists(path)) {
+		if (lang != "english") {
 			std::ifstream file(path);
 			const json    translated = json::parse(file, nullptr, false);
 			if (translated.is_discarded() || !translated.is_object()) {
 				logger::error("translation: {} isn't a JSON object; the menu stays in English", Paths::Utf8(path));
+				lang = "english";
 			} else {
 				int used = 0;
 				for (const auto& [key, value] : translated.items()) {
@@ -114,10 +123,7 @@ namespace
 		++generation;
 		return true;
 	}
-}
 
-namespace UI::Translation
-{
 	bool Load()
 	{
 		const auto ini = Paths::PluginDirectory() / "SeamlessSkyrim.ini";
@@ -129,19 +135,33 @@ namespace UI::Translation
 		} else if (auto* setting = RE::GetINISetting("sLanguage:General")) {
 			language = setting->GetString();
 		}
-		return LoadLanguageImpl(language);
+		if (!Use(language)) {
+			return false;
+		}
+		// The files there are, not a list of ours: a translation added by a player can be picked too.
+		for (const auto& file : std::filesystem::directory_iterator(FileOf("english").parent_path())) {
+			if (file.path().extension() == ".json") {
+				languages.push_back(ToLower(Paths::Utf8(file.path().stem())));
+			}
+		}
+		std::ranges::sort(languages);
+		return true;
 	}
 
-	bool SetLanguage(std::string_view a_language)
+	const std::vector<std::string>& Languages()
 	{
-		if (!LoadLanguageImpl(a_language)) {
-			return false;
+		return languages;
+	}
+
+	void SetLanguage(std::string_view a_language)
+	{
+		if (!Use(a_language)) {
+			return;
 		}
 		const auto ini = Paths::PluginDirectory() / "SeamlessSkyrim.ini";
 		const auto wlang = Paths::Widen(currentLanguage);
 		::WritePrivateProfileStringW(L"UI", L"sLanguage", wlang.c_str(), ini.c_str());
 		logger::info("translation: switched language live to '{}'", currentLanguage);
-		return true;
 	}
 
 	std::string_view CurrentLanguage()

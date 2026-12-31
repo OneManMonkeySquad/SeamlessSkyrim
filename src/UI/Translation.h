@@ -9,9 +9,15 @@ namespace UI::Translation
 	// Once, before the menu is first drawn. False without english.json: no menu then.
 	bool Load();
 
-	// Reloads translations live for the requested language ("russian", "english", etc.)
-	// and saves [UI] sLanguage in SeamlessSkyrim.ini.
-	bool SetLanguage(std::string_view a_language);
+	// Every language there is a file for, by the file's name: "english", "german", ...
+	[[nodiscard]] const std::vector<std::string>& Languages();
+
+	// The menu's texts in that language from now on, English without a file for it. False without
+	// english.json: nothing changed.
+	bool Use(std::string_view a_language);
+
+	// Use, and kept in SeamlessSkyrim.ini.
+	void SetLanguage(std::string_view a_language);
 
 	[[nodiscard]] std::string_view CurrentLanguage();
 	[[nodiscard]] std::uint32_t    Generation();

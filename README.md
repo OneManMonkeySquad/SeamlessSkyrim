@@ -70,6 +70,7 @@ Its text is in `SKSE\Plugins\SeamlessSkyrim_Translations\english.json`. For anot
 that to a file named after the game's language (`sLanguage` in Skyrim.ini, lower case:
 `czech.json`, ...) and translate the values, not the keys. Keep every `{}`: a number or name goes
 there. What the file lacks, or gets wrong, stays in English and is named in `SeamlessSkyrim.log`.
+The menu is in the game's language; another one can be picked in the list at the top of its pages.
 
 ## License
 

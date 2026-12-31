@@ -1767,10 +1767,11 @@ namespace Bridge
 			{ "pictures_delete", { [](const json&) {
 				 return json{ { "deleted", Portal::Snapshot::DeleteAll() } };
 			 } } },
-			// {"show"}: the in-game menu's pages, for a screenshot.
+			// {"show", "language"}: the in-game menu's pages, for a screenshot; the language ("german")
+			// until the game is quit.
 			{ "menu_preview", { [](const json& a) {
 				 const bool show = a.value("show", true);
-				 return json{ { "shown", UI::Menu::ShowPreview(show) && show } };
+				 return json{ { "shown", UI::Menu::ShowPreview(show, a.value("language", "")) && show } };
 			 } } },
 			{ "portal_switches", { [](const json& a) {
 				 auto s = Portal::Render::GetDebugSwitches();

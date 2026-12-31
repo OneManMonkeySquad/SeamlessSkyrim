@@ -478,29 +478,39 @@ namespace
 		return std::format("{:08X}", a_id);
 	}
 
+	bool InFont(const std::string& a_text)
+	{
+		std::wstring wide(a_text.size(), L'\0');
+		wide.resize(::MultiByteToWideChar(CP_UTF8, 0, a_text.data(), static_cast<int>(a_text.size()), wide.data(), static_cast<int>(wide.size())));
+		return std::ranges::all_of(wide, [](wchar_t a_char) { return ImGui::ImFontManger::FindGlyphNoFallback(ImGui::GetFont(), a_char) != nullptr; });
+	}
+
 	void RenderLanguageBar()
 	{
+		// The names in English, as the files have them: the framework's font shows other than Latin
+		// letters only when told to, and out of a menu full of ? there must be a way back.
+		const auto name = [](std::string_view a_language) {
+			std::string text(a_language);
+			text[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(text[0])));
+			return text;
+		};
+		ImGui::AlignTextToFramePadding();
 		ImGui::TextUnformatted(T::Text("ui.language"));
 		ImGui::SameLine();
-		const bool isRu = T::CurrentLanguage() == "russian";
-		if (isRu) {
-			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.52f, 0.28f, 1.0f));
+		ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.0f);
+		const std::string current(T::CurrentLanguage());
+		if (ImGui::BeginCombo("##language", name(current).c_str())) {
+			for (const auto& language : T::Languages()) {
+				if (ImGui::Selectable(name(language).c_str(), language == current)) {
+					T::SetLanguage(language);
+				}
+			}
+			ImGui::EndCombo();
 		}
-		if (ImGui::Button("RU##lang_ru")) {
-			T::SetLanguage("russian");
-		}
-		if (isRu) {
-			ImGui::PopStyleColor();
-		}
-		ImGui::SameLine();
-		if (!isRu) {
-			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.52f, 0.28f, 1.0f));
-		}
-		if (ImGui::Button("EN##lang_en")) {
-			T::SetLanguage("english");
-		}
-		if (!isRu) {
-			ImGui::PopStyleColor();
+		// The word "language" stands for all the texts: in every language of ours that needs letters
+		// of its own, it has one.
+		if (!InFont(T::Text("ui.language"))) {
+			ImGui::TextWrapped("%s", "This language's letters are missing: choose them next to the font in the settings of SKSE Menu Framework.");
 		}
 	}
 
@@ -2265,8 +2275,11 @@ namespace UI::Menu
 		logger::info("menu: registered with SKSE Menu Framework (portal editor + non-blocking green overlay)");
 	}
 
-	bool ShowPreview(bool a_show)
+	bool ShowPreview(bool a_show, const std::string& a_language)
 	{
+		if (!a_language.empty()) {
+			T::Use(a_language);
+		}
 		if (preview) {
 			preview->IsOpen = a_show;
 		}
