@@ -2,6 +2,8 @@
 
 ## Latest
 
+## 0.22.0
+
 - **Edit a doorway with the mouse**: press F8 in front of a door to move, resize and turn it on the
   screen, separately for inside and outside, with undo. Needs SKSE Menu Framework.
 - Without Community Shaders a doorway can also be an arch, an oval or a shape of seven points, tilted.
