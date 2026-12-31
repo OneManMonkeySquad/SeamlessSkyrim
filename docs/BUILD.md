@@ -102,7 +102,7 @@ tools\deploy-vortex-mod.ps1 -Build   # -Build: both DLLs first
   again: the plugin uses no patch whose version differs (COMMUNITY-SHADERS-PATCH.md, "The
   version"). The script stops when one differs.
 - Files keep their last edit time in the archive (`Copy-Item`, `ZipFile`), and installers usually
-  unpack them with it: a cache that compares times (Community Shaders 1.9.1 and 2.1.5 stock) can be newer
+  unpack them with it: a cache that compares times (Community Shaders 1.9.1 and 2.2.2 stock) can be newer
   than a file the update changed.
 - `LICENSE`, `SOURCE.txt` and `THIRD-PARTY-NOTICES.txt` at the archive's root, outside both
   options: the GPL text, the GitHub links to this repo and the fork (`-SourceUrl`, `-CsSourceUrl`),
@@ -162,10 +162,10 @@ cp package/Shaders/Utility.hlsl "/e/SteamLibrary/steamapps/common/Skyrim Special
   For a `.hlsl` nothing includes, on 1.9.1, `tools/skyrim-mcp/shader_edit.py <file>` instead: copies
   it, deletes only its own cached shaders and tells the cache the new sources, so the rest isn't
   compiled again.
-- Stock Community Shaders 1.9.1 and 2.1.5 only notice a change to a shader's own file. Their
+- Stock Community Shaders 1.9.1 and 2.2.2 only notice a change to a shader's own file. Their
   patch drops the whole disk cache at startup when any `.hlsl` or `.hlsli` under `Data\Shaders`
   differs (`ShaderSourcesDigest`, COMMUNITY-SHADERS-PATCH.md): under 1.9.1 every copied shader
-  then costs a full compile (hours); Community Shaders 2.1.5 compiles only what changed. Bottled Shaders 2.0.19 (upstream `dev`'s `ShaderDDC`, `ShaderCache\DDC\`) keys each compiled
+  then costs a full compile (hours); Community Shaders 2.2.2 compiles only what changed. Bottled Shaders 2.0.19 (upstream `dev`'s `ShaderDDC`, `ShaderCache\DDC\`) keys each compiled
   shader by a hash of its source and every include: it recompiles exactly the shaders an edited
   include reaches, so delete nothing there. Open Shaders 2.29.0 compiles all of them (~3200)
   before the main menu: 11-26 minutes after a change to a common include, so `game_launch` needs

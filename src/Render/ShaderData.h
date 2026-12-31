@@ -44,7 +44,7 @@ namespace Render
 		// unit horizontal axis across, z its half width, w its half thickness.
 		Float4 doorLeaves[4];
 		// The street merged into an interior, from its place there back to its own worldspace, where
-		// Community Shaders 2.1.5 keeps the ground's material: the x row of the turn and its offset, w: 1
+		// Community Shaders 2 keeps the ground's material: the x row of the turn and its offset, w: 1
 		// while set; then the y row and its offset, w: the offset in z. The rows are as long as the
 		// street is larger there than drawn (doors of different sizes), which goes for z too.
 		Float4 streetGround[2];

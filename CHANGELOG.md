@@ -2,6 +2,7 @@
 
 ## Latest
 
+- **The Community Shaders 2 patch is for 2.2.2** (was 2.1.5).
 - No crash outdoors with No Grass In Objects when it adds grass on cliffs to grass loaded from its cache.
 
 ## 0.22.0

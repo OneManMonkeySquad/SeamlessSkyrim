@@ -13,7 +13,7 @@ The archive holds:
   CommunityShaders-1.9.1\SKSE\Plugins\CommunityShaders.dll   the 1.9.1 fork's build
   CommunityShaders-1.9.1\...               every file that fork changed or added under package\
                                            and features\*\ since -CsBase
-  CommunityShaders-2.0\...                 the same for the 2.1.5 port (-CsFork20, -CsBase20)
+  CommunityShaders-2.0\...                 the same for the 2.2.2 port (-CsFork20, -CsBase20)
   BottledShaders-2.0.19\...                the same for the Bottled Shaders port (-BsFork, -BsBase)
   OpenShaders-2.29.0\...                   the same for the Open Shaders port (-OsFork, -OsBase)
   LICENSE, SOURCE.txt                      the GPL text and where the source of both parts is
@@ -38,9 +38,9 @@ param(
 	[string]$CsFork = 'E:\projects\CommunityShaders-Seamless',
 	# The Community Shaders release the fork is based on (a tag or commit in the fork).
 	[string]$CsBase = 'v1.9.1',
-	# The port to Community Shaders 2.1.5 (a worktree of the same repository) and its base.
+	# The port to Community Shaders 2.2.2 (a worktree of the same repository) and its base.
 	[string]$CsFork20 = 'E:\projects\CommunityShaders-Seamless-2.0',
-	[string]$CsBase20 = 'v2.1.5',
+	[string]$CsBase20 = 'v2.2.2',
 	# The port to Bottled Shaders 2.0.19 (a worktree of the same repository) and its base: the
 	# Bottle-Compendium commit 2.0.19 was built from, which has no tag.
 	[string]$BsFork = 'E:\projects\BottledShaders-Seamless-2.0',
@@ -63,7 +63,7 @@ $plugins = 'SKSE\Plugins'
 # One installer option each; Folder is the option's folder in the archive (ModuleConfig.xml).
 $forks = @(
 	[pscustomobject]@{ Name = 'Community Shaders 1.9.1'; Folder = 'CommunityShaders-1.9.1'; Path = $CsFork; Base = $CsBase; Branch = 'seamless-portal'; Upstream = 'Community Shaders' }
-	[pscustomobject]@{ Name = 'Community Shaders 2.1.5'; Folder = 'CommunityShaders-2.0'; Path = $CsFork20; Base = $CsBase20; Branch = 'seamless-portal-2.0'; Upstream = 'Community Shaders' }
+	[pscustomobject]@{ Name = 'Community Shaders 2.2.2'; Folder = 'CommunityShaders-2.0'; Path = $CsFork20; Base = $CsBase20; Branch = 'seamless-portal-2.0'; Upstream = 'Community Shaders' }
 	[pscustomobject]@{ Name = 'Bottled Shaders 2.0.19'; Folder = 'BottledShaders-2.0.19'; Path = $BsFork; Base = $BsBase; Branch = 'seamless-portal-bs-2.0'; Upstream = 'Bottled Shaders' }
 	[pscustomobject]@{ Name = 'Open Shaders 2.29.0'; Folder = 'OpenShaders-2.29.0'; Path = $OsFork; Base = $OsBase; Branch = 'seamless-portal-os-2.29'; Upstream = 'Open Shaders' }
 )

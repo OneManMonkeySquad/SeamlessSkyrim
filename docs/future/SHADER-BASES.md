@@ -10,7 +10,7 @@ Shaders 2.0 and Bottled Shaders 2.0.19.
 | Base | State on 2026-11-26 | Fork branch |
 |---|---|---|
 | Community Shaders 1.9.1 | released | `seamless-portal` (today) |
-| Community Shaders 2.0 | `v2.0.0-rc.2` tagged, not released (2.0.1 released 2026-11-30) | `seamless-portal-2.0`, on `v2.1.5` (released 2026-12-26; `v2.0.7` and `v2.0.1` before) |
+| Community Shaders 2.0 | `v2.0.0-rc.2` tagged, not released (2.0.1 released 2026-11-30) | `seamless-portal-2.0`, on `v2.2.2` (released 2026-12-30; `v2.1.5`, `v2.0.7` and `v2.0.1` before) |
 | Bottled Shaders 2.0.x | 2.0.19 on Nexus (mod 192816); source `InTheBottle/Bottled-Shaders`, branch `Bottle-Compendium` | `seamless-portal-bs-2.0`, on the commit 2.0.19 was built from (2026-12-19; 2.0.7 and 2.0.3 before) |
 | Open Shaders 2.29.0 | Nexus mod 180419; source `alandtse/open-shaders`, tag `v2.29.0` | `seamless-portal-os-2.29`, merged 2026-12-23 (`seamless-portal-os-2.23` on `v2.23.1` before) |
 

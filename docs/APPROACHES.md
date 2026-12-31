@@ -9,7 +9,7 @@ Read this before proposing a new approach. The engine facts behind it are in ENG
 | Outdoors, a door into a room | The room merged into the world scene (3), up to four at once (`[Portals] iShownRooms`) |
 | Indoors, the door out to the street | The street merged into the interior (9, `[Portals] bMergeOutdoors`, on) |
 | Interior ↔ interior | The room merged into the interior the player is in (3, `[Portals] bMergeInteriors`, on), up to four at once as outdoors, beside the street merged in too |
-| City gates, without Community Shaders and with the forks of Open Shaders 2.29.0 and Community Shaders 2.1.5 | The other side merged (3, `[Portals] bMergeGates`, on; Gates, below) |
+| City gates, without Community Shaders and with the forks of Open Shaders 2.29.0 and Community Shaders 2.2.2 | The other side merged (3, `[Portals] bMergeGates`, on; Gates, below) |
 | City gates with the other forks; other exterior ↔ exterior doors | The portal pass (1); through a city gate the world's own shapes are masked as far as the portal pass draws (`UpdateGateMask`) |
 | A room's doorway before its merge | A picture taken with the portal pass, kept per door. From inside a building, none of the street: its door stays shut until the street is shown live (`StreetShownLive`) |
 | A loose thing through a merged doorway (thrown, rolling, held) | Taken out of its world short of the door plane, flown through by hand, put into the other cell and world past it (`ItemTravel`, below) |
@@ -308,7 +308,7 @@ version; nine cells for the portal pass, all 25 for a merged gate): ready ~0.2 s
 and the crossing's frame 150-200 -> 88-110 ms.
 
 **Gates, merged** (`MergesGate`; without Community Shaders, and with the forks of Open Shaders 2.29.0 and
-Community Shaders 2.1.5: `Backend::CanMergeGates`; the other forks show the portal pass): both sides stand
+Community Shaders 2.2.2: `Backend::CanMergeGates`; the other forks show the portal pass): both sides stand
 in the player's scene all the time, as large as the grid, so the crossing changes neither what is there
 nor how it is drawn. On SE 1.5.97 at Riften the side walked out of was gone for 3.1 s; now it never
 goes, and the crossing's frame is 22-36 ms (62-86 before). What each part needs:
@@ -535,7 +535,7 @@ The game's own renderer draws the view out at full quality.
     the outdoor one is only in Heliosphan's memory. The update, the doorway's rain sound, the
     street's light (`WeatherLighting`) and its image space are given the outdoor one, paired by
     editor ID (`StreetWeather`). Heliosphan's API (MMSF services) is undocumented and not used.
-- **Haze** (the weather's light in the air, Community Shaders 2.1.5 only,
+- **Haze** (the weather's light in the air, Community Shaders 2.2.2 only,
   `Backend::KeepsStreetAir`): the plugin gives the engine's volumetric lighting the street's
   weather and sun colour (`SetStreetAir`, `AimSunShadow`; ENGINE.md), the fork keeps it switched as
   outdoors and its shader lights only the street's air. Elsewhere the street has none from inside.

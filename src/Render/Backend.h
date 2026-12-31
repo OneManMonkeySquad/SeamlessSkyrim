@@ -123,14 +123,14 @@ namespace Render::Backend
 	void SetInteriorSun(bool a_on);
 	[[nodiscard]] bool InteriorSun();
 	// The backend draws the light in the air (volumetric lighting) of the street merged into an
-	// interior, and keeps it out of the room's (SeamlessPortal_StreetAir: the 2.1.5 fork's shader).
+	// interior, and keeps it out of the room's (SeamlessPortal_StreetAir: the Community Shaders 2 fork's shader).
 	// Without it the street has none seen from inside, as before: the engine's own shader would
 	// light the room's air too.
 	[[nodiscard]] bool KeepsStreetAir();
 	// The street merged into the interior: its worldspace (nullptr: none) and its placement there,
 	// for Community Shaders 2.0's Physical Sky to draw its sky and distance as outdoors.
 	void SetStreetSky(RE::TESWorldSpace* a_worldspace, const RE::NiTransform& a_toInterior);
-	// Its cells, for Community Shaders 2.1.5 to know whose ground is drawn: the engine's grid is empty indoors.
+	// Its cells, for Community Shaders 2 to know whose ground is drawn: the engine's grid is empty indoors.
 	void SetStreetCells(const std::vector<RE::TESObjectCELL*>& a_cells);
 	// The player walked out of a doorway: lighting that builds up over time is settled at once.
 	void SettleSkylighting();
