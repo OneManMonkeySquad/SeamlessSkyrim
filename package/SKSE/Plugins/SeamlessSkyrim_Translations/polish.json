@@ -200,7 +200,7 @@
   "mouse_ed.toast_hidden": "Ukryte: {}",
   "mouse_ed.toast_reset": "Przywrócono domyślne okno portalu.",
   "settings.split_crossing": "Płynne przekraczanie progu",
-  "settings.split_crossing_help": "Gdy przechodzisz do przodu przez drzwi lub wejście do jaskini, przestrzeń za tobą jest dołączana dopiero po kilku klatkach, co zmniejsza krótkie zacięcie na progu.",
+  "settings.split_crossing_help": "Gdy przechodzisz do przodu przez drzwi lub wejście do jaskini, przestrzeń za tobą jest dołączana dopiero po kilku klatkach, co może zmniejszyć krótkie zacięcie na progu. Domyślnie wyłączone: przy wyjściu na zewnątrz na chwilę miga ciemna klatka.",
   "settings.smooth_light": "Płynna zmiana światła i ekspozycji",
   "settings.smooth_light_help": "Jasność zmienia się łagodniej przy wejściach do jaskiń i w przejściach, a oczy stopniowo przyzwyczajają się do światła na zewnątrz zamiast nagłego błysku.",
   "settings.smooth_cave_audio": "Płynne odgłosy otoczenia i wiatru w jaskiniach",

@@ -35,6 +35,8 @@ goes into `issues/<name>.md`, linked from the line.
 - The first frame after a crossing is wrong and the frame before is shown again in its place (`FrameHooks`, `HoldOverArrival`), a workaround: lighting with every shader mod but Open Shaders 2.29.0 (fixed there; causes in ENGINE.md, not ported to or looked at on the others)
 - Open Shaders 2.29.0, Belethor's, for one frame: the weapon in hand too bright on the first walk out of a session; the sun's patch from the window missing on some walks in (likely the street's merge behind the player)
 - Without Community Shaders, Alvor's house by day: the wardrobe, the fur on the wall and the basket are darker seen from the doorway than one step later (also in 0.16.0); likely lights that reach fewer shapes of a merged room. Not looked into
+- Walking outdoors with `bSplitCrossingLoad` (off by default): 1-2 nearly black frames (SE 1.5.97 without Community Shaders, AE 1.7.104 with), then a white flash with `bSmoothLightTransition`; no shorter hitch measured. Likely cause: `Travel` leaves out the crossing frame's `Manager::Update`, which sets the outdoor brightness (`UpdateTone`)
+- Without Community Shaders (SE 1.5.97), inside Riften's south gate: Mistveil Keep's open doorway is black. Only one space is merged at a time, the gate (00042285) has it, and no picture of the keep is stored yet; walking in works
 - A room's fourth shadow-casting lamp with the street merged in (RENDER-BACKENDS.md) was run in game on Community Shaders 2.1.5 only, by day at Belethor's; not without Community Shaders, nor on 1.9.1 and Bottled Shaders. The hook sites were compared on all four game versions
 - The player's body and what they hold take the light of the side they are on, so it changes at once at the crossing (a torch's wood lit by Riften's gate lamps)
 - The light the player carries on the other side of a doorway (`SeamlessPortal_PlayerLight`) was run in game on Open Shaders 2.29.0 only; Community Shaders 1.9.1, 2.0 and Bottled Shaders compiled
@@ -121,8 +123,6 @@ goes into `issues/<name>.md`, linked from the line.
 ## Built or read off, not run
 
 - Open cave mouths (`bSeamlessCaves`, off), 5 x 5 and 7 x 7 cells behind a door (`iExteriorGridRadius`, 1), the mouse editor, protected and hidden objects, walking into rooms with one switch (`bWalkIntoRooms`, off): from a contributor (2026-12-31), not run here
-- The smooth light at a doorway (`bSmoothLightTransition`, on) lets the eyes adapt over ~0.5 s where they did at once, against a street far too bright on walking out: not compared
-- The street behind a player walking on is attached a few frames after the crossing (`bSplitCrossingLoad`, on), not in its frame: turning round at once not looked at
 - Rooms read ahead: the longer buffer (`GrowBuffer`) and the frame's jobs not waiting for a room being read (`HangHook`, `FinishHook`) run on AE 1.7.104 only; the other versions' call sites checked in their dumped images
 - Enemies through doorways (`Sight`, `Ranged`, the beam's pick): on SE 1.5.97, AE 1.6.353 and 1.6.1170 hook sites and entries read off (`sepair.py`), of which run: a bandit through Pinewatch's door both ways on 1.6.1170; the beam's pick is hooked by its vtable slot 0xB7, taken as the same there
 - Followers through doorways, and the street's people walking on while the player is indoors (`Havok::Active`): run on AE 1.7.104, 1.6.1170 and SE 1.5.97; 1.6.353 read off

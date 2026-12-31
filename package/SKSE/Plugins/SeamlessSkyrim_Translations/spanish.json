@@ -200,7 +200,7 @@
   "mouse_ed.toast_hidden": "Oculto: {}",
   "mouse_ed.toast_reset": "Ventana del portal restablecida.",
   "settings.split_crossing": "Cruce suave del umbral",
-  "settings.split_crossing_help": "Al cruzar una puerta o cueva hacia delante, el espacio a tu espalda se vuelve a unir unos fotogramas después, lo que reduce el pequeño tirón del umbral.",
+  "settings.split_crossing_help": "Al cruzar una puerta o cueva hacia delante, el espacio a tu espalda se vuelve a unir unos fotogramas después, lo que puede reducir el pequeño tirón del umbral. Desactivado por defecto: al salir al exterior aparece un instante un fotograma oscuro.",
   "settings.smooth_light": "Transición suave de luz y exposición",
   "settings.smooth_light_help": "El brillo cambia de forma más gradual en las entradas de cuevas y en los vanos, y la vista se adapta poco a poco al exterior en lugar de un destello repentino.",
   "settings.smooth_cave_audio": "Ambiente y viento suaves en cuevas",

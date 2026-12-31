@@ -345,7 +345,7 @@ namespace
 	bool                                   verboseLog = false;  // [Portals] bVerboseLog
 	int                                    exteriorGridRadius = 1;  // [Portals] iExteriorGridRadius (1=3x3, 2=5x5, 3=7x7)
 	bool                                   skipFallbackPictures = false;  // [Portals] bSkipFallbackPictures
-	bool                                   splitCrossingLoad = true;      // [Portals] bSplitCrossingLoad
+	bool                                   splitCrossingLoad = false;     // [Portals] bSplitCrossingLoad
 	bool                                   smoothLightTransition = true;  // [Portals] bSmoothLightTransition
 	bool                                   smoothCaveAudio = true;        // [Portals] bSmoothCaveAudio
 	float                                  smoothToneT = -1.0f;
@@ -3744,7 +3744,7 @@ namespace Portal::Manager
 		Portal::DoorUse::SetForce(static_cast<Portal::DoorUse::Force>(std::clamp(static_cast<int>(::GetPrivateProfileIntW(L"Portals", L"iForceDoors", 0, ini.c_str())), 0, 2)));
 		Portal::Snapshot::SetPictureHeight(static_cast<int>(::GetPrivateProfileIntW(L"Portals", L"iDoorwayPictureHeight", 128, ini.c_str())));
 		walkIntoRooms = ::GetPrivateProfileIntW(L"Portals", L"bWalkIntoRooms", 0, ini.c_str()) != 0;
-		splitCrossingLoad = ::GetPrivateProfileIntW(L"Portals", L"bSplitCrossingLoad", 1, ini.c_str()) != 0;
+		splitCrossingLoad = ::GetPrivateProfileIntW(L"Portals", L"bSplitCrossingLoad", 0, ini.c_str()) != 0;
 		smoothLightTransition = ::GetPrivateProfileIntW(L"Portals", L"bSmoothLightTransition", 1, ini.c_str()) != 0;
 		smoothCaveAudio = ::GetPrivateProfileIntW(L"Portals", L"bSmoothCaveAudio", 1, ini.c_str()) != 0;
 		mergeOutdoors = ::GetPrivateProfileIntW(L"Portals", L"bMergeOutdoors", 1, ini.c_str()) != 0;

@@ -200,7 +200,7 @@
   "mouse_ed.toast_hidden": "Nascosto: {}",
   "mouse_ed.toast_reset": "Finestra del portale ripristinata.",
   "settings.split_crossing": "Passaggio fluido sulla soglia",
-  "settings.split_crossing_help": "Quando attraversi in avanti una porta o una grotta, lo spazio alle tue spalle viene riagganciato qualche fotogramma dopo: il breve scatto sulla soglia si riduce.",
+  "settings.split_crossing_help": "Quando attraversi in avanti una porta o una grotta, lo spazio alle tue spalle viene riagganciato qualche fotogramma dopo: il breve scatto sulla soglia può ridursi. Disattivato di norma: uscendo all'aperto lampeggia un fotogramma scuro.",
   "settings.smooth_light": "Transizione graduale di luce ed esposizione",
   "settings.smooth_light_help": "La luminosità cambia in modo più graduale agli ingressi delle grotte e nei vani, e gli occhi si abituano poco a poco all'esterno invece di un lampo improvviso.",
   "settings.smooth_cave_audio": "Ambiente e vento graduali nelle grotte",

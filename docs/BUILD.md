@@ -444,6 +444,8 @@ Diagnostics:
   interior is detached and attached again at each crossing. `{moveBodies: true}`: the move of a
   street or room updates its people's bone bodies as before. `{skipAttached: false}`: on the first
   walk out after a load the grid attaches the street's cells a second time, as before.
+  `{splitLoad: true}`, `{smoothLight: false}`: `bSplitCrossingLoad` and `bSmoothLightTransition` for the
+  session.
 - The first walk out after a load: alternate a switch between reloads of the save in one session
   (load, wait 14 s for the street and its prewarm, walk out). A fresh launch reads more from disk
   and varies by tens of ms from run to run.

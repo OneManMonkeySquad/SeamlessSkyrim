@@ -200,7 +200,7 @@
   "mouse_ed.toast_hidden": "已隐藏：{}",
   "mouse_ed.toast_reset": "传送门窗口已恢复默认。",
   "settings.split_crossing": "平滑跨过门槛",
-  "settings.split_crossing_help": "向前走过门或洞口时，你身后的空间会推迟几帧再重新接上，以减少门槛处的短暂卡顿。",
+  "settings.split_crossing_help": "向前走过门或洞口时，你身后的空间会推迟几帧再重新接上，可能减少门槛处的短暂卡顿。默认关闭：走到室外时会闪过一帧暗画面。",
   "settings.smooth_light": "平滑的光线与曝光过渡",
   "settings.smooth_light_help": "洞口和门洞处的亮度变化更长、更柔和，走到室外时眼睛会逐渐适应，而不是突然闪亮。",
   "settings.smooth_cave_audio": "平滑的洞穴环境声与风声",

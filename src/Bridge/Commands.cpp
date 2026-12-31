@@ -1805,6 +1805,12 @@ namespace Bridge
 				 if (a.contains("stepExterior")) {
 					 Portal::RemoteCell::stepExterior = a.at("stepExterior").get<bool>();
 				 }
+				 if (a.contains("splitLoad")) {
+					 Portal::Manager::SetSplitCrossingLoad(a.at("splitLoad").get<bool>());
+				 }
+				 if (a.contains("smoothLight")) {
+					 Portal::Manager::SetSmoothLightTransition(a.at("smoothLight").get<bool>());
+				 }
 				 if (a.contains("streetEye")) {
 					 Portal::Manager::SetStreetEye(a.at("streetEye").get<bool>());
 				 }
