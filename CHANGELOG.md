@@ -2,6 +2,8 @@
 
 ## Latest
 
+- No crash outdoors with No Grass In Objects when it adds grass on cliffs to grass loaded from its cache.
+
 ## 0.22.0
 
 - **Edit a doorway with the mouse**: press F8 in front of a door to move, resize and turn it on the

@@ -1474,7 +1474,12 @@ the end. These were expensive to find. Add new ones in the same change that need
     from before it asks for a shape (ID 15383) to its end.
   - Shapes are asked for by the job and by the two readers of files made ahead it calls (IDs 15373,
     15374; SE 15205, 15206). No Grass In Objects with its extended range calls 15374 itself, without
-    the job, with a made-up cell (world and coordinates only) for each cell beyond the grid.
+    the job, with a made-up cell (world and coordinates only) for each cell beyond the grid. Since
+    2026-12-18 (source 7027f2c) it also asks for shapes (ID 15383) itself, for grass on cliffs in a
+    cell whose grass came from a file: in the queued job (`AddCellGrassTask::Run`, ID 13278, SE
+    13138) without 15372, or on its own threads without the job, there for cells of
+    `TES::worldSpace` only. That is null after loading a save made indoors, still the city's after
+    `coc` from it into a house.
 - **Below the sky's dome** the picture is filled with `Sky::skyColor[kFogFar]`.
 - **The sky stays in the world scene**, but drawn only in an interior that shows the sky: there
   `Sky::mode` is 2 (dome only; the Bannered Mare), elsewhere 1 (interior, the sky's nodes culled;

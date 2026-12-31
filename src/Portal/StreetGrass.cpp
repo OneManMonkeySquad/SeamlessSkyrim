@@ -178,17 +178,50 @@ namespace
 			return 0xFF000000 + index;
 		}
 
+		// Taken back at the end: a shape asked for later on the same thread would go by a cell that may
+		// be gone.
+		struct Adding
+		{
+			explicit Adding(RE::TESObjectCELL* a_cell) :
+				before(std::exchange(adding, a_cell)) {}
+			~Adding() { adding = before; }
+			Adding(const Adding&) = delete;
+			Adding& operator=(const Adding&) = delete;
+
+			RE::TESObjectCELL* before;
+		};
+
+		// The job as it is queued: No Grass In Objects leaves Cell's function out of it for a cell that
+		// has its grass from a file, and only adds what grows on its cliffs.
+		static void Run(RE::AddCellGrassTask* a_task)
+		{
+			const Adding now(a_task->GetRuntimeData().cell);
+			run(a_task);
+		}
+
 		static void Cell(RE::BGSGrassManager* a_manager, RE::TESObjectCELL* a_cell, volatile bool* a_cancel)
 		{
-			adding = a_cell;
+			const Adding now(a_cell);
 			cell(a_manager, a_cell, a_cancel);
 		}
 
 		// Called by Cell's function, and by No Grass In Objects directly, for cells beyond the grid.
 		static bool FromFile(RE::BGSGrassManager* a_manager, RE::TESObjectCELL* a_cell)
 		{
-			adding = a_cell;
+			const Adding now(a_cell);
 			return fromFile(a_manager, a_cell);
+		}
+
+		static bool InCity()
+		{
+			if (adding) {
+				return adding->GetRuntimeData().worldSpace->parentWorld != nullptr;
+			}
+			// No Grass In Objects adding its cliffs' grass on a thread of its own, without the job. It does
+			// so for the cells round the player only, so theirs is the world. There may be none indoors,
+			// where that grass is about to be taken off.
+			const auto* world = RE::TES::GetSingleton()->GetRuntimeData2().worldSpace;
+			return world && world->parentWorld;
 		}
 
 		static RE::BSMultiStreamInstanceTriShape* Shape(RE::BGSGrassManager* a_manager, RE::GrassParam* a_kind, std::uint32_t a_blockX, std::uint32_t a_blockY, void* a_id, void* a_model)
@@ -196,7 +229,7 @@ namespace
 			// Asked here, not where the job begins: it may have been called off and its cell be gone. By now
 			// the engine has seen that it wasn't and holds the cell's lock, for which a detach waits.
 			// The files of grass made ahead are written with the engine's IDs.
-			city = adding->GetRuntimeData().worldSpace->parentWorld && !a_manager->generateGrassDataFiles;
+			city = InCity() && !a_manager->generateGrassDataFiles;
 			if (!city) {
 				return shape(a_manager, a_kind, a_blockX, a_blockY, a_id, a_model);
 			}
@@ -206,10 +239,11 @@ namespace
 			return found;
 		}
 
+		static inline decltype(&Run)      run = nullptr;
 		static inline decltype(&Cell)     cell = nullptr;
 		static inline decltype(&FromFile) fromFile = nullptr;
 		static inline decltype(&Shape)    shape = nullptr;
-		static inline thread_local RE::TESObjectCELL* adding = nullptr;  // the cell whose grass this thread's job adds
+		static inline thread_local RE::TESObjectCELL* adding = nullptr;  // the cell whose grass this thread adds, where known
 		static inline thread_local bool               city = false;
 	};
 }
@@ -236,6 +270,9 @@ namespace Portal::StreetGrass
 		REL::Relocation<std::uintptr_t> inRange{ REL::RelocationID(13148, 13288), Hooks::Offset(0x90F, 0xB66, 0xB66, 0x9FA) };
 		Hooks::RequireCall(inRange.address(), REL::RelocationID(13137, 13277), "portal: grass grown as a cell comes into range");
 		SKSE::GetTrampoline().write_call<5>(inRange.address(), RegrowHook::Grow);
+		REL::Relocation<std::uintptr_t> job{ RE::AddCellGrassTask::VTABLE[0] };
+		Hooks::RequireVfunc(job.address(), 1, REL::RelocationID(13138, 13278), "portal: the job that adds a cell's grass");
+		Hooks::RedirectVfunc(CityGrassHook::run, job.address(), 1, CityGrassHook::Run);
 		Hooks::AtEntry(CityGrassHook::cell, REL::RelocationID(15204, 15372), CityGrassHook::kCellEntry, CityGrassHook::Cell, "portal: a cell's grass added");
 		Hooks::AtEntry(CityGrassHook::fromFile, REL::RelocationID(15206, 15374), CityGrassHook::kFileEntry, CityGrassHook::FromFile, "portal: a cell's grass read from its file");
 		Hooks::AtEntry(CityGrassHook::shape, REL::RelocationID(15214, 15383), CityGrassHook::kShapeEntry, CityGrassHook::Shape, "portal: the shape for a kind of grass");

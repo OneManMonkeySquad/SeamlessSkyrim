@@ -104,7 +104,6 @@ goes into `issues/<name>.md`, linked from the line.
 - A big room read ahead is hung whole in the frame it is attached: 50-70 ms at Dragonsreach, seen with a build that read it at the door. Not measured walking up to it
 - The first walk into a city after starting or arriving outside it: 70-110 ms (SE 1.5.97, Riften; later ones 22-36). The engine makes up the cells the files don't have and drops as many older ones. Next: make them up ahead while the gate is near (IDs in ENGINE.md, "Cells missing from the files")
 - SE 1.5.97: a crash report on nearly every quit to the desktop, also with doorways off (IDs 19323, 12210 from 99705, 69294); seen since November
-- No Grass In Objects NG, its source since 2026-12-18 (7027f2c), with `Use-grass-cache` and `Grass-cliffs-enabled` on and `Only-load-from-cache` off: by the code it adds cliff grass to a cell whose grass is already there by asking for the shape itself (ID 15383), outside the engine's job, so `CityGrassHook::Shape` reads a cell never set on that thread, or the one from the thread's last job, which may be gone: a crash. Not run; no report of it
 
 ## Startup and versions
 
@@ -122,6 +121,7 @@ goes into `issues/<name>.md`, linked from the line.
 
 ## Built or read off, not run
 
+- No Grass In Objects NG's grass on cliffs in cells with grass from its cache (its source since 2026-12-18, `CityGrassHook::Run`, `InCity`): run on AE 1.7.104 with calls made the way it makes them, not with that version of it (2.0.3 is installed); the hooked slot checked in the other versions' dumped images
 - 5 x 5 and 7 x 7 cells behind a door (`iExteriorGridRadius`, 1), the mouse editor, protected objects, walking into rooms with one switch (`bWalkIntoRooms`, off): from a contributor (2026-12-31), not run here
 - Open cave mouths (`bSeamlessCaves`, off): run at Embershard Mine and Pinemoon Cave only, on SE 1.5.97 without Community Shaders and AE 1.7.104 with. The cave's own false daylight stays in the open mouth (Embershard's, a blue glow seen from outside). At Pinemoon on the AE load order the player ran out, on against the rocks there, and was back in the cave 1.3 s later: not looked into. The outdoors took ~3 s to come at the first cave, run through before it was there
 - Rooms read ahead: the longer buffer (`GrowBuffer`) and the frame's jobs not waiting for a room being read (`HangHook`, `FinishHook`) run on AE 1.7.104 only; the other versions' call sites checked in their dumped images
