@@ -343,6 +343,10 @@ Door sweep (`tools/skyrim-mcp/sweep.py`, usage at its top; not the suite):
 - Multithreaded Physics NG 1.1.3 with its default `SolverBufferMB=4` hangs or crashes the game on
   arrival at Falkreath's doors, portals off too (KNOWN-ISSUES.md); 1.2.2 doesn't.
 - Detection is off, so no fights: enemies through doorways aren't tested.
+- A city gate is never walked and always reported as stopped: anyone within 500 units of the far door
+  counts as through. Use a route (`whiterun-gate-run-back`).
+- Below 5 GB of free memory it restarts the game, and what was switched for the session
+  (`portal_merge`) is back to the ini's.
 - `door_go {ref}` puts the player in front of any load door of the game, facing it.
 
 Door check (`tools/skyrim-mcp/doorcheck.py`, usage at its top): whether the floors of every pair meet.
@@ -450,6 +454,8 @@ Diagnostics:
   street or room updates its people's bone bodies as before. `{skipAttached: false}`: on the first
   walk out after a load the grid attaches the street's cells a second time, as before.
   `{caves: true}`, `{exteriorGrid: 2}`: `bSeamlessCaves`, `iExteriorGridRadius` for the session.
+  `{apart: false}`: a dungeon built as a worldspace stands in the way of the land outside its door
+  and the other way round, as before (`SpacesApart`); `ray`'s `space` says whose a body is.
 - Read from the ini but not listed in the shipped one, for finding bugs: `[Portals] bMergeOutdoors`,
   `bMergeInteriors`, `bMergeGates` (1; 0 = by the portal pass) and `iMergedCull` (2 = shape by shape,
   1 = the whole room or nothing, 0 = no culling).

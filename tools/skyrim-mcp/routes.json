@@ -1447,6 +1447,45 @@
       }
     ]
   },
+  "darkwater-slope-outside": {
+    "note": "Across the slope outside Darkwater Pass' upper door (0002CF23): the cave's walls and floors, a worldspace of its own, stood there unseen, and the player got stuck some 850 units short.",
+    "steps": [
+      {
+        "load": "SeamlessTestWhiterunGateOutside"
+      },
+      {
+        "wait": 3
+      },
+      {
+        "move": [
+          106260,
+          -44769,
+          396
+        ]
+      },
+      {
+        "wait": 8
+      },
+      {
+        "walk": {
+          "pos": [
+            105260,
+            -44769
+          ],
+          "run": true,
+          "stop_distance": 40,
+          "timeout_seconds": 10
+        }
+      },
+      {
+        "check": {
+          "active": "0002CF23",
+          "scene": false,
+          "zAbove": -480
+        }
+      }
+    ]
+  },
   "dragonsreach-look-in-walk-in": {
     "note": "From any interior: to Dragonsreach's porch at 10:00, open the main door, look at it and the wall right of it (dark rectangle there with Bottled Shaders and an upscaler), then walk into the hall",
     "steps": [

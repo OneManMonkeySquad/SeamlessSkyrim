@@ -2,6 +2,8 @@
 
 ## Latest
 
+- No invisible walls in front of dungeons with an outdoor area of their own (Darkwater Pass).
+
 ## 0.22.1
 
 - **The Community Shaders 2 patch is for 2.2.2** (was 2.1.5).

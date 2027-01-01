@@ -29,6 +29,7 @@
 #include "Portal/Ranged.h"
 #include "Portal/ShotTravel.h"
 #include "Portal/Sight.h"
+#include "Portal/SpacesApart.h"
 #include "Portal/StreetGrass.h"
 #include "Portal/StreetLOD.h"
 #include "Portal/StreetWeather.h"
@@ -1201,7 +1202,7 @@ namespace
 		// portal pass: swung open when it is the one that swings, else hidden.
 		if (gate && linked) {
 			Portal::Doors::Open(linked, openFarGate, !farSwings, true);
-			if (const auto mapping = Portal::Doors::TryCompute(*portal)) {
+			if (const auto mapping = Portal::Doors::TryCompute(*portal); mapping && !Portal::SpacesApart::On()) {
 				remote.ClearPassage(mapping->sourceCenter, mapping->inward, mapping->halfWidth, mapping->halfHeight);
 			}
 		} else {
@@ -1255,16 +1256,21 @@ namespace
 		return (!hereInside && behindInside) || (mergeOutdoors && hereInside && !behindInside) || (mergeInteriors && hereInside && behindInside);
 	}
 
+	// Two doors outdoors of one gate: the worldspaces behind them have the same coordinates.
+	bool OneGatehouse(const RE::TESObjectREFR* a_door, const RE::TESObjectREFR* a_linked)
+	{
+		constexpr float kOneGatehouse = 1000.0f;
+		return a_door->GetPosition().GetDistance(a_linked->GetPosition()) < kOneGatehouse;
+	}
+
 	// The other side of a city gate can be merged into this one: they are two views of one land, with
 	// the same coordinates, distant land, sky and weather. Not a dungeon built as a worldspace: its
 	// doors stand far apart, and the player's own sky and land are in the way of its.
 	bool GateMergeable(const Portal::Manager::Active& a_portal)
 	{
-		constexpr float kOneGatehouse = 1000.0f;
-		auto*           door = Lookup(a_portal.sourceDoor);
-		auto*           linked = Lookup(a_portal.linkedDoor);
-		return mergeGates && mergeEnabled && ::Render::Backend::CanMergeGates() && door && linked && Gate(door, linked) &&
-		       door->GetPosition().GetDistance(linked->GetPosition()) < kOneGatehouse;
+		auto* door = Lookup(a_portal.sourceDoor);
+		auto* linked = Lookup(a_portal.linkedDoor);
+		return mergeGates && mergeEnabled && ::Render::Backend::CanMergeGates() && door && linked && Gate(door, linked) && OneGatehouse(door, linked);
 	}
 
 	// The portal's room is to be merged and isn't yet (its picture still being taken, or the player
@@ -3803,6 +3809,7 @@ namespace Portal::Manager
 		Portal::CullingProcess::Install();
 		Portal::CameraLimit::Install();
 		Portal::Sight::Install();
+		Portal::SpacesApart::Install();
 		Portal::Preload::InstallHooks();
 		Portal::Ranged::Install();
 		Portal::ItemTravel::Install();
@@ -4267,6 +4274,7 @@ namespace Portal::Manager
 			const auto centre = GateCentre(next);
 			const auto attachStarted = std::chrono::steady_clock::now();
 			bool       attached = false;
+			SpacesApart::Between(a_here, a_candidate.cell, a_here->IsExteriorCell() && a_candidate.cell->IsExteriorCell() && !OneGatehouse(a_candidate.door, Lookup(a_candidate.linkedDoor)));
 			if (const auto kept = std::ranges::find(warm, a_candidate.cell, &Portal::RemoteCell::Cell); kept != warm.end()) {
 				// Attached out of sight already (UpdateWarm): only its light scene becomes the drawn one.
 				// Merged beside the shown one already, it is drawn on as it was.
@@ -4677,6 +4685,7 @@ namespace Portal::Manager
 		} else {
 			NpcTravel::Reset();
 		}
+		SpacesApart::Update(remote.Cells());
 		NpcTravel::KeepOnGround(remote.Cells());
 		{
 			std::vector<ItemTravel::Doorway> doorways;

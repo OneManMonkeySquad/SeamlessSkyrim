@@ -24,6 +24,7 @@
 #include "Portal/Ranged.h"
 #include "Portal/ShotTravel.h"
 #include "Portal/Sight.h"
+#include "Portal/SpacesApart.h"
 #include "Portal/StreetWeather.h"
 #include "Portal/Travel.h"
 #include "Probe.h"
@@ -1686,6 +1687,7 @@ namespace Bridge
 				 }
 				 return json{ { "hit", true }, { "fraction", pick.rayOutput.hitFraction }, { "object", chain },
 					 { "layer", collidable ? static_cast<int>(collidable->GetCollisionLayer()) : -1 },
+					 { "space", Hex(Portal::SpacesApart::SpaceOf(*collidable)) },
 					 { "ref", ref ? std::format("{:08X} cell {:08X}", ref->GetFormID(), ref->GetParentCell() ? ref->GetParentCell()->GetFormID() : 0) : "" } };
 			 } } },
 			// Tests: what the player's Havok world has under a point (the player's by default).
@@ -1804,6 +1806,9 @@ namespace Bridge
 				 }
 				 if (a.contains("stepExterior")) {
 					 Portal::RemoteCell::stepExterior = a.at("stepExterior").get<bool>();
+				 }
+				 if (a.contains("apart")) {
+					 Portal::SpacesApart::enabled = a.at("apart").get<bool>();
 				 }
 				 if (a.contains("caves")) {
 					 Portal::Manager::SetSeamlessCaves(a.at("caves").get<bool>());

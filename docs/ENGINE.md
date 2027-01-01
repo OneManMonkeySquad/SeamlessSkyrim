@@ -818,6 +818,16 @@ the end. These were expensive to find. Add new ones in the same change that need
   - `NiAVObject::SetCollisionLayerAndGroup` (ID 78011) hands the new info to the Havok world
     (ID 77794), writing it unlocked; it changes every collision object below the node too, and a
     0 layer or group leaves that part as it is (it can't put a group back to 0).
+  - The pair filter (ID 78548) is asked only when two bodies' boxes meet, not every step. To have it
+    asked anew: `hkpWorld::updateCollisionFilterOnEntity` (ID 61321) or `...OnPhantom` (ID 61323),
+    under `worldLock` for writing. The player's controller is a phantom (proxy), other people's are
+    rigid bodies.
+- **All worldspaces share one Havok world.** A city has Tamriel's coordinates; a dungeon built as a
+  worldspace has its own, and some lie over the land in front of their own door (Darkwater Pass'
+  upper door, its two sides 3,097 units apart). `SpacesApart` keeps the two from colliding.
+- **Whose a land body is:** `TESHavokUtilities::FindCollidableObject` (ID 15870) looks land up in the
+  player's grid by position (ID 13347), so another worldspace's land passes for the player's. A
+  cell's own land bodies: `ExtraHavok::cellMopp->rigidBodies`, one per quadrant.
 - **`bhkWorld::PickObject`** with a char-controller filter still hits bodies on the non-collidable
   layer (15): a door made walkable stops the ray, not the player. A ray started on a surface
   misses it. A house's own collision can close its doorway 2 units behind the door's back face
