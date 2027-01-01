@@ -65,6 +65,16 @@ the end. These were expensive to find. Add new ones in the same change that need
   - The attach also installs the cell's room graph in the world light scene
     (`ShadowSceneNode::SetPortalGraph`, slot 0): put the world's back, or the main view culls
     with the other cell's rooms (actors vanish, crashes).
+  - **The maps an outdoor cell's rooms are filed in** (`TESWorldSpace` + 0x138, reference to room, and
+    + 0x140, room to reference; IDs 19171 and 19172) are made with the worldspace's portal graph by ID
+    20514 (worldspace), which does nothing when there is a graph. `TES::SetWorldSpace` calls it before
+    anything else. The attach itself does only as its last step (ID 18978 + 0xD36), after the rooms (+
+    0xB3E: ID 19191 -> 19437 -> 19486): the first cell attached of a worldspace not entered since the
+    start crashed there if it had a room marker. `RemoteCell::AttachOne` calls ID 20514 first. ID 20515
+    lets the graph go but not the maps: once entered, no crash.
+    - Making the graph also puts the worldspace's multibound and portal-shared nodes (+ 0x148, + 0x150)
+      into slots 8 and 9 of the world scene node, over those of the worldspace the player is in. ID 20516
+      puts a worldspace's back (from 13317, walking out, and 13426).
   - **Large references** are filed under their worldspace's sky cell (ID 20543, a runtime cell
     `FF000xxx 'Wilderness'`). Two places take the worldspace from `TES::worldSpace` instead of the
     cell's: null indoors, the player's in another worldspace. The loading screen waits for what is

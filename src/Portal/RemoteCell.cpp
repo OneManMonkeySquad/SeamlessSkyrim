@@ -670,6 +670,14 @@ namespace Portal
 				return true;
 			});
 		} else {
+			if (a_cell->IsExteriorCell()) {
+				// The maps a cell's rooms are filed in come with its worldspace's portal graph. The engine
+				// makes them on entering the worldspace, before it attaches any cell there; the attach
+				// itself only as its last step, after the rooms. The first cell attached of a dungeon the
+				// player hadn't been in since the start crashed if it had rooms.
+				REL::Relocation<RE::BSPortalGraph* (*)(RE::TESWorldSpace*)> makeWorldGraph{ REL::RelocationID(20071, 20514) };
+				makeWorldGraph(a_cell->GetRuntimeData().worldSpace);
+			}
 			loadTempData(a_cell);
 			attachingRemote = true;
 			attachCell(a_cell, scene.get());
