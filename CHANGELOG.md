@@ -2,6 +2,8 @@
 
 ## Latest
 
+## 0.22.2
+
 - No invisible walls in front of dungeons with an outdoor area of their own (Darkwater Pass).
 - No crash on coming to the door of a dungeon with an outdoor area of its own (Red Eagle Redoubt).
 
