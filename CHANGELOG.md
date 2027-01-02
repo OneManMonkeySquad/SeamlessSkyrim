@@ -2,6 +2,8 @@
 
 ## Latest
 
+- No invisible wall through the market near a city gate (Windhelm).
+
 ## 0.22.2
 
 - No invisible walls in front of dungeons with an outdoor area of their own (Darkwater Pass).

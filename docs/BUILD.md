@@ -455,7 +455,8 @@ Diagnostics:
   walk out after a load the grid attaches the street's cells a second time, as before.
   `{caves: true}`, `{exteriorGrid: 2}`: `bSeamlessCaves`, `iExteriorGridRadius` for the session.
   `{apart: false}`: a dungeon built as a worldspace stands in the way of the land outside its door
-  and the other way round, as before (`SpacesApart`); `ray`'s `space` says whose a body is.
+  and the other way round, as before (`SpacesApart`), and so do a gate's two sides; from the next
+  attach on. `ray`'s `space` says whose a body is.
 - Read from the ini but not listed in the shipped one, for finding bugs: `[Portals] bMergeOutdoors`,
   `bMergeInteriors`, `bMergeGates` (1; 0 = by the portal pass) and `iMergedCull` (2 = shape by shape,
   1 = the whole room or nothing, 0 = no culling).
@@ -486,7 +487,9 @@ Diagnostics:
     constraints);
   - `find_nodes {name}`: nodes by name in the world's and the portal's scene;
   - `stray_bodies`: bodies in the Havok world whose 3D is gone (an obstacle nobody sees); `ray` names
-    what it hit (`object`);
+    what it hit (`object`), `{of: worldspace}` meets only what is that worldspace's, `{rays: [...]}` casts
+    a thousand in one call: an obstacle nobody sees is where the other worldspace has a hit and the
+    player's has none;
   - `lod_shapes {list?}`: the distant land, objects and trees: how many are hidden, taken for the
     street's, drawn; `shadow_lamps`: the lamps that cast shadows, their colour and maps,
     and how many each shape's passes were built with; `render_target_file {depth|target|cubemap, slice,

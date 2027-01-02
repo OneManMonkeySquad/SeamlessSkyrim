@@ -1188,7 +1188,6 @@ namespace
 			Portal::Doors::Unswing(openDoorSwung);
 			Portal::Doors::Close(openDoor);
 			Portal::Doors::Close(openFarGate);
-			remote.RestorePassage();
 			return;
 		}
 		const auto settings = linked ? Portal::Doors::CorrectionDoor(a_door, linked)->GetFormID() : a_door->GetFormID();
@@ -1197,17 +1196,11 @@ namespace
 			Portal::Doors::Unswing(openDoor.door);
 		}
 		Portal::Doors::Open(a_door, openDoor, hide, gate);
-		// Walking out of Whiterun the player stood on its housing, 25 units short of the doorway,
-		// once the view out was there, and wasn't carried through. The far gate is drawn by the
-		// portal pass: swung open when it is the one that swings, else hidden.
+		// The far gate is drawn by the portal pass: swung open when it is the one that swings, else hidden.
 		if (gate && linked) {
 			Portal::Doors::Open(linked, openFarGate, !farSwings, true);
-			if (const auto mapping = Portal::Doors::TryCompute(*portal); mapping && !Portal::SpacesApart::On()) {
-				remote.ClearPassage(mapping->sourceCenter, mapping->inward, mapping->halfWidth, mapping->halfHeight);
-			}
 		} else {
 			Portal::Doors::Close(openFarGate);
-			remote.RestorePassage();
 		}
 		if (farSwings) {
 			// Into the space behind: in its own coordinates while the portal pass draws it where it is,
@@ -1235,7 +1228,6 @@ namespace
 		openDoorShapes.clear();
 		Portal::Doors::Close(openDoor);
 		Portal::Doors::Close(openFarGate);
-		remote.RestorePassage();
 	}
 
 	bool MergeSupported()
@@ -4233,7 +4225,6 @@ namespace Portal::Manager
 	void LetGoOfWorld(std::string_view a_reason)
 	{
 		Portal::Doors::HoldBodiesForLoad();
-		remote.ForgetPassage();
 		ReleaseAll(a_reason, 3.0f);
 		// Cells kept attached across a crossing (for up to 3 s) stayed attached through a load,
 		// which crashed it (ENGINE.md, Crossing).
@@ -4274,7 +4265,8 @@ namespace Portal::Manager
 			const auto centre = GateCentre(next);
 			const auto attachStarted = std::chrono::steady_clock::now();
 			bool       attached = false;
-			SpacesApart::Between(a_here, a_candidate.cell, a_here->IsExteriorCell() && a_candidate.cell->IsExteriorCell() && !OneGatehouse(a_candidate.door, Lookup(a_candidate.linkedDoor)));
+			SpacesApart::Between(a_here, a_candidate.cell, a_here->IsInteriorCell() || a_candidate.cell->IsInteriorCell() ? SpacesApart::Door::kRoom :
+				OneGatehouse(a_candidate.door, Lookup(a_candidate.linkedDoor)) ? SpacesApart::Door::kGate : SpacesApart::Door::kWorldspace);
 			if (const auto kept = std::ranges::find(warm, a_candidate.cell, &Portal::RemoteCell::Cell); kept != warm.end()) {
 				// Attached out of sight already (UpdateWarm): only its light scene becomes the drawn one.
 				// Merged beside the shown one already, it is drawn on as it was.
@@ -4685,7 +4677,10 @@ namespace Portal::Manager
 		} else {
 			NpcTravel::Reset();
 		}
-		SpacesApart::Update(remote.Cells());
+		{
+			const auto portal = GetActive();
+			SpacesApart::Update(remote.Cells(), portal ? Doors::TryCompute(*portal) : std::nullopt);
+		}
 		NpcTravel::KeepOnGround(remote.Cells());
 		{
 			std::vector<ItemTravel::Doorway> doorways;

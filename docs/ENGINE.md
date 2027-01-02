@@ -835,6 +835,12 @@ the end. These were expensive to find. Add new ones in the same change that need
 - **All worldspaces share one Havok world.** A city has Tamriel's coordinates; a dungeon built as a
   worldspace has its own, and some lie over the land in front of their own door (Darkwater Pass'
   upper door, its two sides 3,097 units apart). `SpacesApart` keeps the two from colliding.
+  Tamriel's stand-in for a city is solid too and not always where the city has its walls: in Windhelm
+  a wall (000E8EA7-000E8EAF) crosses the market. None found in the streets of
+  the other four walled cities.
+- **Two bodies on the same spot:** a ray names one of them only. A city's ground and Tamriel's copy of
+  it (Solitude's market) pass for the other worldspace's alone; the bridge's `ray {of}` asks for one
+  worldspace's.
 - **Whose a land body is:** `TESHavokUtilities::FindCollidableObject` (ID 15870) looks land up in the
   player's grid by position (ID 13347), so another worldspace's land passes for the player's. A
   cell's own land bodies: `ExtraHavok::cellMopp->rigidBodies`, one per quadrant.

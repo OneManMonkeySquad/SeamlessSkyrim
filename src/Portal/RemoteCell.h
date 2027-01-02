@@ -280,16 +280,6 @@ namespace Portal
 		// also holds the box behind the door) taken out of the world while the player passes
 		// through: walked out of the room, the box's inner wall stopped them just outside the door.
 		void SetDoorwayPiecesPresent(bool a_present);
-		// A city gate: the cells of both worldspaces share one Havok world, and the other one's
-		// buildings stand in the player's way at the gate (Tamriel's gatehouse has a raised floor
-		// where Whiterun's passage is). Bodies of the attached cells near the doorway, on the
-		// player's side of it (a_inward points away from the player), out of the world until
-		// RestorePassage (Release does it too).
-		void ClearPassage(const RE::NiPoint3& a_center, const RE::NiPoint3& a_inward, float a_halfWidth, float a_halfHeight);
-		void RestorePassage();
-		// Before a load of a save (Doors::HoldBodiesForLoad): not put back, the engine does when it
-		// attaches their cells again.
-		void ForgetPassage();
 		// Per frame while the room's collision is copied: the player and the room's people are in
 		// different Havok worlds and walked through each other. Each gets a stand-in in the other's
 		// world (a copy of one of its body's bones, kept where that bone is, mapped), which the other
@@ -548,10 +538,6 @@ namespace Portal
 		static void UnloadDetachedExteriors();
 		// Persistent references' 3D hung under our exterior cells (see AttachOne).
 		std::vector<RE::NiPointer<RE::NiAVObject>> borrowedPersistent;
-		// Bodies ClearPassage took out of the world, and that world.
-		std::vector<RE::NiPointer<RE::bhkWorldObject>> passageCleared;
-		RE::bhkWorld*                                  passageWorld = nullptr;
-		std::chrono::steady_clock::time_point          passageLooked{};  // ClearPassage's last look
 		int                adoptedLights = 0;
 		// Cells whose land is built in the frames after the attach, one a frame (Update): built in
 		// the attach, nine lands were ~10 ms of its frame. The space isn't ready before.

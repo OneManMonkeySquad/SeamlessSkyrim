@@ -7,11 +7,35 @@
 
 namespace
 {
-	// The two worldspaces' form IDs in one value: the filter is asked by the physics' threads.
-	std::atomic<std::uint64_t> spaces = 0;
+	struct Side
+	{
+		RE::FormID   world = 0;
+		RE::NiPoint3 door;  // a gate's, with the direction into this side; none: the whole space
+		RE::NiPoint3 into;
+		bool         operator==(const Side&) const = default;
+	};
 
-	RE::FormID First(std::uint64_t a_spaces) { return static_cast<RE::FormID>(a_spaces); }
-	RE::FormID Second(std::uint64_t a_spaces) { return static_cast<RE::FormID>(a_spaces >> 32); }
+	struct Spaces
+	{
+		Side one;
+		Side other;
+		bool gate = false;
+		bool operator==(const Spaces&) const = default;
+	};
+
+	// The filter is asked by the physics' threads, so what they may be reading is never changed or
+	// freed: a few entries for each gate been to.
+	std::vector<std::unique_ptr<const Spaces>> known;
+	std::atomic<const Spaces*>                 spaces = nullptr;
+
+	void Use(const Spaces& a_spaces)
+	{
+		auto at = std::ranges::find_if(known, [&](const auto& a_known) { return *a_known == a_spaces; });
+		if (at == known.end()) {
+			at = known.insert(known.end(), std::make_unique<const Spaces>(a_spaces));
+		}
+		spaces = at->get();
+	}
 
 	// The land is no reference's, and asked whose it is the engine names the land of the player's grid
 	// at that place, whichever it is (FindCollidableObject). So the land bodies of the cells attached
@@ -79,10 +103,38 @@ namespace
 		return true;
 	}
 
-	bool Apart(RE::FormID a_one, RE::FormID a_other, std::uint64_t a_spaces)
+	// What moves by itself goes through a gate without changing its space (a thing thrown).
+	bool Fixed(const RE::hkpCollidable& a_body)
 	{
-		return (a_one == First(a_spaces) && a_other == Second(a_spaces)) || (a_one == Second(a_spaces) && a_other == First(a_spaces));
+		if (a_body.broadPhaseHandle.type != static_cast<std::int8_t>(RE::hkpWorldObject::BroadPhaseType::kEntity)) {
+			return false;
+		}
+		const auto type = a_body.GetOwner<RE::hkpRigidBody>()->motion.type.get();
+		return type == RE::hkpMotion::MotionType::kFixed || type == RE::hkpMotion::MotionType::kKeyframed;
 	}
+
+	// Its middle on the other side of the gate.
+	bool Astray(const RE::hkpCollidable& a_fixed, const Side& a_side)
+	{
+		RE::hkAabb box;
+		a_fixed.shape->GetAabbImpl(a_fixed.GetOwner<RE::hkpRigidBody>()->motion.motionState.transform, 0.0f, box);
+		const auto middle = (Portal::Havok::ToGame(box.min) + Portal::Havok::ToGame(box.max)) * 0.5f;
+		return (middle - a_side.door).Dot(a_side.into) < 0.0f;
+	}
+
+	// a_world: whose the one that meets a_body is; a_person: whether that is someone walking, who
+	// belongs to the other space as soon as they are through the gate.
+	bool InTheWay(const RE::hkpCollidable& a_body, RE::FormID a_world, bool a_person, const Spaces& a_spaces)
+	{
+		const auto  body = WorldOf(a_body);
+		const auto* side = body == a_spaces.one.world ? &a_spaces.one : body == a_spaces.other.world ? &a_spaces.other : nullptr;
+		if (!side || a_world != (side == &a_spaces.one ? a_spaces.other : a_spaces.one).world) {
+			return false;
+		}
+		return !a_spaces.gate || (Fixed(a_body) && (a_person || Astray(a_body, *side)));
+	}
+
+	bool Person(const RE::hkpCollidable& a_body) { return a_body.GetCollisionLayer() == RE::COL_LAYER::kCharController; }
 
 	// Havok hands its hkBool back through a pointer.
 	struct PairHook
@@ -90,13 +142,17 @@ namespace
 		static bool* Thunk(const void* a_filter, bool* a_result, const RE::hkpCollidable& a_one, const RE::hkpCollidable& a_other)
 		{
 			func(a_filter, a_result, a_one, a_other);
-			if (const auto now = spaces.load(std::memory_order_relaxed); now && *a_result && Apart(WorldOf(a_one), WorldOf(a_other), now)) {
+			if (const auto* now = spaces.load(std::memory_order_acquire); now && *a_result && (InTheWay(a_one, WorldOf(a_other), Person(a_other), *now) || InTheWay(a_other, WorldOf(a_one), Person(a_one), *now))) {
 				*a_result = false;
 			}
 			return a_result;
 		}
 		static inline REL::Relocation<decltype(Thunk)> func;
 	};
+
+	std::optional<Spaces> gate;  // the one in view, its doors' places left open
+
+	thread_local RE::FormID raysOf = 0;  // RaysOf
 
 	// A ray doesn't say whose it is. One from or to somewhere near the player is taken for one of the
 	// player's space: the crosshair's, what is underfoot, an enemy's look at the player.
@@ -105,12 +161,16 @@ namespace
 		static bool* Thunk(const void* a_filter, bool* a_result, const RE::hkpWorldRayCastInput& a_ray, const RE::hkpCollidable& a_body)
 		{
 			func(a_filter, a_result, a_ray, a_body);
-			if (const auto now = spaces.load(std::memory_order_relaxed); now && *a_result) {
+			if (raysOf) {
+				*a_result = *a_result && WorldOf(a_body) == raysOf;
+				return a_result;
+			}
+			if (const auto* now = spaces.load(std::memory_order_acquire); now && *a_result) {
 				constexpr float kNear = 300.0f;
 				const auto*     player = RE::PlayerCharacter::GetSingleton();
 				const auto      at = player->GetPosition();
 				if ((Portal::Havok::ToGame(a_ray.from).GetDistance(at) < kNear || Portal::Havok::ToGame(a_ray.to).GetDistance(at) < kNear) &&
-					Apart(WorldOf(player), WorldOf(a_body), now)) {
+					InTheWay(a_body, WorldOf(player), false, *now)) {
 					*a_result = false;
 				}
 			}
@@ -141,12 +201,12 @@ namespace
 		}
 	}
 
-	struct Known
+	struct Asked
 	{
 		RE::FormID actor;
 		RE::FormID world;
 	};
-	std::vector<Known> known;
+	std::vector<Asked> asked;
 }
 
 namespace Portal::SpacesApart
@@ -161,28 +221,53 @@ namespace Portal::SpacesApart
 		Hooks::RedirectVfunc(RayHook::func, ray.address(), 1, RayHook::Thunk);
 	}
 
-	void Between(RE::TESObjectCELL* a_here, RE::TESObjectCELL* a_behind, bool a_apart)
+	void Between(RE::TESObjectCELL* a_here, RE::TESObjectCELL* a_behind, Door a_door)
 	{
-		const auto id = [](RE::TESObjectCELL* a_cell) { return static_cast<std::uint64_t>(a_cell->GetRuntimeData().worldSpace->GetFormID()); };
-		spaces = a_apart && enabled ? id(a_here) | (id(a_behind) << 32) : 0;
-		known.clear();
+		asked.clear();
+		gate = {};
+		if (a_door == Door::kRoom || !enabled) {
+			spaces = nullptr;
+			return;
+		}
+		const Spaces now{ { a_here->GetRuntimeData().worldSpace->GetFormID() }, { a_behind->GetRuntimeData().worldSpace->GetFormID() }, a_door == Door::kGate };
+		if (now.gate) {
+			// Where the gate stands is known once its far door is loaded (Update). Until then the one
+			// just walked through stays: it is the same, looked back at.
+			gate = now;
+			if (const auto* last = spaces.load(); last && !(last->gate && last->one.world == now.other.world && last->other.world == now.one.world)) {
+				spaces = nullptr;
+			}
+		} else {
+			Use(now);
+		}
 	}
 
-	bool On() { return spaces != 0; }
+	RaysOf::RaysOf(RE::FormID a_world, const std::vector<RE::TESObjectCELL*>& a_behind)
+	{
+		LookForLands(a_behind);
+		raysOf = a_world;
+	}
+
+	RaysOf::~RaysOf() { raysOf = 0; }
 
 	RE::FormID SpaceOf(const RE::hkpCollidable& a_body) { return WorldOf(a_body); }
 
-	void Update(const std::vector<RE::TESObjectCELL*>& a_behind)
+	void Update(const std::vector<RE::TESObjectCELL*>& a_behind, const std::optional<Doors::Mapping>& a_gate)
 	{
-		if (!On()) {
+		const auto* before = spaces.load();
+		if (gate && a_gate) {
+			const auto into = a_gate->toLinked.rotate * a_gate->inward;
+			Use({ { gate->one.world, a_gate->sourceCenter, -a_gate->inward }, { gate->other.world, a_gate->toLinked * a_gate->sourceCenter, into }, true });
+		}
+		if (!spaces) {
 			return;
 		}
-		const bool         all = LookForLands(a_behind);
-		std::vector<Known> now;
+		const bool         all = LookForLands(a_behind) || spaces != before;
+		std::vector<Asked> now;
 		const auto         look = [&](RE::Actor* a_actor) {
-			const Known is{ a_actor->GetFormID(), WorldOf(a_actor) };
-			const auto  before = std::ranges::find(known, is.actor, &Known::actor);
-			if (all || before == known.end() || before->world != is.world) {
+			const Asked is{ a_actor->GetFormID(), WorldOf(a_actor) };
+			const auto  last = std::ranges::find(asked, is.actor, &Asked::actor);
+			if (all || last == asked.end() || last->world != is.world) {
 				AskAnew(a_actor);
 			}
 			now.push_back(is);
@@ -193,6 +278,6 @@ namespace Portal::SpacesApart
 				look(actor.get());
 			}
 		}
-		known = std::move(now);
+		asked = std::move(now);
 	}
 }

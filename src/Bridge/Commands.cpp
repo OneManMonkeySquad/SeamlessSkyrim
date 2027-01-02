@@ -1659,7 +1659,19 @@ namespace Bridge
 				 return json{ { "target", target ? std::format("{:08X}", target->GetFormID()) : "" } };
 			 } } },
 			// Tests: what the player's Havok world has between two points (from, to; "room" as in ray_down).
-			{ "ray", { [](const json& a) {
+			// "of": only what belongs to this worldspace. "rays": a list of such, answered as a list.
+			{ "ray", { [](this const auto& a_self, const json& a) -> json {
+				 if (a.contains("rays")) {
+					 json hits = json::array();
+					 for (const auto& ray : a.at("rays")) {
+						 hits.push_back(a_self(ray));
+					 }
+					 return hits;
+				 }
+				 std::optional<Portal::SpacesApart::RaysOf> only;
+				 if (a.contains("of")) {
+					 only.emplace(ParseFormID(a.at("of")), Portal::Manager::RemoteCells());
+				 }
 				 auto* player = RequirePlayer();
 				 auto* world = player->GetParentCell() ? player->GetParentCell()->GetbhkWorld() : nullptr;
 				 if (a.value("room", false)) {

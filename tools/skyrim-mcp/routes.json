@@ -6480,6 +6480,57 @@
       }
     ]
   },
+  "windhelm-market-unseen-wall": {
+    "note": "Windhelm, from its gate (00055FCA, its other side attached) into the market west of it, then south across it. Was (0.22.2): stopped at y 35913 on open ground by Tamriel's stand-in for the city wall (000E8EA7-000E8EAF, WHprisonwall01), which runs unseen through the whole market at y 35613-35888. Expected: the last walk arrives (y ~35804), the gate still being the portal. {\"bridge\": {\"cmd\": \"portal_merge\", \"apart\": false}} before door_go: as it was.",
+    "steps": [
+      {
+        "load": "SeamlessTestWhiterunGateOutside"
+      },
+      {
+        "console": "tgm"
+      },
+      {
+        "bridge": {
+          "cmd": "scene",
+          "detection": false,
+          "hour": 13
+        }
+      },
+      {
+        "bridge": {
+          "cmd": "door_go",
+          "ref": "00055FCA"
+        }
+      },
+      {
+        "wait": 12
+      },
+      {
+        "move": [
+          133400,
+          36080,
+          -12445
+        ]
+      },
+      {
+        "heading": 180
+      },
+      {
+        "wait": 3
+      },
+      {
+        "walk": {
+          "pos": [
+            133400,
+            35780,
+            -12445
+          ],
+          "stop_distance": 25,
+          "timeout_seconds": 6
+        }
+      }
+    ]
+  },
   "windhelm-sadris-walk-in": {
     "note": "Windhelm: walk into Sadri's Used Wares (merged into the street) from the front. Was: stuck 20 units short of the door, the house's collision closing the doorway behind the door never opened.",
     "steps": [
